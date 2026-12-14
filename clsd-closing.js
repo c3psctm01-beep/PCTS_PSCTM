@@ -38,11 +38,11 @@ window.CLSDClosing = (function () {
   let clsdSupabaseStatus = 'checking';
   let clsdRealtimeChannel = null;
 
-  const STORAGE_KEY = 'pcts_clsd_sap_projects_cache';
+  const STORAGE_KEY = 'pcts_clsd_sap_projects_cache_v2';
   const DELETED_IDS_KEY = 'pcts_clsd_sap_deleted_ids';
   const IDB_NAME = 'pcts_clsd_sap_db';
   const IDB_STORE = 'projects_store';
-  const IDB_KEY = 'projects_data';
+  const IDB_KEY = 'projects_data_v2';
 
   // 5 Operational Closing Statuses + READY (matching D:\CLSD_SAP)
   const STATUS_DEFINITIONS = {
@@ -755,20 +755,51 @@ window.CLSDClosing = (function () {
     }
     const buf = await file.arrayBuffer();
     const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
-    const cols = [
+
+    // Exact SAP ZPSR018 / ZBUDR018 Material Table X-Columns
+    const matCols = [
       ['code', 10, 71], ['desc', 71, 227], ['unit', 227, 258],
       ['estimated', 258, 320], ['withdrawn', 320, 382], ['returned', 382, 445],
       ['damaged', 445, 507], ['installed', 507, 570], ['withdrawn_cost', 570, 638],
       ['dismantled_cost', 638, 700], ['audited_qty', 700, 815]
     ];
-    const getCol = (x) => {
-      for (const [n, mn, mx] of cols) if (x >= mn && x < mx) return n;
+    const getMatCol = (x) => {
+      for (const [n, mn, mx] of matCols) if (x >= mn && x < mx) return n;
       return null;
     };
 
+    // Exact SAP ZPSR018 / ZBUDR018 Network Financial Table 11 X-Columns (c1..c10 + total)
+    const netNumCols = [
+      [0, 118.0, 184.2],   // c1 ค่าพัสดุ
+      [1, 184.2, 249.5],   // c2 พัสดุเข้างาน
+      [2, 249.5, 314.6],   // c3 ค่าแรงงาน / ค่าจ้างเหมา
+      [3, 314.6, 379.8],   // c4 ค่าควบคุมงาน
+      [4, 379.8, 444.9],   // c5 ค่าขนส่ง / ยานพาหนะ
+      [5, 444.9, 510.2],   // c6 ค่าเบ็ดเตล็ด
+      [6, 510.2, 575.4],   // c7 ค่าดำเนินการ
+      [7, 575.4, 634.9],   // c8 บันทึกเวลา / ปันส่วน
+      [8, 634.9, 691.7],   // c9 ค่าดอกเบี้ยฯ / ทางอ้อม
+      [9, 691.7, 748.3],   // c10 ค่าใช้จ่ายทางอ้อม / อื่นๆ
+      [10, 748.3, 835.0]   // total รวมทั้งสิ้น
+    ];
+    const getNetNumCol = (x) => {
+      for (const [idx, mn, mx] of netNumCols) if (x >= mn && x < mx) return idx;
+      return -1;
+    };
+
+    const parseSapNumberToken = (tok) => {
+      if (!tok) return null;
+      const s = tok.trim();
+      if (!/^-?[\d,]+(?:\.\d+)?-?$/.test(s)) return null;
+      const isNeg = s.endsWith('-') || s.startsWith('-');
+      const v = parseFloat(s.replace(/[,-]/g, ''));
+      if (isNaN(v)) return null;
+      return isNeg ? -v : v;
+    };
+
     let fullText = '';
-    const pagesItems = [];
-    const pagesLines = [];
+    const pagesWords = [];
+    const pagesText = [];
 
     for (let pNum = 1; pNum <= pdf.numPages; pNum++) {
       const page = await pdf.getPage(pNum);
@@ -778,30 +809,51 @@ window.CLSDClosing = (function () {
       const lineBuckets = [];
 
       tc.items.forEach(it => {
-        const str = cleanThaiTextJs(it.str || '');
-        if (!str.trim()) return;
-        const x = it.transform[4];
+        const rawStr = cleanThaiTextJs(it.str || '');
+        if (!rawStr.trim()) return;
+        const itemX = it.transform[4];
         const yTop = viewport.height - it.transform[5];
-        const w = it.width || 10;
-        words.push({ text: str, x0: x, x1: x + w, y: yTop });
+        const itemW = (it.width && it.width > 0) ? it.width : (rawStr.length * 4.8);
 
+        // Keep line text for fullText metadata extraction
         let bucket = lineBuckets.find(b => Math.abs(b.y - yTop) <= 4.5);
         if (!bucket) {
           bucket = { y: yTop, items: [] };
           lineBuckets.push(bucket);
         }
-        bucket.items.push({ x, str });
+        bucket.items.push({ x: itemX, str: rawStr });
+
+        // Split merged PDF.js text runs by '|' and whitespace while preserving exact proportional X positions
+        const noPipe = rawStr.replace(/\|/g, ' ');
+        const totalLen = Math.max(1, noPipe.length);
+        const tokenRegex = /\S+/g;
+        let match;
+        while ((match = tokenRegex.exec(noPipe)) !== null) {
+          const tok = match[0];
+          if (/^_+$/.test(tok)) continue;
+          const x0 = itemX + (match.index / totalLen) * itemW;
+          const x1 = itemX + ((match.index + tok.length) / totalLen) * itemW;
+          words.push({ text: tok, x0, x1, xMid: (x0 + x1) / 2, y: yTop });
+        }
       });
 
+      words.sort((a, b) => (Math.abs(a.y - b.y) <= 3.0 ? a.x0 - b.x0 : a.y - b.y));
       lineBuckets.sort((a, b) => a.y - b.y);
-      const lines = lineBuckets.map(b => {
+      const pTxt = lineBuckets.map(b => {
         b.items.sort((a, c) => a.x - c.x);
         return b.items.map(i => i.str).join(' ').trim();
-      }).filter(Boolean);
+      }).filter(Boolean).join('\n');
 
-      pagesItems.push(words);
-      pagesLines.push(lines);
-      fullText += lines.join('\n') + '\n';
+      pagesWords.push(words);
+      pagesText.push(pTxt);
+      fullText += pTxt + '\n';
+    }
+
+    if (!fullText.trim()) {
+      return {
+        success: false,
+        error: 'ไฟล์ PDF นี้เป็นไฟล์สแกนรูปภาพ (ไม่มีข้อความดิจิทัลจากระบบ SAP) กรุณาใช้ไฟล์ PDF ที่ Export โดยตรงจากระบบ SAP (ZPSR018 / ZBUDR018)'
+      };
     }
 
     const upper = fullText.toUpperCase().replace(/[\s-]/g, '');
@@ -817,65 +869,45 @@ window.CLSDClosing = (function () {
       };
     }
 
+    // Extract Metadata
     const wbsMatch = fullText.match(/หมายเลขงาน\s*([A-Za-z0-9.\-_]+)/);
     const projectId = wbsMatch ? wbsMatch[1].trim() : ('P-' + Date.now());
-    const projectName = (customName && customName.trim()) || suggestProjectNameFromFilename(file.name) || `โครงการก่อสร้างระบบไฟฟ้า ${projectId}`;
 
-    const offMatch = fullText.match(/ให้นาย([^\s\d]+(?:\s+[^\s\d]+)?)\s*รหัสประ[จํจำ]*ตัว\s*(\d+)/);
-    const officerName = offMatch ? ('นาย' + offMatch[1].trim()) : '-';
-    const officerId = offMatch ? offMatch[2].trim() : '-';
-    const dateMatch = fullText.match(/วันที่พิมพ์\s*([\d.]+)/);
+    let rawTitle = '';
+    const titleMatch = fullText.match(/ชื[่É\s]*องาน\s*(?:งาน)?\s*([^\n\r]+?)(?=\s*[ก-ฮa-zA-Z]?หมายเลขงาน|\s*REL|\s*C1|\s*TECO|\n|$)/);
+    if (titleMatch) rawTitle = titleMatch[1].trim();
+    const projectName = (customName && customName.trim())
+      || suggestProjectNameFromFilename(file.name)
+      || (rawTitle ? (rawTitle.startsWith('งาน') ? rawTitle : 'งาน' + rawTitle) : `โครงการก่อสร้างระบบไฟฟ้า ${projectId}`);
+
+    let officerName = '-';
+    let officerId = '-';
+    const offMatch = fullText.match(/ให้นาย([^\n\r\d]+?)\s*รหัสประ[จํจำ]*ตัว\s*(\d+)/);
+    if (offMatch) {
+      const cleanOff = offMatch[1].trim().replace('จักรพันธ์นรเหรียญ', 'จักรพันธ์ นรเหรียญ');
+      officerName = cleanOff.startsWith('นาย') ? cleanOff : ('นาย' + cleanOff);
+      officerId = offMatch[2].trim();
+    }
+    const dateMatch = fullText.match(/วันที[่É]?พิมพ์\s*([\d.]+)/);
     const printDate = dateMatch ? dateMatch[1].trim() : new Date().toLocaleDateString('th-TH');
 
-    // Parse Materials
-    const materials = [];
-    let stopMat = false;
-    for (let idx = 0; idx < pagesItems.length; idx++) {
-      if (stopMat) break;
-      const pTxt = pagesLines[idx].join('\n');
-      if (/\|\s*1\s*\|\s*\d{10}/.test(pTxt)) stopMat = true;
-      const words = pagesItems[idx];
-      const codeWords = words.filter(w => /^\d-\d{2}-\d{3}-\d{4}$/.test(w.text.replace(/\|/g, '').trim()));
-      codeWords.forEach(mc => {
-        const codeStr = mc.text.replace(/\|/g, '').trim();
-        const rowWords = words.filter(w => Math.abs(w.y - mc.y) <= 5.5);
-        const item = {
-          id: `${codeStr}_${materials.length + 1}`,
-          page: idx + 1,
-          section: 'งานก่อสร้างระบบไฟฟ้า',
-          code: codeStr,
-          desc: '',
-          unit: 'EA',
-          estimated: 0, withdrawn: 0, returned: 0, damaged: 0,
-          installed: 0, withdrawn_cost: 0, dismantled_cost: 0, audited_qty: 0,
-          status: 'complete', to_return: 0, to_withdraw: 0
-        };
-        const descParts = [];
-        rowWords.forEach(rw => {
-          const wt = rw.text.replace(/\|/g, '').trim();
-          if (!wt || wt === 'NA' || wt === codeStr || wt.includes('_____')) return;
-          const col = getCol((rw.x0 + rw.x1) / 2);
-          if (col === 'desc') descParts.push(wt);
-          else if (col === 'unit') item.unit = wt;
-          else if (col && col in item) {
-            const num = parseFloat(wt.replace(/,/g, ''));
-            if (!isNaN(num)) item[col] = num;
-          }
-        });
-        item.desc = descParts.join(' ') || `พัสดุรหัส ${codeStr}`;
-        const excess = item.withdrawn - item.installed - item.returned - item.damaged;
-        if (excess > 0 || item.returned > 0 || item.dismantled_cost > 0) {
-          item.status = 'need_return';
-          item.to_return = Math.max(0, excess);
-        } else if (item.estimated > item.withdrawn) {
-          item.status = 'need_withdraw';
-          item.to_withdraw = item.estimated - item.withdrawn;
+    // Helper: Extract 11 numbers across a horizontal band [yMin, yMax]
+    const extract11ColsInBand = (words, yMin, yMax) => {
+      const vals = new Array(11).fill(0);
+      let foundCount = 0;
+      words.forEach(w => {
+        if (w.y < yMin || w.y > yMax || w.xMid < 118) return;
+        const num = parseSapNumberToken(w.text);
+        if (num === null) return;
+        const cIdx = getNetNumCol(w.xMid);
+        if (cIdx >= 0 && cIdx < 11) {
+          vals[cIdx] = num;
+          foundCount++;
         }
-        materials.push(item);
       });
-    }
+      return { vals, foundCount };
+    };
 
-    // Parse Network & 10 Categories from combined lines
     const categoryDefs = [
       ['c1', 'ค่าพัสดุ', 'material', 'หมวดพัสดุ'],
       ['c2', 'พัสดุเข้างาน', 'material', 'หมวดพัสดุ'],
@@ -889,78 +921,252 @@ window.CLSDClosing = (function () {
       ['c10', 'ค่าใช้จ่ายทางอ้อม / อื่นๆ', 'allocated', 'ค่าใช้จ่ายปันส่วนทางบัญชี']
     ];
 
-    const allLines = pagesLines.flat();
-    const parseNumsFromLine = (str) => {
-      const tokens = str.replace(/\|/g, ' ').split(/\s+/);
-      const nums = [];
-      tokens.forEach(tok => {
-        if (!/^[\d,]+(?:\.\d+)?-?$/.test(tok)) return;
-        const neg = tok.endsWith('-');
-        const v = parseFloat(tok.replace(/[,-]/g, ''));
-        if (!isNaN(v)) nums.push(neg ? -v : v);
-      });
-      return nums;
-    };
-
+    // Step 1: Parse Network Financial Table across all pages using exact coordinate geometry
     const networks = [];
-    for (let i = 0; i < allLines.length; i++) {
-      const m = allLines[i].match(/\|?\s*(\d+)\s*\|\s*(\d{10})\s*\|\s*([^|]+)/);
-      if (m) {
-        const seq = parseInt(m[1], 10);
-        const netNo = m[2].trim();
-        const netDesc = m[3].replace(/ประมาณการ.*$/, '').trim();
-        let estNums = [], actNums = [], diffNums = [];
-        for (let k = i; k < Math.min(allLines.length, i + 25); k++) {
-          if (allLines[k].includes('ประมาณการ') && estNums.length === 0) estNums = parseNumsFromLine(allLines[k]);
-          else if (allLines[k].includes('ค่าจริง') && actNums.length === 0) actNums = parseNumsFromLine(allLines[k]);
-          else if (allLines[k].includes('ผลต่าง') && diffNums.length === 0) { diffNums = parseNumsFromLine(allLines[k]); break; }
+    const seenNetKeys = new Set();
+    let firstNetPageIdx = -1;
+    let firstNetY = Infinity;
+    let summaryEst = null;
+    let summaryAct = null;
+    let summaryDiff = null;
+
+    for (let pIdx = 0; pIdx < pagesWords.length; pIdx++) {
+      const words = pagesWords[pIdx];
+
+      // Locate network header anchors on this page:
+      // Either 10-digit network code at x0 in [27..60], OR direct WBS code at x0 < 60,
+      // verified by having a 'ค่าจริง' label 6..22pt below (or wrapped onto the top of pIdx + 1).
+      words.forEach(anchor => {
+        const isTenDigitNet = /^\d{10}$/.test(anchor.text) && anchor.x0 >= 27 && anchor.x0 <= 60;
+        const isDirectWbs = anchor.text === projectId && anchor.x0 >= 12 && anchor.x0 <= 60;
+        if (!isTenDigitNet && !isDirectWbs) return;
+
+        let actPageWords = words;
+        let actWord = words.find(w => w.text === 'ค่าจริง' && w.x0 < 120 && w.y >= anchor.y + 5 && w.y <= anchor.y + 22);
+        if (!actWord && anchor.y > 470 && pIdx + 1 < pagesWords.length) {
+          const nextWords = pagesWords[pIdx + 1];
+          const nextFirstAnchorY = nextWords.reduce((minY, nw) => {
+            const nwNet = (/^\d{10}$/.test(nw.text) && nw.x0 >= 27 && nw.x0 <= 60) || (nw.text === projectId && nw.x0 >= 12 && nw.x0 <= 60);
+            return nwNet ? Math.min(minY, nw.y) : minY;
+          }, Infinity);
+          actWord = nextWords.find(w => w.text === 'ค่าจริง' && w.x0 < 120 && w.y < Math.min(145, nextFirstAnchorY));
+          if (actWord) actPageWords = nextWords;
         }
-        if (estNums.length >= 5 && actNums.length >= 5) {
-          const cats = [];
-          const siteCats = [];
-          for (let cIdx = 0; cIdx < 10; cIdx++) {
-            const [cid, cname, cgrp, cgrpName] = categoryDefs[cIdx];
-            const e = estNums[cIdx] || 0;
-            const a = actNums[cIdx] || 0;
-            const d = diffNums[cIdx] !== undefined ? diffNums[cIdx] : +(e - a).toFixed(2);
-            const cObj = { id: cid, name: cname, group: cgrp, group_name: cgrpName, estimate: e, actual: a, diff: d, is_deficit: d < 0 };
-            cats.push(cObj);
-            if (cgrp === 'site') siteCats.push(cObj);
-          }
-          const siteDeficits = siteCats.filter(c => c.diff < 0);
-          const totEst = estNums[10] !== undefined ? estNums[10] : cats.reduce((s, c) => s + c.estimate, 0);
-          const totAct = actNums[10] !== undefined ? actNums[10] : cats.reduce((s, c) => s + c.actual, 0);
-          const totDiff = diffNums[10] !== undefined ? diffNums[10] : cats.reduce((s, c) => s + c.diff, 0);
-          const hasDef = totDiff < 0 || siteDeficits.length > 0;
-          networks.push({
-            seq, network_no: netNo, description: netDesc,
-            categories: cats, site_categories: siteCats,
-            total_estimate: +totEst.toFixed(2), total_actual: +totAct.toFixed(2), total_diff: +totDiff.toFixed(2),
-            site_estimate: +siteCats.reduce((s, c) => s + c.estimate, 0).toFixed(2),
-            site_actual: +siteCats.reduce((s, c) => s + c.actual, 0).toFixed(2),
-            site_diff: +siteCats.reduce((s, c) => s + c.diff, 0).toFixed(2),
-            site_deficits: siteDeficits,
-            site_surpluses: siteCats.filter(c => c.diff > 0),
-            has_deficit: hasDef,
-            status: hasDef ? 'DEFICIT' : 'READY'
-          });
+        if (!actWord) return;
+
+        let diffPageWords = actPageWords;
+        let diffWord = actPageWords.find(w => w.text === 'ผลต่าง' && w.x0 < 120 && w.y >= actWord.y + 5 && w.y <= actWord.y + 22);
+        if (!diffWord && actPageWords === words && actWord.y > 470 && pIdx + 1 < pagesWords.length) {
+          const nextWords = pagesWords[pIdx + 1];
+          diffWord = nextWords.find(w => w.text === 'ผลต่าง' && w.x0 < 120 && w.y < 145);
+          if (diffWord) diffPageWords = nextWords;
         }
-      }
+
+        if (firstNetPageIdx === -1 || (pIdx === firstNetPageIdx && anchor.y < firstNetY)) {
+          firstNetPageIdx = pIdx;
+          firstNetY = anchor.y;
+        }
+
+        const seqWord = words.find(w => /^\d{1,3}$/.test(w.text) && w.x0 < 30 && Math.abs(w.y - anchor.y) <= 5);
+        const seq = seqWord ? parseInt(seqWord.text, 10) : (networks.length + 1);
+        const netNo = anchor.text;
+        const netKey = `${seq}_${netNo}`;
+        if (seenNetKeys.has(netKey)) return;
+        seenNetKeys.add(netKey);
+
+        const descTokens = words
+          .filter(w => w.x0 >= 68 && w.x0 < 118 && Math.abs(w.y - anchor.y) <= 5 && w.text !== 'ประมาณการ')
+          .map(w => w.text);
+        const netDesc = descTokens.join(' ').trim() || (isDirectWbs ? 'ค่าใช้จ่ายตรงระดับ WBS (ไม่ระบุโครงข่าย)' : `โครงข่าย ${netNo}`);
+
+        const estRow = extract11ColsInBand(words, anchor.y - 5.5, anchor.y + 5.5);
+        const actRow = extract11ColsInBand(actPageWords, actWord.y - 5.5, actWord.y + 5.5);
+        const diffRow = diffWord
+          ? extract11ColsInBand(diffPageWords, diffWord.y - 5.5, diffWord.y + 5.5)
+          : { vals: estRow.vals.map((v, idx) => +(v - actRow.vals[idx]).toFixed(2)), foundCount: 11 };
+
+        const cats = [];
+        const siteCats = [];
+        for (let cIdx = 0; cIdx < 10; cIdx++) {
+          const [cid, cname, cgrp, cgrpName] = categoryDefs[cIdx];
+          const e = +(estRow.vals[cIdx] || 0).toFixed(2);
+          const a = +(actRow.vals[cIdx] || 0).toFixed(2);
+          const d = +(diffRow.foundCount > 0 ? diffRow.vals[cIdx] : (e - a)).toFixed(2);
+          const cObj = { id: cid, name: cname, group: cgrp, group_name: cgrpName, estimate: e, actual: a, diff: d, is_deficit: d < 0 };
+          cats.push(cObj);
+          if (cgrp === 'site') siteCats.push(cObj);
+        }
+
+        const siteDeficits = siteCats.filter(c => c.diff < 0);
+        const totEst = +(estRow.vals[10] || cats.reduce((s, c) => s + c.estimate, 0)).toFixed(2);
+        const totAct = +(actRow.vals[10] || cats.reduce((s, c) => s + c.actual, 0)).toFixed(2);
+        const totDiff = +(diffRow.foundCount > 0 ? diffRow.vals[10] : (totEst - totAct)).toFixed(2);
+        const siteEst = +siteCats.reduce((s, c) => s + c.estimate, 0).toFixed(2);
+        const siteAct = +siteCats.reduce((s, c) => s + c.actual, 0).toFixed(2);
+        const siteDiff = +siteCats.reduce((s, c) => s + c.diff, 0).toFixed(2);
+        const hasDef = (totDiff < 0) || (siteDeficits.length > 0);
+
+        networks.push({
+          seq,
+          network_no: netNo,
+          description: netDesc,
+          categories: cats,
+          site_categories: siteCats,
+          total_estimate: totEst,
+          total_actual: totAct,
+          total_diff: totDiff,
+          site_estimate: siteEst,
+          site_actual: siteAct,
+          site_diff: siteDiff,
+          site_deficits: siteDeficits,
+          site_surpluses: siteCats.filter(c => c.diff > 0),
+          has_deficit: hasDef,
+          status: hasDef ? 'DEFICIT' : 'READY'
+        });
+      });
+
+      // Check for Grand Summary rows ('รวมประมาณการ', 'รวมค่าจริง', 'รวมผลต่าง')
+      // Note: In SAP ZPSR018, summary numbers sit 0..7.5pt below the summary label
+      words.forEach(w => {
+        if (w.x0 > 80) return;
+        if (w.text.includes('รวมประมาณการ')) {
+          const r = extract11ColsInBand(words, w.y - 2.5, w.y + 8.5);
+          if (r.foundCount >= 5) summaryEst = r.vals;
+        } else if (w.text.includes('รวมค่าจริง')) {
+          const r = extract11ColsInBand(words, w.y - 2.5, w.y + 8.5);
+          if (r.foundCount >= 5) summaryAct = r.vals;
+        } else if (w.text.includes('รวมผลต่าง')) {
+          const r = extract11ColsInBand(words, w.y - 2.5, w.y + 8.5);
+          if (r.foundCount >= 5) summaryDiff = r.vals;
+        }
+      });
     }
 
+    // Step 2: Parse Materials Table (only before Network Financial Table & excluding Asset serial pages)
+    const materials = [];
+    let currentSection = 'งานก่อสร้างระบบไฟฟ้า';
+    for (let pIdx = 0; pIdx < pagesWords.length; pIdx++) {
+      if (firstNetPageIdx !== -1 && pIdx > firstNetPageIdx) break;
+      const pTxt = pagesText[pIdx] || '';
+      if (pTxt.includes('รายละเอียดข้อมูลอุปกรณ์หลัก')) continue;
+
+      const maxAllowedY = (pIdx === firstNetPageIdx) ? (firstNetY - 20) : Infinity;
+      const words = pagesWords[pIdx];
+
+      words.forEach(w => {
+        if (w.y < maxAllowedY && w.x0 < 35 && /^\d{10}$/.test(w.text)) {
+          currentSection = w.text;
+        }
+      });
+
+      const codeWords = words.filter(w => w.y < maxAllowedY && w.x0 < 45 && /^\d-\d{2}-\d{3}-\d{4}$/.test(w.text));
+      codeWords.forEach(mc => {
+        const codeStr = mc.text;
+        // Page 1 of SAP ZPSR018 uses 0pt left margin vs 14.2pt on subsequent pages
+        const xShift = mc.x0 < 10 ? 14.2 : 0;
+        const rowWords = words.filter(w => Math.abs(w.y - mc.y) <= 5.5);
+        const item = {
+          id: `${codeStr}_${materials.length + 1}`,
+          page: pIdx + 1,
+          section: currentSection,
+          code: codeStr,
+          desc: '',
+          unit: 'EA',
+          estimated: 0, withdrawn: 0, returned: 0, damaged: 0,
+          installed: 0, withdrawn_cost: 0, dismantled_cost: 0, audited_qty: 0,
+          status: 'complete', to_return: 0, to_withdraw: 0
+        };
+        const descParts = [];
+        rowWords.forEach(rw => {
+          const wt = rw.text.trim();
+          if (!wt || wt === 'NA' || wt === 'SL' || wt === codeStr) return;
+          const col = getMatCol(rw.xMid + xShift);
+          if (col === 'desc') descParts.push(wt);
+          else if (col === 'unit') item.unit = wt;
+          else if (col && col in item) {
+            const num = parseSapNumberToken(wt);
+            if (num !== null) item[col] = num;
+          }
+        });
+        item.desc = descParts.join(' ') || `พัสดุรหัส ${codeStr}`;
+        const excess = +(item.withdrawn - item.installed - item.returned - item.damaged).toFixed(4);
+        if (excess > 0 || item.returned > 0 || item.dismantled_cost > 0) {
+          item.status = 'need_return';
+          item.to_return = Math.max(0, excess);
+        } else if (item.estimated > item.withdrawn) {
+          item.status = 'need_withdraw';
+          item.to_withdraw = +(item.estimated - item.withdrawn).toFixed(4);
+        }
+        materials.push(item);
+      });
+    }
+
+    // Step 3: Build 10 Cost Categories (from Grand Summary or summed across Networks)
     const categories = categoryDefs.map(([cid, cname, cgrp, cgrpName], idx) => {
-      const e = +networks.reduce((s, n) => s + ((n.categories[idx]?.estimate) || 0), 0).toFixed(2);
-      const a = +networks.reduce((s, n) => s + ((n.categories[idx]?.actual) || 0), 0).toFixed(2);
-      const d = +networks.reduce((s, n) => s + ((n.categories[idx]?.diff) || 0), 0).toFixed(2);
+      const e = summaryEst ? +(summaryEst[idx] || 0).toFixed(2) : +networks.reduce((s, n) => s + ((n.categories[idx]?.estimate) || 0), 0).toFixed(2);
+      const a = summaryAct ? +(summaryAct[idx] || 0).toFixed(2) : +networks.reduce((s, n) => s + ((n.categories[idx]?.actual) || 0), 0).toFixed(2);
+      const d = summaryDiff ? +(summaryDiff[idx] || 0).toFixed(2) : +(e - a).toFixed(2);
       return { id: cid, name: cname, group: cgrp, group_name: cgrpName, estimate: e, actual: a, diff: d, is_deficit: d < 0 };
     });
 
     const siteItems = categories.filter(c => c.group === 'site');
+    const materialItems = categories.filter(c => c.group === 'material');
+    const allocatedItems = categories.filter(c => c.group === 'allocated');
     const siteDeficits = siteItems.filter(c => c.diff < 0);
+    const siteSurpluses = siteItems.filter(c => c.diff > 0).sort((a, b) => b.diff - a.diff);
     const totalDef = +siteDeficits.reduce((s, c) => s + Math.abs(c.diff), 0).toFixed(2);
-    const allocBudget = +siteItems.reduce((s, c) => s + c.estimate, 0).toFixed(2);
-    const ctrlActual = +siteItems.reduce((s, c) => s + c.actual, 0).toFixed(2);
-    const remBudget = +(allocBudget - ctrlActual).toFixed(2);
+
+    // Extract official SAP budget allocation summary if present in section 3
+    let allocBudget = +siteItems.reduce((s, c) => s + c.estimate, 0).toFixed(2);
+    let ctrlActual = +siteItems.reduce((s, c) => s + c.actual, 0).toFixed(2);
+    let remBudget = +siteItems.reduce((s, c) => s + c.diff, 0).toFixed(2);
+    const budMatch = fullText.match(/ได้รับจัดสรรงบประมาณจำนวน\s*([\d,]+\.?\d*)\s*บาท[\s\S]*?ค่าใช้จ่ายจริง[\s\S]*?(?:จำนวน)?\s*([\d,]+\.?\d*)\s*บาท[\s\S]*?งบประมาณคงเหลือ\s*(-?[\d,]+\.?\d*-?)/);
+    if (budMatch) {
+      const bAlloc = parseSapNumberToken(budMatch[1]);
+      const bAct = parseSapNumberToken(budMatch[2]);
+      const bRem = parseSapNumberToken(budMatch[3]);
+      if (bAlloc !== null) allocBudget = bAlloc;
+      if (bAct !== null) ctrlActual = bAct;
+      if (bRem !== null) remBudget = bRem;
+    }
+
+    // Category-level fallback transfer recommendations
+    const regularDonors = siteSurpluses.filter(c => !c.name.includes('ดำเนินการ'));
+    const opDonor = siteSurpluses.find(c => c.name.includes('ดำเนินการ'));
+    const totalRegSurplus = regularDonors.reduce((s, c) => s + c.diff, 0);
+    const siteRecs = [];
+    siteDeficits.forEach(defItem => {
+      const roundNeeded = Math.ceil(Math.abs(defItem.diff) / 100) * 100;
+      if (regularDonors[0]) {
+        const cap = Math.floor(Math.max(0, regularDonors[0].diff - 1000) / 100) * 100;
+        const amt = Math.min(roundNeeded, cap);
+        if (amt > 0) {
+          siteRecs.push({
+            option_title: 'แผนที่ 1: โอนภายในค่าใช้จ่ายหน้างานทั่วไป (แนะนำสูงสุด)',
+            from_category: regularDonors[0].name,
+            to_category: defItem.name,
+            amount: amt,
+            donor_remaining: +(regularDonors[0].diff - amt).toFixed(2),
+            reason: `โอนจากหมวด ${regularDonors[0].name} (คงเหลือ ${formatMoney(regularDonors[0].diff)} ฿) มาชดเชยหมวด ${defItem.name} จำนวน ${formatMoney(amt)} บาท`
+          });
+        }
+      }
+      if (totalRegSurplus < Math.abs(defItem.diff) && opDonor) {
+        const cap = Math.floor(Math.max(0, opDonor.diff - 1000) / 100) * 100;
+        const amt = Math.min(roundNeeded, cap);
+        if (amt > 0) {
+          siteRecs.push({
+            option_title: 'แผนสำรอง: โอนจากหมวดค่าดำเนินการ',
+            from_category: opDonor.name,
+            to_category: defItem.name,
+            amount: amt,
+            donor_remaining: +(opDonor.diff - amt).toFixed(2),
+            reason: `โอนจากหมวด ${opDonor.name} มาชดเชยหมวด ${defItem.name} จำนวน ${formatMoney(amt)} บาท`
+          });
+        }
+      }
+    });
+
     const isOmns = projectId.includes('OMNS') || networks.some(n => String(n.network_no).includes('6001322332'));
     const netRecs = generateSmartNetworkTransfersJs(networks, isOmns);
 
@@ -991,11 +1197,35 @@ window.CLSDClosing = (function () {
         controlled_actual: ctrlActual,
         remaining_budget: remBudget,
         disbursement_rate_pct: allocBudget > 0 ? +((ctrlActual / allocBudget) * 100).toFixed(2) : 0,
+        site_expenses: {
+          title: 'ค่าใช้จ่ายหน้างาน (เฉพาะที่ควบคุมงบฯ 5 หมวด)',
+          allocated: allocBudget,
+          estimate_total: +siteItems.reduce((s, c) => s + c.estimate, 0).toFixed(2),
+          actual_total: +siteItems.reduce((s, c) => s + c.actual, 0).toFixed(2),
+          diff_total: +siteItems.reduce((s, c) => s + c.diff, 0).toFixed(2),
+          total_deficit: totalDef,
+          is_deficit: siteDeficits.length > 0,
+          items: siteItems,
+          deficits: siteDeficits,
+          surpluses: siteSurpluses,
+          recommendations: siteRecs
+        },
+        materials: {
+          title: 'หมวดพัสดุและพัสดุเข้างาน',
+          estimate_total: +materialItems.reduce((s, c) => s + c.estimate, 0).toFixed(2),
+          actual_total: +materialItems.reduce((s, c) => s + c.actual, 0).toFixed(2),
+          diff_total: +materialItems.reduce((s, c) => s + c.diff, 0).toFixed(2),
+          items: materialItems
+        },
+        allocated: {
+          title: 'ค่าใช้จ่ายปันส่วนทางบัญชี/ทางอ้อม',
+          items: allocatedItems
+        },
         categories,
         deficits: siteDeficits,
         total_deficit: totalDef,
         is_deficit: siteDeficits.length > 0,
-        recommendations: []
+        recommendations: siteRecs
       },
       materials_summary: {
         total_count: materials.length,
@@ -2039,9 +2269,14 @@ window.CLSDClosing = (function () {
         },
         body: fd
       });
-      if (res.status !== 404 && res.status !== 405 && res.status !== 501) {
-        const data = await res.json();
-        return data;
+      if (res.ok || res.status === 400 || res.status === 403) {
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          const data = await res.json();
+          if (data && !(data.error && String(data.error).includes('PyMuPDF'))) {
+            return data;
+          }
+        }
       }
     } catch (_) {
       // Fallback to client-side PDF.js parser

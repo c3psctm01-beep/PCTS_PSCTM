@@ -598,6 +598,12 @@ def parse_pdf_data(pdf_bytes_or_path, filename=None, custom_name=None):
     for page in doc:
         full_text += clean_thai_text(page.get_text("text")) + "\n"
 
+    if not full_text.strip():
+        return {
+            "success": False,
+            "error": "ไฟล์ PDF นี้เป็นไฟล์สแกนรูปภาพ (ไม่มีข้อความดิจิทัลจากระบบ SAP) กรุณาใช้ไฟล์ PDF ที่ Export โดยตรงจากระบบ SAP (ZPSR018 / ZBUDR018)"
+        }
+
     is_valid_template = False
     template_code = "UNKNOWN"
     upper_text = full_text.upper().replace(" ", "").replace("-", "")
