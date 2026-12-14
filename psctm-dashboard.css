@@ -903,10 +903,10 @@
 
 .tab-content-panel.active,
 body.print-all-topics .tab-content-panel {
-  display: block;
-  animation: none;
-  opacity: 1;
-  transform: none;
+  display: block !important;
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
 }
 
 @keyframes fadeIn {
@@ -2779,8 +2779,17 @@ body.print-all-topics .tab-content-panel {
     margin-bottom: 0 !important;
   }
 
+  #tab-permits {
+    overflow: visible !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
+  }
+
   #tab-permits .dashboard-card {
     margin-bottom: 0 !important;
+    overflow: visible !important;
+    page-break-inside: auto !important;
+    break-inside: auto !important;
   }
 
   .gantt-print-project-block {

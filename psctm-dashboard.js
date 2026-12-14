@@ -494,6 +494,26 @@
         }
       }
 
+      // Save & clear table filters during full report export so every permit/line/substation row is included
+      const searchTransEl = document.getElementById('searchTransInput');
+      const filterTransEl = document.getElementById('filterTransProject');
+      const searchSubEl = document.getElementById('searchSubInput');
+      const searchPermitEl = document.getElementById('searchPermitInput');
+      appState._prevPrintFilters = {
+        permitFilter: appState.permitFilter || 'all',
+        searchPermit: searchPermitEl ? searchPermitEl.value : '',
+        searchTrans: searchTransEl ? searchTransEl.value : '',
+        filterTrans: filterTransEl ? filterTransEl.value : 'all',
+        searchSub: searchSubEl ? searchSubEl.value : ''
+      };
+      if (isAll) {
+        appState.permitFilter = 'all';
+        if (searchPermitEl) searchPermitEl.value = '';
+        if (searchTransEl) searchTransEl.value = '';
+        if (filterTransEl) filterTransEl.value = 'all';
+        if (searchSubEl) searchSubEl.value = '';
+      }
+
       document.body.classList.remove('print-all-topics', 'print-active-topic');
       if (isAll) {
         document.body.classList.add('print-all-topics');
@@ -501,8 +521,20 @@
         document.body.classList.add('print-active-topic');
       }
 
+      // Force synchronous layout reflow so previously hidden tabs (#tab-permits, etc.) acquire real width/height
+      void document.body.offsetHeight;
+
+      if (window.Chart) window.Chart.defaults.animation = false;
+      if (isAll) {
+        renderOverviewTab();
+        renderTransmissionTab();
+        renderSubstationsTab();
+        renderPermitsTab();
+      } else if (appState.activeTab === 'tab-permits') {
+        renderPermitsTab();
+      }
       renderGanttPrintView();
-      updateAllCharts();
+      updateAllCharts(isAll);
     }
 
     function restorePsctmPrintState() {
@@ -515,6 +547,22 @@
         if (typeof appState.updateDisbProjectView === 'function') {
           appState.updateDisbProjectView();
         }
+      }
+      if (appState._prevPrintFilters) {
+        const pf = appState._prevPrintFilters;
+        appState.permitFilter = pf.permitFilter || 'all';
+        const searchTransEl = document.getElementById('searchTransInput');
+        const filterTransEl = document.getElementById('filterTransProject');
+        const searchSubEl = document.getElementById('searchSubInput');
+        const searchPermitEl = document.getElementById('searchPermitInput');
+        if (searchPermitEl) searchPermitEl.value = pf.searchPermit || '';
+        if (searchTransEl) searchTransEl.value = pf.searchTrans || '';
+        if (filterTransEl) filterTransEl.value = pf.filterTrans || 'all';
+        if (searchSubEl) searchSubEl.value = pf.searchSub || '';
+        if (typeof appState._filterPermits === 'function') appState._filterPermits();
+        if (typeof appState._filterTransTable === 'function') appState._filterTransTable();
+        if (typeof appState._filterSubTable === 'function') appState._filterSubTable();
+        appState._prevPrintFilters = null;
       }
     }
 
@@ -560,17 +608,21 @@
             const dashContainer = document.querySelector('#psctm-dashboard-view .psctm-dashboard-container');
             if (!dashContainer) throw new Error('ไม่พบข้อมูล Dashboard สำหรับสร้าง PDF');
 
-            // Create off-screen sandbox with static chart images for crisp A4 Landscape PDF
-            const sandbox = document.createElement('div');
-            sandbox.id = 'psctm-pdf-sandbox';
-            sandbox.style.position = 'fixed';
-            sandbox.style.left = '-15000px';
-            sandbox.style.top = '0';
-            sandbox.style.width = '1120px';
-            sandbox.style.zIndex = '-1';
-            sandbox.style.backgroundColor = '#ffffff';
-            sandbox.style.color = '#0f172a';
-            sandbox.style.padding = '10px 14px';
+            // Ensure all charts across all tabs are freshly sized and painted before snapshot
+            updateAllCharts(isAll);
+
+            // Off-screen host container; inner section targets use position: static so html2pdf's cloner
+            // lays them out at (0,0) without fixed-position clipping or giant single-canvas truncation.
+            const sandboxHost = document.createElement('div');
+            sandboxHost.id = 'psctm-pdf-sandbox';
+            sandboxHost.style.position = 'fixed';
+            sandboxHost.style.left = '-15000px';
+            sandboxHost.style.top = '0';
+            sandboxHost.style.width = '1140px';
+            sandboxHost.style.zIndex = '-1';
+            sandboxHost.style.pointerEvents = 'none';
+            sandboxHost.style.overflow = 'visible';
+            sandboxHost.style.backgroundColor = '#ffffff';
 
             const clone = dashContainer.cloneNode(true);
             // Remove interactive headers/footers/controls inside clone
@@ -581,89 +633,103 @@
               el.style.setProperty('display', 'block', 'important');
             });
 
-            // Filter tab panels based on isAll vs activeTab
-            clone.querySelectorAll('.tab-content-panel').forEach((panel, idx, arr) => {
-              if (!isAll && panel.id !== appState.activeTab) {
-                panel.remove();
-              } else {
-                panel.style.setProperty('display', 'block', 'important');
-                panel.style.setProperty('opacity', '1', 'important');
-                panel.style.setProperty('transform', 'none', 'important');
-                if (isAll && idx < arr.length - 1) {
-                  panel.classList.add('pdf-page-break-after');
-                }
-              }
-            });
-
-            // Convert live Chart.js canvases into crisp PNG images in clone
+            // Convert live Chart.js canvases (including #permitsStatusDonutChart & #permitsAuthorityBarChart) into crisp PNG images
+            const pendingImgLoads = [];
             const origCanvases = dashContainer.querySelectorAll('canvas');
             origCanvases.forEach(origCvs => {
               if (!origCvs.id) return;
               const cloneCvs = clone.querySelector(`#${origCvs.id}`);
-              if (cloneCvs && origCvs.width > 20 && origCvs.height > 20) {
-                try {
-                  const dataUrl = origCvs.toDataURL('image/png', 1.0);
-                  if (dataUrl && dataUrl.length > 100) {
-                    const img = document.createElement('img');
-                    img.src = dataUrl;
-                    img.style.width = '100%';
-                    img.style.maxHeight = '210px';
-                    img.style.objectFit = 'contain';
-                    img.style.display = 'block';
-                    img.style.margin = '0 auto';
-                    cloneCvs.parentNode.replaceChild(img, cloneCvs);
-                  }
-                } catch (_) { }
+              if (!cloneCvs) return;
+              let dataUrl = '';
+              try {
+                const chartInst = (window.Chart && typeof window.Chart.getChart === 'function') ? window.Chart.getChart(origCvs) : null;
+                if (chartInst && typeof chartInst.toBase64Image === 'function' && origCvs.width > 20 && origCvs.height > 20) {
+                  dataUrl = chartInst.toBase64Image('image/png', 1.0);
+                } else if (origCvs.width > 20 && origCvs.height > 20) {
+                  dataUrl = origCvs.toDataURL('image/png', 1.0);
+                }
+              } catch (_) { }
+
+              if (dataUrl && dataUrl.length > 100) {
+                const img = document.createElement('img');
+                img.style.width = '100%';
+                img.style.maxHeight = '210px';
+                img.style.objectFit = 'contain';
+                img.style.display = 'block';
+                img.style.margin = '0 auto';
+                const loadProm = new Promise(resolve => {
+                  img.onload = resolve;
+                  img.onerror = resolve;
+                  setTimeout(resolve, 1500);
+                });
+                img.src = dataUrl;
+                pendingImgLoads.push(loadProm);
+                cloneCvs.parentNode.replaceChild(img, cloneCvs);
               }
             });
 
-            sandbox.innerHTML = `
+            const pdfScopedStyles = `
               <style>
-                #psctm-pdf-sandbox, #psctm-pdf-sandbox * {
+                .psctm-pdf-section-target, .psctm-pdf-section-target * {
                   color: #0f172a !important;
                   font-family: 'Prompt', 'Sarabun', sans-serif !important;
                   box-sizing: border-box !important;
                 }
-                #psctm-pdf-sandbox { background: #ffffff !important; }
-                #psctm-pdf-sandbox .print-report-header {
+                .psctm-pdf-section-target {
+                  position: static !important;
+                  width: 1120px !important;
+                  max-width: 1120px !important;
+                  background: #ffffff !important;
+                  padding: 6px 10px !important;
+                  margin: 0 !important;
+                  overflow: visible !important;
+                }
+                .psctm-pdf-section-target .tab-content-panel {
+                  display: block !important;
+                  opacity: 1 !important;
+                  transform: none !important;
+                  animation: none !important;
+                }
+                .psctm-pdf-section-target .print-report-header {
                   display: block !important;
                   border-bottom: 2px solid #7c3aed !important;
                   padding-bottom: 8px !important;
                   margin-bottom: 12px !important;
                 }
-                #psctm-pdf-sandbox .print-header-top {
+                .psctm-pdf-section-target .print-header-top {
                   display: flex !important;
                   justify-content: space-between !important;
                   align-items: center !important;
                 }
-                #psctm-pdf-sandbox .print-brand {
+                .psctm-pdf-section-target .print-brand {
                   display: flex !important;
                   align-items: center !important;
                   gap: 10px !important;
                 }
-                #psctm-pdf-sandbox .print-logo-badge {
+                .psctm-pdf-section-target .print-logo-badge {
                   background: #7c3aed !important;
                   color: #ffffff !important;
                   font-weight: 800 !important;
                   padding: 4px 10px !important;
                   border-radius: 4px !important;
                 }
-                #psctm-pdf-sandbox .print-section-banner {
+                .psctm-pdf-section-target .print-section-banner {
+                  display: block !important;
                   background: #f1f5f9 !important;
                   border-left: 4px solid #7c3aed !important;
                   padding: 6px 12px !important;
-                  margin: 10px 0 !important;
+                  margin: 8px 0 10px 0 !important;
                   border-radius: 0 4px 4px 0 !important;
                 }
-                #psctm-pdf-sandbox .kpi-grid {
+                .psctm-pdf-section-target .kpi-grid {
                   display: grid !important;
                   grid-template-columns: repeat(3, 1fr) !important;
                   gap: 8px !important;
                   margin-bottom: 10px !important;
                 }
-                #psctm-pdf-sandbox .kpi-card,
-                #psctm-pdf-sandbox .chart-card,
-                #psctm-pdf-sandbox .dashboard-card {
+                .psctm-pdf-section-target .kpi-card,
+                .psctm-pdf-section-target .chart-card,
+                .psctm-pdf-section-target .dashboard-card {
                   background: #ffffff !important;
                   border: 1px solid #cbd5e1 !important;
                   box-shadow: none !important;
@@ -671,38 +737,69 @@
                   padding: 8px 12px !important;
                   margin-bottom: 10px !important;
                 }
-                #psctm-pdf-sandbox .charts-grid-2 {
+                .psctm-pdf-section-target .charts-grid-2 {
                   display: grid !important;
                   grid-template-columns: 1fr 1fr !important;
                   gap: 10px !important;
                   margin-bottom: 10px !important;
                 }
-                #psctm-pdf-sandbox .chart-canvas-wrapper {
+                .psctm-pdf-section-target .chart-canvas-wrapper {
                   height: auto !important;
                   min-height: 170px !important;
                   max-height: 220px !important;
                 }
-                #psctm-pdf-sandbox .table-responsive {
+                .psctm-pdf-section-target .table-responsive {
                   overflow: visible !important;
                 }
-                #psctm-pdf-sandbox .modern-table {
+                .psctm-pdf-section-target .modern-table {
                   width: 100% !important;
                   border-collapse: collapse !important;
                   font-size: 9.5px !important;
                 }
-                #psctm-pdf-sandbox .modern-table th,
-                #psctm-pdf-sandbox .modern-table td {
+                .psctm-pdf-section-target .modern-table th,
+                .psctm-pdf-section-target .modern-table td {
                   border: 1px solid #cbd5e1 !important;
                   padding: 4px 5px !important;
                 }
-                #psctm-pdf-sandbox .modern-table th {
+                .psctm-pdf-section-target .modern-table th {
                   background: #f1f5f9 !important;
                   font-weight: 700 !important;
                 }
               </style>
             `;
-            sandbox.appendChild(clone);
-            document.body.appendChild(sandbox);
+
+            // Split panels into individual static targets (1. Overview, 2. Transmission, 3. Substations, 4. Permits)
+            const headerClone = clone.querySelector('#printReportHeader');
+            const kpiClone = clone.querySelector('.kpi-grid');
+            const allPanels = Array.from(clone.querySelectorAll('.tab-content-panel')).filter(panel =>
+              isAll ? true : (panel.id === appState.activeTab)
+            );
+
+            const sectionTargets = allPanels.map((panel, idx) => {
+              const sec = document.createElement('div');
+              sec.className = 'psctm-pdf-section-target';
+              sec.setAttribute('data-pdf-section', panel.id || `sec-${idx}`);
+              sec.innerHTML = pdfScopedStyles;
+              if (idx === 0) {
+                if (headerClone) sec.appendChild(headerClone.cloneNode(true));
+                if (kpiClone) sec.appendChild(kpiClone.cloneNode(true));
+              } else if (headerClone) {
+                const miniHdr = headerClone.cloneNode(true);
+                miniHdr.style.setProperty('margin-bottom', '8px', 'important');
+                sec.appendChild(miniHdr);
+              }
+              panel.style.setProperty('display', 'block', 'important');
+              panel.style.setProperty('opacity', '1', 'important');
+              panel.style.setProperty('transform', 'none', 'important');
+              sec.appendChild(panel);
+              sandboxHost.appendChild(sec);
+              return sec;
+            });
+
+            document.body.appendChild(sandboxHost);
+            if (pendingImgLoads.length > 0) {
+              await Promise.all(pendingImgLoads);
+            }
 
             const dateStr = new Date().toISOString().split('T')[0];
             const scopeName = isAll ? 'ฉบับสมบูรณ์' : (tabNameMap[appState.activeTab] || 'หัวข้อปัจจุบัน');
@@ -722,12 +819,46 @@
               jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
               pagebreak: {
                 mode: ['css', 'legacy'],
-                after: '.pdf-page-break-after',
                 avoid: ['.kpi-grid', '.charts-grid-2', '.chart-card', '.modern-table tr']
               }
             };
 
-            await html2pdf().set(opt).from(sandbox).save();
+            if (sectionTargets.length === 0) {
+              throw new Error('ไม่พบเนื้อหาส่วนที่เลือกสำหรับสร้าง PDF');
+            }
+
+            // Render Section 1 into jsPDF, then render each subsequent section (including #tab-permits)
+            // on its own isolated canvas and append pages cleanly so no section is ever truncated.
+            const pdf = await html2pdf().set(opt).from(sectionTargets[0]).toPdf().get('pdf');
+            const innerWidthMm = 297 - opt.margin[1] - opt.margin[3];
+            const innerHeightMm = 210 - opt.margin[0] - opt.margin[2];
+
+            for (let sIdx = 1; sIdx < sectionTargets.length; sIdx++) {
+              const secCanvas = await html2pdf().set(opt).from(sectionTargets[sIdx]).toCanvas().get('canvas');
+              if (!secCanvas || secCanvas.width <= 0 || secCanvas.height <= 0) continue;
+
+              const pagePxHeight = Math.floor(secCanvas.width * (innerHeightMm / innerWidthMm));
+              const numPages = Math.max(1, Math.ceil(secCanvas.height / pagePxHeight));
+              const sliceCanvas = document.createElement('canvas');
+              const sliceCtx = sliceCanvas.getContext('2d');
+
+              for (let pIdx = 0; pIdx < numPages; pIdx++) {
+                const sy = pIdx * pagePxHeight;
+                const sh = Math.min(pagePxHeight, secCanvas.height - sy);
+                if (sh <= 4) continue;
+                sliceCanvas.width = secCanvas.width;
+                sliceCanvas.height = sh;
+                sliceCtx.fillStyle = '#ffffff';
+                sliceCtx.fillRect(0, 0, sliceCanvas.width, sh);
+                sliceCtx.drawImage(secCanvas, 0, sy, secCanvas.width, sh, 0, 0, secCanvas.width, sh);
+                const sliceHeightMm = (sh * innerWidthMm) / secCanvas.width;
+                pdf.addPage();
+                const imgData = sliceCanvas.toDataURL('image/jpeg', 0.95);
+                pdf.addImage(imgData, 'JPEG', opt.margin[1], opt.margin[0], innerWidthMm, sliceHeightMm);
+              }
+            }
+
+            pdf.save(opt.filename);
           } catch (err) {
             console.error('PSCTM PDF export error:', err);
             alert('เกิดข้อผิดพลาดในการสร้างไฟล์ PDF: ' + (err.message || err));
@@ -1578,13 +1709,14 @@
       displayProgressText: item._liveProgressText || null
     }));
 
-    // 3. Permits (รองรับปีเก่า, ปีปัจจุบัน และปีถัดไป)
-    const activePermits = (d.permits || []).filter(item => {
+    // 3. Permits (รองรับปีเก่า, ปีปัจจุบัน และปีถัดไป รวมถึงใบอนุญาตที่อยู่ระหว่างดำเนินการโดยไม่ระบุปีในหมายเหตุ)
+    let activePermits = (d.permits || []).filter(item => {
       const text = (item.statusText || '') + ' ' + (item.permitDetail || '') + ' ' + (item.projectName || '');
       const yearsInText = extractThaiYearsFromText(text);
       if (yearsInText.includes(yr)) return true;
       if (new RegExp(`[-/]${shortYr}\\b`).test(text)) return true;
 
+      if (yr >= 2569 && yearsInText.length === 0 && item.statusGroup !== 'approved') return true;
       if (yr === 2569) {
         const isOtherYearOnly = yearsInText.length > 0 && !yearsInText.includes(2569);
         if (!isOtherYearOnly) return true;
@@ -1592,6 +1724,16 @@
       if (yr === currentYear && currentYear > 2569 && item.statusGroup !== 'approved') return true;
       return false;
     });
+    if (activePermits.length === 0 && Array.isArray(d.permits) && d.permits.length > 0) {
+      const anyHasExplicitYr = d.permits.some(item => {
+        const text = (item.statusText || '') + ' ' + (item.permitDetail || '') + ' ' + (item.projectName || '');
+        return extractThaiYearsFromText(text).includes(yr);
+      });
+      if (!anyHasExplicitYr) {
+        activePermits = d.permits.filter(item => item.statusGroup !== 'approved');
+        if (activePermits.length === 0) activePermits = d.permits;
+      }
+    }
 
     return {
       ...d,
@@ -3541,6 +3683,10 @@
     document.getElementById('countPillApproved').textContent = totalApproved;
     document.getElementById('countPillPending').textContent = totalPending;
     document.getElementById('countPillRevising').textContent = totalRevising;
+    const permitDonutTitleEl = document.getElementById('permitsDonutChartTitleText');
+    if (permitDonutTitleEl) {
+      permitDonutTitleEl.textContent = `สัดส่วนสถานะการขออนุญาต (${totalAll} งาน)`;
+    }
 
     // Filter pills event listeners
     if (pillsContainer && !pillsContainer.hasAttribute('data-initialized')) {
@@ -4415,13 +4561,20 @@
     printContainer.innerHTML = html;
   }
 
-  function updateAllCharts() {
-    if (!isDashboardVisible()) return;
+  function updateAllCharts(forceAllTabs = false) {
+    if (!isDashboardVisible() && !forceAllTabs) return;
     if (window.Chart) window.Chart.defaults.animation = false;
-    if (appState.activeTab === 'tab-overview') renderOverviewCharts();
-    else if (appState.activeTab === 'tab-transmission') renderTransmissionCharts();
-    else if (appState.activeTab === 'tab-substations') renderSubstationsCharts();
-    else if (appState.activeTab === 'tab-permits') renderPermitsCharts();
+    if (forceAllTabs || document.body.classList.contains('print-all-topics')) {
+      renderOverviewCharts();
+      renderTransmissionCharts();
+      renderSubstationsCharts();
+      renderPermitsCharts();
+    } else {
+      if (appState.activeTab === 'tab-overview') renderOverviewCharts();
+      else if (appState.activeTab === 'tab-transmission') renderTransmissionCharts();
+      else if (appState.activeTab === 'tab-substations') renderSubstationsCharts();
+      else if (appState.activeTab === 'tab-permits') renderPermitsCharts();
+    }
 
     if (appState.charts) {
       Object.values(appState.charts).forEach(ch => {
