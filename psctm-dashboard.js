@@ -1396,14 +1396,12 @@
           }
 
           if (live.pctNum >= 100 || matched.status === 'แล้วเสร็จ') {
-            if (st.status !== 'completed') {
-              st.status = 'completed';
-              st.statusLabel = 'ก่อสร้างแล้วเสร็จ';
-              progMutated = true;
-            }
-          } else if (matched.status === 'อยู่ระหว่างก่อสร้าง' && st.status !== 'inProgress') {
+            st.status = 'completed';
+            st.statusLabel = 'แล้วเสร็จ';
+            progMutated = true;
+          } else if (matched.status === 'อยู่ระหว่างก่อสร้าง' || st.status === 'inProgress') {
             st.status = 'inProgress';
-            st.statusLabel = 'อยู่ระหว่างดำเนินการ';
+            st.statusLabel = 'อยู่ระหว่างก่อสร้าง';
             progMutated = true;
           }
           sigParts.push(`M_${st.name}:${live.pctText}:${st.status}`);
@@ -1444,6 +1442,38 @@
       return item.displayProgressText || item._liveProgressText;
     }
     return String(fallbackProgNum ?? 0);
+  }
+
+  function getConstructionStatusMeta(prog) {
+    const isComplete = Number(prog) >= 100;
+    return {
+      isComplete,
+      label: isComplete ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง',
+      badgeClass: isComplete ? 'completed' : 'in-construction',
+      icon: isComplete ? 'check-circle-2' : 'clock'
+    };
+  }
+
+  function renderProgressCellHtml(prog, progLabel, isLiveSynced) {
+    const meta = getConstructionStatusMeta(prog);
+    const barTone = meta.isComplete ? 'success' : (prog >= 50 ? '' : 'warning');
+    const syncTitle = isLiveSynced ? 'ซิงค์อัตโนมัติแบบเรียลไทม์จากสถานะงานก่อสร้างโครงการ' : '';
+    return `
+      <div class="progress-status-stack" title="${syncTitle}">
+        <div class="progress-container">
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill ${barTone}" style="width: ${Math.min(100, Math.max(0, prog))}%;"></div>
+          </div>
+          <span class="progress-pct ${barTone}">${progLabel}%</span>
+        </div>
+        <div class="progress-status-row">
+          <span class="badge-status ${meta.badgeClass} progress-status-pill">
+            <i data-lucide="${meta.icon}" style="width:11px;height:11px;"></i>
+            ${meta.label}
+          </span>
+        </div>
+      </div>
+    `;
   }
 
   window.syncPsctmWithLiveProjects = function (options = {}) {
@@ -1660,7 +1690,7 @@
     const subCompleted = subList.filter(s => Number(s.displayProgress ?? s.progress) >= 100).length;
     const subInProgress = Math.max(0, subCount - subCompleted);
     document.getElementById('kpiSubCount').textContent = `${subCount} แห่ง`;
-    document.getElementById('kpiSubStatus').textContent = `เสร็จแล้ว ${subCompleted} แห่ง / ระหว่างทำ ${subInProgress} แห่ง (${yrText})`;
+    document.getElementById('kpiSubStatus').textContent = `แล้วเสร็จ ${subCompleted} แห่ง / อยู่ระหว่างก่อสร้าง ${subInProgress} แห่ง (${yrText})`;
 
     // KPI 3: Permits
     const permitsApproved = permitList.filter(p => p.statusGroup === 'approved').length;
@@ -1746,16 +1776,18 @@
 
   const donutCenterTextPlugin = donutCenterPlugin;
 
-  function formatTableRemarks(rawText) {
+  function formatTableRemarks(rawText, prog) {
     if (!rawText) return '-';
     const lines = String(rawText).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
     if (lines.length === 0) return '-';
+    const hasProg = prog !== undefined && prog !== null && !isNaN(Number(prog));
+    const isComplete = hasProg ? Number(prog) >= 100 : null;
 
     return `<ul class="table-remark-list">` + lines.map(line => {
       let tag = '';
       const text = escapeHtml(line);
 
-      if (line.includes('ดำเนินการแล้วเสร็จ') || line.includes('แล้วเสร็จ 100%')) {
+      if ((line.includes('ดำเนินการแล้วเสร็จ') || line.includes('งานก่อสร้างแล้วเสร็จ') || line.includes('แล้วเสร็จ 100%')) && isComplete !== false) {
         tag = `<span class="remark-pill-tag tag-done"><i data-lucide="check" style="width:11px;height:11px;"></i> แล้วเสร็จ</span>`;
       } else if (line.toLowerCase().includes('ac withstand') || line.includes('ทดสอบ')) {
         tag = `<span class="remark-pill-tag tag-test"><i data-lucide="zap" style="width:11px;height:11px;"></i> ทดสอบระบบ</span>`;
@@ -1800,14 +1832,9 @@
           </td>
           <td style="font-weight:500;">${escapeHtml(item.builder)}</td>
           <td>
-            <div class="progress-container" title="${item._liveProjectId ? 'ซิงค์อัตโนมัติแบบเรียลไทม์จากสถานะงานก่อสร้างโครงการ' : ''}">
-              <div class="progress-bar-bg">
-                <div class="progress-bar-fill ${isComplete ? 'success' : (prog >= 50 ? '' : 'warning')}" style="width: ${Math.min(100, prog)}%;"></div>
-              </div>
-              <span class="progress-pct ${isComplete ? 'success' : (prog >= 50 ? '' : 'warning')}">${progLabel}%</span>
-            </div>
+            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId)}
           </td>
-          <td class="cell-multiline">${formatTableRemarks(item.remarks)}</td>
+          <td class="cell-multiline">${formatTableRemarks(item.remarks, prog)}</td>
         </tr>
       `;
     });
@@ -1826,14 +1853,9 @@
           </td>
           <td style="font-weight:500;">${escapeHtml(item.contractor)}</td>
           <td>
-            <div class="progress-container" title="${item._liveProjectId ? 'ซิงค์อัตโนมัติแบบเรียลไทม์จากสถานะงานก่อสร้างโครงการ' : ''}">
-              <div class="progress-bar-bg">
-                <div class="progress-bar-fill ${isComplete ? 'success' : (prog >= 50 ? '' : 'warning')}" style="width: ${Math.min(100, prog)}%;"></div>
-              </div>
-              <span class="progress-pct ${isComplete ? 'success' : (prog >= 50 ? '' : 'warning')}">${progLabel}%</span>
-            </div>
+            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId)}
           </td>
-          <td class="cell-multiline">${formatTableRemarks(item.statusText)}</td>
+          <td class="cell-multiline">${formatTableRemarks(item.statusText, prog)}</td>
         </tr>
       `;
     });
@@ -1955,7 +1977,8 @@
               callbacks: {
                 label: function(c) {
                   const it = items[c.dataIndex];
-                  return ` [${it.category}] ความก้าวหน้า: ${it.progressLabel}`;
+                  const stText = it.progress >= 100 ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง';
+                  return ` [${it.category}] ความก้าวหน้า: ${it.progressLabel} (${stText})`;
                 }
               }
             }
@@ -1995,8 +2018,7 @@
       ];
 
       const completedCount = allItems.filter(i => i.p >= 100).length;
-      const inProgressCount = allItems.filter(i => i.p >= 50 && i.p < 100).length;
-      const earlyCount = allItems.filter(i => i.p < 50).length;
+      const underConstructionCount = allItems.filter(i => i.p < 100).length;
       const totalCount = allItems.length;
 
       const avgProgress = totalCount > 0
@@ -2008,13 +2030,12 @@
         plugins: [donutCenterTextPlugin],
         data: {
           labels: [
-            `ก่อสร้างแล้วเสร็จ (100%): ${completedCount} งาน`,
-            `ความก้าวหน้า 50 - 99%: ${inProgressCount} งาน`,
-            `ความก้าวหน้า < 50%: ${earlyCount} งาน`
+            `แล้วเสร็จ (100%): ${completedCount} งาน`,
+            `อยู่ระหว่างก่อสร้าง (< 100%): ${underConstructionCount} งาน`
           ],
           datasets: [{
-            data: [completedCount, inProgressCount, earlyCount],
-            backgroundColor: ['#10b981', '#8b5cf6', '#f59e0b'],
+            data: [completedCount, underConstructionCount],
+            backgroundColor: ['#10b981', '#8b5cf6'],
             borderWidth: 2,
             borderColor: isDark ? '#141e33' : '#ffffff',
             hoverOffset: 6
@@ -2129,14 +2150,9 @@
               <div class="monthly-pill-grid">${monthlyCols || '<span style="color:var(--text-muted);">-</span>'}</div>
             </td>
             <td>
-              <div class="progress-container" title="${item._liveProjectId ? 'ซิงค์อัตโนมัติแบบเรียลไทม์จากสถานะงานก่อสร้างโครงการ' : ''}">
-                <div class="progress-bar-bg">
-                  <div class="progress-bar-fill ${isComplete ? 'success' : (prog >= 50 ? '' : 'warning')}" style="width: ${Math.min(100, prog)}%;"></div>
-                </div>
-                <span class="progress-pct ${isComplete ? 'success' : (prog >= 50 ? '' : 'warning')}">${progLabel}%</span>
-              </div>
+              ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId)}
             </td>
-            <td class="cell-multiline">${formatTableRemarks(item.remarks)}</td>
+            <td class="cell-multiline">${formatTableRemarks(item.remarks, prog)}</td>
           </tr>
         `;
       }).join('') : '<tr><td colspan="9" style="text-align: center; padding: 25px; color: var(--text-muted);">ไม่มีรายการงานสายส่งที่ดำเนินงานในปีนี้</td></tr>';
@@ -2232,7 +2248,9 @@
               callbacks: {
                 label: function(c) {
                   if (c.dataset.yAxisID === 'yKm') return ` ระยะทาง: ${c.raw.toFixed(2)} วงจร-กม.`;
-                  return ` ผลงานสะสม: ${c.raw}%`;
+                  const lbl = progLabels[c.dataIndex] || `${c.raw}%`;
+                  const stText = Number(c.raw) >= 100 ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง';
+                  return ` ผลงานสะสม: ${lbl} (${stText})`;
                 }
               }
             }
@@ -2520,15 +2538,10 @@
               <td style="font-weight:500;">${escapeHtml(item.contractor)}</td>
               <td style="font-size:0.82rem;">${escapeHtml(item.contract)}<br><small style="color:var(--text-muted);">${item.duration ? item.duration + ' วัน' : ''}</small></td>
               <td>
-                <div class="progress-container" title="${item._liveProjectId ? 'ซิงค์อัตโนมัติแบบเรียลไทม์จากสถานะงานก่อสร้างโครงการ' : ''}">
-                  <div class="progress-bar-bg">
-                    <div class="progress-bar-fill ${isComplete ? 'success' : (prog >= 50 ? '' : 'warning')}" style="width: ${Math.min(100, prog)}%;"></div>
-                  </div>
-                  <span class="progress-pct ${isComplete ? 'success' : (prog >= 50 ? '' : 'warning')}">${progLabel}%</span>
-                </div>
+                ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId)}
               </td>
               <td style="font-size:0.82rem; white-space:normal; max-width:180px;">${item.supervisor ? item.supervisor.replace(/\n/g, '<br>') : '-'}</td>
-              <td class="cell-multiline">${formatTableRemarks(item.statusText)}</td>
+              <td class="cell-multiline">${formatTableRemarks(item.statusText, prog)}</td>
             </tr>
           `;
         }).join('') : '<tr><td colspan="9" style="text-align: center; padding: 25px; color: var(--text-muted);">ไม่มีรายการสถานีไฟฟ้าที่อยู่ระหว่างดำเนินการในปีนี้</td></tr>';
@@ -2574,8 +2587,8 @@
         plugins: [donutCenterTextPlugin],
         data: {
           labels: [
-            `ก่อสร้างแล้วเสร็จ: ${completed} แห่ง`,
-            `อยู่ระหว่างดำเนินการ: ${inProgress} แห่ง`,
+            `แล้วเสร็จ: ${completed} แห่ง`,
+            `อยู่ระหว่างก่อสร้าง: ${inProgress} แห่ง`,
             `รอจัดจ้าง / ดำเนินการ: ${procuring} แห่ง`
           ],
           datasets: [{
@@ -2640,13 +2653,13 @@
           labels: labels,
           datasets: [
             {
-              label: 'ก่อสร้างแล้วเสร็จ',
+              label: 'แล้วเสร็จ',
               data: compData,
               backgroundColor: '#10b981',
               borderRadius: 4
             },
             {
-              label: 'อยู่ระหว่างดำเนินการ',
+              label: 'อยู่ระหว่างก่อสร้าง',
               data: inProgData,
               backgroundColor: '#0ea5e9',
               borderRadius: 4
@@ -2733,7 +2746,8 @@
                 label: function(c) {
                   const s = subList[c.dataIndex] || {};
                   const lbl = formattedLabels[c.dataIndex] || `${c.raw}%`;
-                  return ` ความก้าวหน้า: ${lbl} | ผู้รับจ้าง: ${s.contractor || '-'}`;
+                  const stText = Number(c.raw) >= 100 ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง';
+                  return ` ความก้าวหน้า: ${lbl} (${stText}) | ผู้รับจ้าง: ${s.contractor || '-'}`;
                 }
               }
             }
@@ -2810,8 +2824,8 @@
     // Set Title and Subtitle
     const projLabel = stationModalFilter.projectName === 'all' ? 'ภาพรวมทุกโครงการ (รวม 30 สถานี)' : `โครงการ ${stationModalFilter.projectName}`;
     let statusLabel = '';
-    if (stationModalFilter.status === 'completed') statusLabel = ' - ก่อสร้างแล้วเสร็จ';
-    else if (stationModalFilter.status === 'inProgress') statusLabel = ' - อยู่ระหว่างดำเนินการ';
+    if (stationModalFilter.status === 'completed') statusLabel = ' - แล้วเสร็จ';
+    else if (stationModalFilter.status === 'inProgress') statusLabel = ' - อยู่ระหว่างก่อสร้าง';
     else if (stationModalFilter.status === 'procuring') statusLabel = ' - รอจัดจ้าง / ดำเนินการ';
     else if (stationModalFilter.status === 'cancelled') statusLabel = ' - ยกเลิกโครงการ';
 
@@ -2826,8 +2840,8 @@
     if (pillsContainer) {
       const pills = [
         { id: 'all', label: `ทั้งหมด (${countAll})` },
-        { id: 'completed', label: `ก่อสร้างแล้วเสร็จ (${countCompleted})` },
-        { id: 'inProgress', label: `อยู่ระหว่างดำเนินการ (${countInProgress})` },
+        { id: 'completed', label: `แล้วเสร็จ (${countCompleted})` },
+        { id: 'inProgress', label: `อยู่ระหว่างก่อสร้าง (${countInProgress})` },
         { id: 'procuring', label: `รอจัดจ้าง (${countProcuring})` }
       ];
       if (countCancelled > 0) {
@@ -2882,12 +2896,27 @@
         cardsContainer.innerHTML = filteredStations.map(st => {
           let badgeClass = 'wbs-rel';
           let badgeIcon = 'info';
-          if (st.status === 'completed') {
+          let displayStatusLabel = st.statusLabel;
+          const hasDetail = typeof st.detailIndex === 'number' && d.substationsDetail && d.substationsDetail[st.detailIndex];
+          if (hasDetail) {
+            const detProg = Number(d.substationsDetail[st.detailIndex].progress) || 0;
+            if (detProg >= 100) {
+              badgeClass = 'approved';
+              badgeIcon = 'check-circle-2';
+              displayStatusLabel = 'แล้วเสร็จ';
+            } else {
+              badgeClass = 'in-construction';
+              badgeIcon = 'clock';
+              displayStatusLabel = 'อยู่ระหว่างก่อสร้าง';
+            }
+          } else if (st.status === 'completed') {
             badgeClass = 'approved';
             badgeIcon = 'check-circle-2';
+            displayStatusLabel = 'แล้วเสร็จ';
           } else if (st.status === 'inProgress') {
-            badgeClass = 'pending';
+            badgeClass = 'in-construction';
             badgeIcon = 'clock';
+            displayStatusLabel = 'อยู่ระหว่างก่อสร้าง';
           } else if (st.status === 'procuring') {
             badgeClass = 'wbs-crtd';
             badgeIcon = 'hourglass';
@@ -2895,8 +2924,6 @@
             badgeClass = 'revising';
             badgeIcon = 'alert-triangle';
           }
-
-          const hasDetail = typeof st.detailIndex === 'number' && d.substationsDetail && d.substationsDetail[st.detailIndex];
           const detailLinkHtml = hasDetail
             ? `<button type="button" class="station-card-link" onclick="window.viewSubstationDetailModal(${st.detailIndex})"><i data-lucide="external-link" style="width: 13px; height: 13px;"></i> ดูรายละเอียดสัญญา / ผู้รับจ้าง / การทดสอบ</button>`
             : '';
@@ -2912,7 +2939,7 @@
                 </div>
                 <span class="badge-status ${badgeClass}" style="font-size: 0.72rem; padding: 0.2rem 0.55rem;">
                   <i data-lucide="${badgeIcon}" style="width: 12px; height: 12px;"></i>
-                  ${st.statusLabel}
+                  ${displayStatusLabel}
                 </span>
               </div>
               <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
@@ -2943,6 +2970,7 @@
     appState._openSubDetailIdx = idx;
     const item = d.substationsDetail[idx];
     const progLabel = formatItemProgressLabel(item, item.progress);
+    const stMeta = getConstructionStatusMeta(item.progress);
     const modal = document.getElementById('detailModal');
     const title = document.getElementById('detailModalTitle');
     const body = document.getElementById('detailModalBody');
@@ -2954,12 +2982,12 @@
     if (body) {
       body.innerHTML = `
         <div style="display: flex; flex-direction: column; gap: 1rem; font-size: 0.9rem;">
-          <div style="display: grid; grid-template-columns: 140px 1fr; gap: 0.5rem; padding: 0.75rem; background: var(--bg-secondary); border-radius: var(--radius-md);">
+          <div style="display: grid; grid-template-columns: 140px 1fr; gap: 0.5rem; padding: 0.75rem; background: var(--bg-secondary); border-radius: var(--radius-md); align-items: center;">
             <strong>โครงการ:</strong> <span>${item.project}</span>
             <strong>รหัส WBS:</strong> <span style="font-family:monospace; font-weight:600;">${item.wbs}</span>
             <strong>ผู้รับจ้าง:</strong> <span>${item.contractor}</span>
             <strong>สัญญา:</strong> <span>${item.contract} (${item.duration ? item.duration + ' วัน' : '-'})</span>
-            <strong>ความก้าวหน้า:</strong> <span style="color:var(--color-success); font-weight:700;">${progLabel}%</span>
+            <strong>ความก้าวหน้า:</strong> <span style="display:inline-flex; align-items:center; gap:0.5rem;"><span style="color:${stMeta.isComplete ? 'var(--color-success)' : 'var(--pea-purple)'}; font-weight:700;">${progLabel}%</span> <span class="badge-status ${stMeta.badgeClass}" style="font-size:0.72rem; padding:0.15rem 0.55rem;"><i data-lucide="${stMeta.icon}" style="width:11px;height:11px;"></i> ${stMeta.label}</span></span>
           </div>
           <div>
             <strong style="color:var(--pea-purple);">ผู้ควบคุมงาน:</strong>

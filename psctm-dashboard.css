@@ -1211,6 +1211,36 @@ body.print-all-topics .tab-content-panel {
   color: #d97706;
 }
 
+.progress-status-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 148px;
+}
+
+.progress-status-row {
+  display: flex;
+  align-items: center;
+}
+
+.progress-status-pill {
+  font-size: 0.71rem !important;
+  padding: 0.14rem 0.55rem !important;
+  font-weight: 600;
+}
+
+.badge-status.in-construction {
+  background: rgba(245, 158, 11, 0.13);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  color: #d97706;
+}
+
+[data-theme="dark"] .badge-status.in-construction {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.38);
+  color: #fbbf24;
+}
+
 /* Status Badges */
 .badge-status {
   display: inline-flex;

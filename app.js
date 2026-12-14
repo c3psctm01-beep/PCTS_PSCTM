@@ -3035,6 +3035,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             const progress = calculateProjectProgress(p);
             p.plan = progress.plan;
             p.actual = progress.actual;
+            if (parseFloat(p.actual) >= 100) {
+                p.status = 'แล้วเสร็จ';
+            } else if (p.status === 'แล้วเสร็จ' && Array.isArray(p.tasks) && p.tasks.length > 0) {
+                p.status = 'อยู่ระหว่างก่อสร้าง';
+            }
 
             let disbBudget = (p.disbursement && p.disbursement.budget) ? p.disbursement.budget : 0;
             let disbPaid = (p.disbursement && p.disbursement.totalPaid) ? p.disbursement.totalPaid : 0;
@@ -5438,6 +5443,24 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
 
         const processUpdate = async () => {
             p.gallery.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+            // Sync project status automatically when task weighted progress hits 100% or drops below 100%
+            if (Array.isArray(p.tasks) && p.tasks.length > 0) {
+                let tw = 0, ta = 0;
+                p.tasks.forEach(tk => {
+                    const w = parseFloat(tk.weight) || 0;
+                    tw += w;
+                    ta += ((parseFloat(tk.actual) || 0) * w) / 100;
+                });
+                if (tw > 0) {
+                    const rawPct = (ta / tw) * 100;
+                    if (parseFloat(rawPct.toFixed(2)) >= 100) {
+                        p.status = 'แล้วเสร็จ';
+                    } else if (p.status === 'แล้วเสร็จ' || p.status === 'อยู่ระหว่างก่อสร้าง') {
+                        p.status = 'อยู่ระหว่างก่อสร้าง';
+                    }
+                }
+            }
 
             // Always cache locally to prevent data loss under any network condition
             try {
