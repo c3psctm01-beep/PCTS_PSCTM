@@ -1267,7 +1267,8 @@
                     <div class="pdf-brand-left">
                       <div class="pdf-pea-logo">PEA</div>
                       <div>
-                        <div class="pdf-brand-title">การไฟฟ้าส่วนภูมิภาค เขต 3 (ภาคกลาง) · ฝ่ายก่อสร้างและบริหารโครงการ (กบส.)</div>
+                        <div class="pdf-brand-title" style="font-size:10.5px !important;">แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า กองก่อสร้างระบบไฟฟ้าและงานโยธา ฝ่ายวิศวกรรมและบริการ</div>
+                        <div class="pdf-brand-title" style="font-size:10.5px !important; font-weight:600 !important;">การไฟฟ้าส่วนภูมิภาค เขต 3 (ภาคกลาง) จังหวัดนครปฐม</div>
                         <div class="pdf-brand-sub">รายงานสรุปสถานะงานก่อสร้างสายส่ง 115 kV, สถานีไฟฟ้า และการขออนุญาตก่อสร้าง</div>
                       </div>
                     </div>
