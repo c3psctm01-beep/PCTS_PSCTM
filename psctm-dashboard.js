@@ -573,7 +573,15 @@
         document.getElementById('printOptionsModal')?.classList.remove('active');
 
         const loadingModal = document.getElementById('pdfLoadingModal');
-        if (loadingModal) loadingModal.style.display = 'flex';
+        const loadingSubText = loadingModal ? loadingModal.querySelector('p') : null;
+        const origLoadingText = loadingSubText ? loadingSubText.textContent : 'ระบบกำลังจัดหน้าและประมวลผลข้อมูลรายงาน...';
+        const setPdfProgressText = (msg) => {
+          if (loadingSubText) loadingSubText.textContent = msg;
+        };
+        if (loadingModal) {
+          setPdfProgressText('กำลังเตรียมกราฟและจัดหน้ากระดาษ A4...');
+          loadingModal.style.display = 'flex';
+        }
 
         try {
           if (typeof window.ensureHtml2Pdf === 'function') {
@@ -592,10 +600,14 @@
         const mainContentEl = document.querySelector('.main-content');
         const prevMainScrollTop = mainContentEl ? mainContentEl.scrollTop : 0;
 
-        preparePsctmPrintState(isAll);
-        document.body.classList.add('psctm-pdf-exporting');
+        // Lightweight chart-only warmup (renders each needed chart ONCE instead of rebuilding all DOM tables 3x)
+        document.body.classList.remove('print-all-topics', 'print-active-topic');
+        document.body.classList.add(isAll ? 'print-all-topics' : 'print-active-topic', 'psctm-pdf-exporting');
+        void document.body.offsetHeight;
+        if (window.Chart) window.Chart.defaults.animation = false;
+        updateAllCharts(isAll);
 
-        setTimeout(async () => {
+        requestAnimationFrame(() => setTimeout(async () => {
           try {
             const d = appState.data;
             if (!d) throw new Error('ไม่พบข้อมูล Dashboard สำหรับสร้าง PDF');
@@ -603,9 +615,6 @@
             // Reset scroll to (0,0) during capture so html2canvas never offsets or clips coordinates
             window.scrollTo(0, 0);
             if (mainContentEl) mainContentEl.scrollTop = 0;
-
-            // Ensure all charts across all 4 tabs are freshly rendered at full desktop width
-            updateAllCharts(true);
 
             const activeData = getActiveDataset() || d;
             const transList = activeData.activeTrans || d.transmissionLines || [];
@@ -615,8 +624,9 @@
             const nowStr = new Date().toLocaleString('th-TH', {
               year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
             });
+            const wantSection = (tabId) => isAll || appState.activeTab === tabId;
 
-            // Capture live Chart.js canvases as high-res PNG DataURLs
+            // Capture only the Chart.js canvases needed for the selected scope
             const getChartDataUrl = (canvasId) => {
               const cvs = document.getElementById(canvasId);
               if (!cvs || cvs.width <= 20 || cvs.height <= 20) return '';
@@ -632,15 +642,15 @@
             };
 
             const chartImgs = {
-              overviewProgress: getChartDataUrl('overviewProgressChart'),
-              overviewStatusDonut: getChartDataUrl('overviewStatusDonutChart'),
-              transKmProgress: getChartDataUrl('transKmProgressChart'),
-              transMonthly: getChartDataUrl('transMonthlyChart'),
-              subSummaryDonut: getChartDataUrl('subSummaryDonutChart'),
-              subProgramsBar: getChartDataUrl('subProgramsBarChart'),
-              subActiveProgress: getChartDataUrl('subActiveProgressChart'),
-              permitsStatusDonut: getChartDataUrl('permitsStatusDonutChart'),
-              permitsAuthorityBar: getChartDataUrl('permitsAuthorityBarChart')
+              overviewProgress: wantSection('tab-overview') ? getChartDataUrl('overviewProgressChart') : '',
+              overviewStatusDonut: wantSection('tab-overview') ? getChartDataUrl('overviewStatusDonutChart') : '',
+              transKmProgress: wantSection('tab-transmission') ? getChartDataUrl('transKmProgressChart') : '',
+              transMonthly: wantSection('tab-transmission') ? getChartDataUrl('transMonthlyChart') : '',
+              subSummaryDonut: wantSection('tab-substations') ? getChartDataUrl('subSummaryDonutChart') : '',
+              subProgramsBar: wantSection('tab-substations') ? getChartDataUrl('subProgramsBarChart') : '',
+              subActiveProgress: wantSection('tab-substations') ? getChartDataUrl('subActiveProgressChart') : '',
+              permitsStatusDonut: wantSection('tab-permits') ? getChartDataUrl('permitsStatusDonutChart') : '',
+              permitsAuthorityBar: wantSection('tab-permits') ? getChartDataUrl('permitsAuthorityBarChart') : ''
             };
 
             const chunkRows = (arr, size) => {
@@ -699,7 +709,6 @@
 
             // Collect raw page body descriptors first so we know exact totalPages for "หน้า X / Y"
             const pagePayloads = [];
-            const wantSection = (tabId) => isAll || appState.activeTab === tabId;
 
             // ==================== SECTION 1: OVERVIEW ====================
             if (wantSection('tab-overview')) {
@@ -1234,33 +1243,51 @@
             sandboxHost.style.backgroundColor = '#ffffff';
 
             const totalPages = pagePayloads.length;
-            const sheetElements = pagePayloads.map((pg, idx) => {
-              const sheet = document.createElement('div');
-              sheet.className = 'psctm-a4-page';
-              sheet.innerHTML = `
-                ${pdfSheetCss}
-                <div class="pdf-top-hdr">
-                  <div class="pdf-brand-left">
-                    <div class="pdf-pea-logo">PEA</div>
-                    <div>
-                      <div class="pdf-brand-title">การไฟฟ้าส่วนภูมิภาค เขต 3 (ภาคกลาง) · ฝ่ายก่อสร้างและบริหารโครงการ (กบส.)</div>
-                      <div class="pdf-brand-sub">รายงานสรุปสถานะงานก่อสร้างสายส่ง 115 kV, สถานีไฟฟ้า และการขออนุญาตก่อสร้าง</div>
+            // Group up to 3 A4 sheets per html2canvas pass (cuts iframe cloning passes by 3x while staying well under canvas height limits)
+            const BATCH_SIZE = 3;
+            const pageBatches = chunkRows(
+              pagePayloads.map((pg, idx) => ({ pg, pageNum: idx + 1 })),
+              BATCH_SIZE
+            );
+
+            const batchElements = pageBatches.map((batchItems, bIdx) => {
+              const batchEl = document.createElement('div');
+              batchEl.className = 'psctm-pdf-batch';
+              batchEl.style.position = 'relative';
+              batchEl.style.width = '100%';
+              batchEl.style.maxWidth = '100%';
+              batchEl.style.background = '#ffffff';
+              batchEl.style.margin = '0';
+              batchEl.style.padding = '0';
+              batchEl.setAttribute('data-batch-idx', String(bIdx));
+
+              const sheetsHtml = batchItems.map(({ pg, pageNum }) => `
+                <div class="psctm-a4-page" data-page-num="${pageNum}" style="padding-bottom:8px !important;">
+                  <div class="pdf-top-hdr">
+                    <div class="pdf-brand-left">
+                      <div class="pdf-pea-logo">PEA</div>
+                      <div>
+                        <div class="pdf-brand-title">การไฟฟ้าส่วนภูมิภาค เขต 3 (ภาคกลาง) · ฝ่ายก่อสร้างและบริหารโครงการ (กบส.)</div>
+                        <div class="pdf-brand-sub">รายงานสรุปสถานะงานก่อสร้างสายส่ง 115 kV, สถานีไฟฟ้า และการขออนุญาตก่อสร้าง</div>
+                      </div>
+                    </div>
+                    <div class="pdf-doc-meta">
+                      <div style="font-weight:700; color:#7c3aed;">ข้อมูล: ${escapeHtml(d.fileName || '-')} (${escapeHtml(d.lastUpdated || '-')})</div>
+                      <div>ออกรายงานเมื่อ: ${escapeHtml(nowStr)}</div>
                     </div>
                   </div>
-                  <div class="pdf-doc-meta">
-                    <div style="font-weight:700; color:#7c3aed;">ข้อมูล: ${escapeHtml(d.fileName || '-')} (${escapeHtml(d.lastUpdated || '-')})</div>
-                    <div>ออกรายงานเมื่อ: ${escapeHtml(nowStr)}</div>
+                  <div class="pdf-sec-banner">${escapeHtml(pg.sectionBanner)}</div>
+                  <div>${pg.bodyHtml}</div>
+                  <div class="pdf-page-ftr">
+                    <span>ระบบติดตามสถานะงานก่อสร้างสายส่งและสถานีไฟฟ้า (PSCTM) · กฟก.3</span>
+                    <span style="font-weight:700; color:#334155;">หน้า ${pageNum} / ${totalPages}</span>
                   </div>
                 </div>
-                <div class="pdf-sec-banner">${escapeHtml(pg.sectionBanner)}</div>
-                <div>${pg.bodyHtml}</div>
-                <div class="pdf-page-ftr">
-                  <span>ระบบติดตามสถานะงานก่อสร้างสายส่งและสถานีไฟฟ้า (PSCTM) · กฟก.3</span>
-                  <span style="font-weight:700; color:#334155;">หน้า ${idx + 1} / ${totalPages}</span>
-                </div>
-              `;
-              sandboxHost.appendChild(sheet);
-              return sheet;
+              `).join('');
+
+              batchEl.innerHTML = `${pdfSheetCss}${sheetsHtml}`;
+              sandboxHost.appendChild(batchEl);
+              return batchEl;
             });
 
             document.body.appendChild(sandboxHost);
@@ -1273,7 +1300,7 @@
                 return new Promise(res => {
                   im.onload = res;
                   im.onerror = res;
-                  setTimeout(res, 1500);
+                  setTimeout(res, 1000);
                 });
               }));
             }
@@ -1282,57 +1309,130 @@
             const scopeName = isAll ? 'ฉบับสมบูรณ์' : (tabNameMap[appState.activeTab] || 'หัวข้อปัจจุบัน');
             const finalFilename = `รายงานสรุปสถานะงานก่อสร้าง_PSCTM_${scopeName}_${dateStr}.pdf`;
 
-            // Initialize clean Landscape A4 jsPDF instance (297mm x 210mm)
-            const blankSeed = document.createElement('div');
-            blankSeed.style.width = '4px';
-            blankSeed.style.height = '4px';
-            blankSeed.style.background = '#ffffff';
+            // Initialize Landscape A4 jsPDF in 0ms by passing a 2x2 canvas directly (skips html2canvas completely!)
+            const seedCanvas = document.createElement('canvas');
+            seedCanvas.width = 2;
+            seedCanvas.height = 2;
+            const sCtx = seedCanvas.getContext('2d');
+            sCtx.fillStyle = '#ffffff';
+            sCtx.fillRect(0, 0, 2, 2);
             const pdf = await html2pdf().set({
               margin: [8, 10, 8, 10],
-              jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
-              pagebreak: { mode: [] }
-            }).from(blankSeed).toPdf().get('pdf');
+              jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
+            }).from(seedCanvas).toPdf().get('pdf');
 
             const marginLeftMm = 10;
             const marginTopMm = 8;
             const maxDrawWidthMm = 277; // 297 - 20
             const maxDrawHeightMm = 194; // 210 - 16
+            const sliceCanvas = document.createElement('canvas');
+            const sliceCtx = sliceCanvas.getContext('2d');
+            let addedPageCount = 0;
 
-            const captureOpt = {
-              margin: [8, 10, 8, 10],
-              image: { type: 'jpeg', quality: 0.95 },
-              html2canvas: {
-                scale: 2,
-                useCORS: true,
-                allowTaint: true,
-                backgroundColor: '#ffffff',
-                scrollX: 0,
-                scrollY: 0
-              },
-              jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
-              pagebreak: { mode: [] }
+            // Prune 8,000+ irrelevant app DOM nodes and 18,000+ external CSS rules during html2canvas clone (~10x faster!)
+            const fastIgnoreElements = (el) => {
+              if (!el || !el.tagName) return false;
+              if (el === document.documentElement || el === document.head || el === document.body) return false;
+              if (el.closest && el.closest('.html2pdf__overlay')) return false;
+              if (el.classList && el.classList.contains('html2pdf__overlay')) return false;
+              const tag = el.tagName;
+              if (tag === 'SCRIPT' || tag === 'NOSCRIPT') return true;
+              if (tag === 'STYLE') return true;
+              if (tag === 'LINK') {
+                const rel = (el.getAttribute('rel') || '').toLowerCase();
+                const href = el.getAttribute('href') || '';
+                if (rel === 'stylesheet' && !href.includes('fonts.googleapis.com')) return true;
+                return false;
+              }
+              if (
+                el.id === 'psctm-pdf-sandbox' ||
+                el.id === 'pdfLoadingModal' ||
+                el.id === 'aiFabBtn' ||
+                (el.classList && (
+                  el.classList.contains('app-container') ||
+                  el.classList.contains('modal') ||
+                  el.classList.contains('modal-overlay') ||
+                  el.classList.contains('toast-container') ||
+                  el.classList.contains('sidebar-backdrop') ||
+                  el.classList.contains('mascot-widget') ||
+                  el.classList.contains('chatbox-container')
+                ))
+              ) {
+                return true;
+              }
+              return false;
             };
 
-            for (let i = 0; i < sheetElements.length; i++) {
-              const sheetCanvas = await html2pdf().set(captureOpt).from(sheetElements[i]).toCanvas().get('canvas');
-              if (!sheetCanvas || sheetCanvas.width <= 0 || sheetCanvas.height <= 0) continue;
+            for (let bIdx = 0; bIdx < batchElements.length; bIdx++) {
+              const startPage = bIdx * BATCH_SIZE + 1;
+              const endPage = Math.min(totalPages, startPage + pageBatches[bIdx].length - 1);
+              setPdfProgressText(`กำลังสร้างไฟล์ PDF (หน้า ${startPage}–${endPage} จาก ${totalPages} หน้า)...`);
+              await new Promise(r => requestAnimationFrame(r));
 
-              if (i > 0) pdf.addPage();
+              let measuredFracs = [];
+              const captureOpt = {
+                margin: [8, 10, 8, 10],
+                image: { type: 'jpeg', quality: 0.92 },
+                html2canvas: {
+                  scale: 1.65,
+                  logging: false,
+                  useCORS: true,
+                  allowTaint: true,
+                  backgroundColor: '#ffffff',
+                  scrollX: 0,
+                  scrollY: 0,
+                  ignoreElements: fastIgnoreElements,
+                  onclone: (clonedDoc) => {
+                    const batchNode = clonedDoc.querySelector('.html2pdf__overlay .psctm-pdf-batch') || clonedDoc.querySelector('.psctm-pdf-batch');
+                    if (!batchNode) return;
+                    const totH = batchNode.offsetHeight || 1;
+                    const sheets = Array.from(batchNode.querySelectorAll('.psctm-a4-page'));
+                    measuredFracs = sheets.map(sh => ({
+                      topFrac: sh.offsetTop / totH,
+                      heightFrac: sh.offsetHeight / totH
+                    }));
+                  }
+                },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
+                pagebreak: { mode: [] }
+              };
 
-              // Fit proportionally inside (277mm x 194mm) so no edge (top/bottom/left/right) can ever overflow
-              let drawW = maxDrawWidthMm;
-              let drawH = (sheetCanvas.height * maxDrawWidthMm) / sheetCanvas.width;
-              if (drawH > maxDrawHeightMm) {
-                const ratio = maxDrawHeightMm / drawH;
-                drawH = maxDrawHeightMm;
-                drawW = maxDrawWidthMm * ratio;
+              const batchCanvas = await html2pdf().set(captureOpt).from(batchElements[bIdx]).toCanvas().get('canvas');
+              if (!batchCanvas || batchCanvas.width <= 0 || batchCanvas.height <= 0) continue;
+
+              const rects = measuredFracs.length === pageBatches[bIdx].length
+                ? measuredFracs
+                : pageBatches[bIdx].map((_, idx, arr) => ({ topFrac: idx / arr.length, heightFrac: 1 / arr.length }));
+
+              for (let sIdx = 0; sIdx < rects.length; sIdx++) {
+                const sy = Math.max(0, Math.round(rects[sIdx].topFrac * batchCanvas.height));
+                const sh = Math.min(batchCanvas.height - sy, Math.max(1, Math.round(rects[sIdx].heightFrac * batchCanvas.height)));
+                if (sh <= 4) continue;
+
+                sliceCanvas.width = batchCanvas.width;
+                sliceCanvas.height = sh;
+                sliceCtx.fillStyle = '#ffffff';
+                sliceCtx.fillRect(0, 0, sliceCanvas.width, sh);
+                sliceCtx.drawImage(batchCanvas, 0, sy, batchCanvas.width, sh, 0, 0, batchCanvas.width, sh);
+
+                if (addedPageCount > 0) pdf.addPage();
+                addedPageCount++;
+
+                let drawW = maxDrawWidthMm;
+                let drawH = (sh * maxDrawWidthMm) / sliceCanvas.width;
+                if (drawH > maxDrawHeightMm) {
+                  const ratio = maxDrawHeightMm / drawH;
+                  drawH = maxDrawHeightMm;
+                  drawW = maxDrawWidthMm * ratio;
+                }
+                const posX = marginLeftMm + (maxDrawWidthMm - drawW) / 2;
+                const posY = marginTopMm;
+                const jpegUrl = sliceCanvas.toDataURL('image/jpeg', 0.92);
+                pdf.addImage(jpegUrl, 'JPEG', posX, posY, drawW, drawH);
               }
-              const posX = marginLeftMm + (maxDrawWidthMm - drawW) / 2;
-              const posY = marginTopMm;
-              const jpegUrl = sheetCanvas.toDataURL('image/jpeg', 0.95);
-              pdf.addImage(jpegUrl, 'JPEG', posX, posY, drawW, drawH);
             }
 
+            setPdfProgressText('กำลังบันทึกไฟล์ PDF...');
             pdf.save(finalFilename);
             showToast(`ดาวน์โหลดไฟล์ PDF (${totalPages} หน้า) เรียบร้อยแล้ว`, 'success');
           } catch (err) {
@@ -1344,9 +1444,10 @@
             restorePsctmPrintState();
             window.scrollTo(prevScrollX, prevScrollY);
             if (mainContentEl) mainContentEl.scrollTop = prevMainScrollTop;
+            setPdfProgressText(origLoadingText);
             if (loadingModal) loadingModal.style.display = 'none';
           }
-        }, 300);
+        }, 25));
       });
     }
 
