@@ -566,18 +566,6 @@
       }
     }
 
-    const btnExecutePrint = document.getElementById('btnExecutePrint');
-    if (btnExecutePrint) {
-      btnExecutePrint.addEventListener('click', () => {
-        const isAll = optAllRadio ? optAllRadio.checked : true;
-        document.getElementById('printOptionsModal')?.classList.remove('active');
-        preparePsctmPrintState(isAll);
-        setTimeout(() => {
-          window.print();
-        }, 280);
-      });
-    }
-
     const btnDownloadPsctmPDF = document.getElementById('btnDownloadPsctmPDF');
     if (btnDownloadPsctmPDF) {
       btnDownloadPsctmPDF.addEventListener('click', async () => {
@@ -595,270 +583,758 @@
 
         if (typeof html2pdf === 'undefined') {
           if (loadingModal) loadingModal.style.display = 'none';
-          preparePsctmPrintState(isAll);
-          setTimeout(() => window.print(), 280);
+          showToast('ไม่สามารถโหลดไลบรารีสร้าง PDF ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง', 'error');
           return;
         }
+
+        const prevScrollX = window.scrollX || 0;
+        const prevScrollY = window.scrollY || 0;
+        const mainContentEl = document.querySelector('.main-content');
+        const prevMainScrollTop = mainContentEl ? mainContentEl.scrollTop : 0;
 
         preparePsctmPrintState(isAll);
         document.body.classList.add('psctm-pdf-exporting');
 
         setTimeout(async () => {
           try {
-            const dashContainer = document.querySelector('#psctm-dashboard-view .psctm-dashboard-container');
-            if (!dashContainer) throw new Error('ไม่พบข้อมูล Dashboard สำหรับสร้าง PDF');
+            const d = appState.data;
+            if (!d) throw new Error('ไม่พบข้อมูล Dashboard สำหรับสร้าง PDF');
 
-            // Ensure all charts across all tabs are freshly sized and painted before snapshot
-            updateAllCharts(isAll);
+            // Reset scroll to (0,0) during capture so html2canvas never offsets or clips coordinates
+            window.scrollTo(0, 0);
+            if (mainContentEl) mainContentEl.scrollTop = 0;
 
-            // Off-screen host container; inner section targets use position: static so html2pdf's cloner
-            // lays them out at (0,0) without fixed-position clipping or giant single-canvas truncation.
-            const sandboxHost = document.createElement('div');
-            sandboxHost.id = 'psctm-pdf-sandbox';
-            sandboxHost.style.position = 'fixed';
-            sandboxHost.style.left = '-15000px';
-            sandboxHost.style.top = '0';
-            sandboxHost.style.width = '1140px';
-            sandboxHost.style.zIndex = '-1';
-            sandboxHost.style.pointerEvents = 'none';
-            sandboxHost.style.overflow = 'visible';
-            sandboxHost.style.backgroundColor = '#ffffff';
+            // Ensure all charts across all 4 tabs are freshly rendered at full desktop width
+            updateAllCharts(true);
 
-            const clone = dashContainer.cloneNode(true);
-            // Remove interactive headers/footers/controls inside clone
-            clone.querySelectorAll('.app-header, .dashboard-nav-tabs, .network-sync-banner, .card-actions-group, .filter-pills, .app-footer, #ganttInteractiveView').forEach(el => el.remove());
-
-            // Show print-only banners and header inside clone
-            clone.querySelectorAll('#printReportHeader, .print-only').forEach(el => {
-              el.style.setProperty('display', 'block', 'important');
+            const activeData = getActiveDataset() || d;
+            const transList = activeData.activeTrans || d.transmissionLines || [];
+            const subList = activeData.activeSubs || d.substationsDetail || [];
+            const permitList = activeData.activePermits || d.permits || [];
+            const yrText = (appState.selectedYear && appState.selectedYear !== 'all') ? `ปี ${appState.selectedYear}` : 'รวมทุกปี';
+            const nowStr = new Date().toLocaleString('th-TH', {
+              year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
             });
 
-            // Convert live Chart.js canvases (including #permitsStatusDonutChart & #permitsAuthorityBarChart) into crisp PNG images
-            const pendingImgLoads = [];
-            const origCanvases = dashContainer.querySelectorAll('canvas');
-            origCanvases.forEach(origCvs => {
-              if (!origCvs.id) return;
-              const cloneCvs = clone.querySelector(`#${origCvs.id}`);
-              if (!cloneCvs) return;
-              let dataUrl = '';
+            // Capture live Chart.js canvases as high-res PNG DataURLs
+            const getChartDataUrl = (canvasId) => {
+              const cvs = document.getElementById(canvasId);
+              if (!cvs || cvs.width <= 20 || cvs.height <= 20) return '';
               try {
-                const chartInst = (window.Chart && typeof window.Chart.getChart === 'function') ? window.Chart.getChart(origCvs) : null;
-                if (chartInst && typeof chartInst.toBase64Image === 'function' && origCvs.width > 20 && origCvs.height > 20) {
-                  dataUrl = chartInst.toBase64Image('image/png', 1.0);
-                } else if (origCvs.width > 20 && origCvs.height > 20) {
-                  dataUrl = origCvs.toDataURL('image/png', 1.0);
+                const inst = (window.Chart && typeof window.Chart.getChart === 'function') ? window.Chart.getChart(cvs) : null;
+                if (inst && typeof inst.toBase64Image === 'function') {
+                  return inst.toBase64Image('image/png', 1.0);
                 }
-              } catch (_) { }
-
-              if (dataUrl && dataUrl.length > 100) {
-                const img = document.createElement('img');
-                img.style.width = '100%';
-                img.style.maxHeight = '210px';
-                img.style.objectFit = 'contain';
-                img.style.display = 'block';
-                img.style.margin = '0 auto';
-                const loadProm = new Promise(resolve => {
-                  img.onload = resolve;
-                  img.onerror = resolve;
-                  setTimeout(resolve, 1500);
-                });
-                img.src = dataUrl;
-                pendingImgLoads.push(loadProm);
-                cloneCvs.parentNode.replaceChild(img, cloneCvs);
+                return cvs.toDataURL('image/png', 1.0);
+              } catch (_) {
+                return '';
               }
-            });
+            };
 
-            const pdfScopedStyles = `
+            const chartImgs = {
+              overviewProgress: getChartDataUrl('overviewProgressChart'),
+              overviewStatusDonut: getChartDataUrl('overviewStatusDonutChart'),
+              transKmProgress: getChartDataUrl('transKmProgressChart'),
+              transMonthly: getChartDataUrl('transMonthlyChart'),
+              subSummaryDonut: getChartDataUrl('subSummaryDonutChart'),
+              subProgramsBar: getChartDataUrl('subProgramsBarChart'),
+              subActiveProgress: getChartDataUrl('subActiveProgressChart'),
+              permitsStatusDonut: getChartDataUrl('permitsStatusDonutChart'),
+              permitsAuthorityBar: getChartDataUrl('permitsAuthorityBarChart')
+            };
+
+            const chunkRows = (arr, size) => {
+              if (!Array.isArray(arr) || arr.length === 0) return [[]];
+              const res = [];
+              for (let i = 0; i < arr.length; i += size) res.push(arr.slice(i, i + size));
+              return res;
+            };
+
+            const cleanMultiline = (txt) => {
+              if (!txt) return '-';
+              const lines = String(txt).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+              if (!lines.length) return '-';
+              return lines.map(l => `<div style="margin-bottom:2px;">• ${escapeHtml(l)}</div>`).join('');
+            };
+
+            const pdfProgressBadge = (prog, progLabel) => {
+              const isDone = Number(prog) >= 100;
+              const barColor = isDone ? '#10b981' : (Number(prog) >= 50 ? '#7c3aed' : '#f59e0b');
+              const pillBg = isDone ? '#ecfdf5' : '#fffbeb';
+              const pillBorder = isDone ? '#6ee7b7' : '#fcd34d';
+              const pillColor = isDone ? '#047857' : '#b45309';
+              const statusTxt = isDone ? '✓ แล้วเสร็จ' : '◷ อยู่ระหว่างก่อสร้าง';
+              return `
+                <div style="display:flex; flex-direction:column; gap:3px;">
+                  <div style="display:flex; align-items:center; gap:5px;">
+                    <div style="flex:1; height:7px; background:#e2e8f0; border-radius:999px; overflow:hidden;">
+                      <div style="width:${Math.min(100, Math.max(0, Number(prog) || 0))}%; height:100%; background:${barColor}; border-radius:999px;"></div>
+                    </div>
+                    <span style="font-weight:700; font-size:9px; color:${barColor}; white-space:nowrap;">${escapeHtml(String(progLabel))}%</span>
+                  </div>
+                  <div>
+                    <span style="display:inline-block; font-size:8px; font-weight:700; padding:1px 6px; border-radius:999px; background:${pillBg}; border:1px solid ${pillBorder}; color:${pillColor};">${statusTxt}</span>
+                  </div>
+                </div>
+              `;
+            };
+
+            const renderChartBox = (title, imgSrc, maxH = 205) => `
+              <div class="pdf-chart-box">
+                <div class="pdf-chart-title">${escapeHtml(title)}</div>
+                ${imgSrc
+                  ? `<img src="${imgSrc}" style="width:100%; max-height:${maxH}px; height:${maxH}px; object-fit:contain; display:block; margin:0 auto;" />`
+                  : `<div style="height:${maxH}px; display:flex; align-items:center; justify-content:center; color:#94a3b8; font-size:10px;">ไม่มีข้อมูลกราฟ</div>`}
+              </div>
+            `;
+
+            const avgTransProg = transList.length > 0
+              ? (transList.reduce((acc, cur) => acc + (Number(cur.displayProgress ?? cur.totalProgress) || 0), 0) / transList.length).toFixed(1)
+              : '0.0';
+            const subDoneCount = subList.filter(s => (Number(s.displayProgress ?? s.progress) || 0) >= 100).length;
+            const subActiveCount = Math.max(0, subList.length - subDoneCount);
+            const permAppCount = permitList.filter(p => p.statusGroup === 'approved').length;
+            const permPendCount = permitList.filter(p => p.statusGroup === 'pending').length;
+            const permRevCount = permitList.filter(p => p.statusGroup === 'revising').length;
+
+            // Collect raw page body descriptors first so we know exact totalPages for "หน้า X / Y"
+            const pagePayloads = [];
+            const wantSection = (tabId) => isAll || appState.activeTab === tabId;
+
+            // ==================== SECTION 1: OVERVIEW ====================
+            if (wantSection('tab-overview')) {
+              const kpiRibbonHtml = `
+                <div class="pdf-kpi-grid">
+                  <div class="pdf-kpi-card" style="border-left: 4px solid #7c3aed;">
+                    <div class="pdf-kpi-lbl">งานก่อสร้างสายส่ง 115 kV</div>
+                    <div class="pdf-kpi-val">${transList.length} งาน</div>
+                    <div class="pdf-kpi-sub">ความก้าวหน้าเฉลี่ย ${avgTransProg}% (${escapeHtml(yrText)})</div>
+                  </div>
+                  <div class="pdf-kpi-card" style="border-left: 4px solid #0284c7;">
+                    <div class="pdf-kpi-lbl">สถานีไฟฟ้ากำลังก่อสร้าง</div>
+                    <div class="pdf-kpi-val">${subList.length} แห่ง</div>
+                    <div class="pdf-kpi-sub">แล้วเสร็จ ${subDoneCount} แห่ง / อยู่ระหว่างก่อสร้าง ${subActiveCount} แห่ง (${escapeHtml(yrText)})</div>
+                  </div>
+                  <div class="pdf-kpi-card" style="border-left: 4px solid #d97706;">
+                    <div class="pdf-kpi-lbl">สถานะการขออนุญาตพื้นที่</div>
+                    <div class="pdf-kpi-val">${permAppCount} / ${permitList.length} งาน</div>
+                    <div class="pdf-kpi-sub">อนุมัติแล้ว (รอพิจารณา ${permPendCount}, แก้ไข ${permRevCount})</div>
+                  </div>
+                </div>
+              `;
+
+              pagePayloads.push({
+                sectionBanner: 'ส่วนที่ 1: ภาพรวมความก้าวหน้าโครงการ (Executive Summary & Overview)',
+                bodyHtml: `
+                  ${kpiRibbonHtml}
+                  <div class="pdf-charts-2col">
+                    ${renderChartBox('เปรียบเทียบผลงานความก้าวหน้าโครงการ (%)', chartImgs.overviewProgress, 255)}
+                    ${renderChartBox('สัดส่วนสถานะโครงการภาพรวม', chartImgs.overviewStatusDonut, 255)}
+                  </div>
+                `
+              });
+
+              const activeCombinedRows = [
+                ...transList.map(item => {
+                  const prog = Number(item.displayProgress ?? item.totalProgress) || 0;
+                  const progLbl = formatItemProgressLabel(item, prog);
+                  return `
+                    <tr>
+                      <td style="text-align:center;"><span class="pdf-tag pdf-tag-blue">สายส่ง 115 kV</span></td>
+                      <td><strong>${escapeHtml(item.name)}</strong><div class="pdf-muted">${escapeHtml(item.project)} (${formatKm(item.circuitKm)} วงจร-กม.)</div></td>
+                      <td>${escapeHtml(item.builder || '-')}</td>
+                      <td>${pdfProgressBadge(prog, progLbl)}</td>
+                      <td>${cleanMultiline(item.remarks)}</td>
+                    </tr>
+                  `;
+                }),
+                ...subList.map(item => {
+                  const prog = Number(item.displayProgress ?? item.progress) || 0;
+                  const progLbl = formatItemProgressLabel(item, prog);
+                  return `
+                    <tr>
+                      <td style="text-align:center;"><span class="pdf-tag pdf-tag-purple">สถานีไฟฟ้า</span></td>
+                      <td><strong>${escapeHtml(item.name)}</strong><div class="pdf-muted">${escapeHtml(item.project)} (WBS: ${escapeHtml(item.wbs || '-')})</div></td>
+                      <td>${escapeHtml(item.contractor || '-')}</td>
+                      <td>${pdfProgressBadge(prog, progLbl)}</td>
+                      <td>${cleanMultiline(item.statusText)}</td>
+                    </tr>
+                  `;
+                })
+              ];
+
+              chunkRows(activeCombinedRows, 6).forEach((rowsChunk, cIdx, arr) => {
+                const contTxt = arr.length > 1 ? ` (แผ่นที่ ${cIdx + 1}/${arr.length})` : '';
+                pagePayloads.push({
+                  sectionBanner: `ส่วนที่ 1: งานที่อยู่ระหว่างดำเนินการก่อสร้างในปัจจุบัน (Active Works)${contTxt}`,
+                  bodyHtml: `
+                    <table class="pdf-fixed-table">
+                      <colgroup>
+                        <col style="width:11%;" />
+                        <col style="width:27%;" />
+                        <col style="width:15%;" />
+                        <col style="width:15%;" />
+                        <col style="width:32%;" />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th>ประเภทงาน</th>
+                          <th>ชื่องาน / โครงการ</th>
+                          <th>ผู้ดำเนินการ / ผู้รับจ้าง</th>
+                          <th>ความก้าวหน้า / สถานะ</th>
+                          <th>สถานะ / การทดสอบ / ข้อสังเกตหน้างาน</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${rowsChunk.length ? rowsChunk.join('') : '<tr><td colspan="5" style="text-align:center;padding:16px;">ไม่มีรายการงานที่อยู่ระหว่างดำเนินการ</td></tr>'}
+                      </tbody>
+                    </table>
+                  `
+                });
+              });
+            }
+
+            // ==================== SECTION 2: TRANSMISSION LINES ====================
+            if (wantSection('tab-transmission')) {
+              pagePayloads.push({
+                sectionBanner: 'ส่วนที่ 2: รายละเอียดสถานะงานก่อสร้างสายส่ง 115 kV (กราฟสรุปผลงาน)',
+                bodyHtml: `
+                  <div class="pdf-charts-2col">
+                    ${renderChartBox('เปรียบเทียบระยะทาง (วงจร-กม.) และผลงานสะสม (%)', chartImgs.transKmProgress, 275)}
+                    ${renderChartBox('แนวโน้มผลงานสายส่งรายเดือน ประจำปี 2569', chartImgs.transMonthly, 275)}
+                  </div>
+                `
+              });
+
+              const thaiMonthsOrder = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+              const transRowsHtml = transList.map(item => {
+                const prog = Number(item.displayProgress ?? item.totalProgress) || 0;
+                const progLbl = formatItemProgressLabel(item, prog);
+                const monthlySource = (appState.selectedYear && item[`monthly${appState.selectedYear}`]) ? item[`monthly${appState.selectedYear}`] : (item.monthly2569 || {});
+                const mText = Object.entries(monthlySource)
+                  .filter(([, v]) => Number(v) > 0)
+                  .sort(([a], [b]) => thaiMonthsOrder.indexOf(a) - thaiMonthsOrder.indexOf(b))
+                  .map(([m, v]) => `${m} ${v}%`)
+                  .join(', ') || '-';
+                return `
+                  <tr>
+                    <td style="text-align:center; font-weight:700;">${escapeHtml(String(item.no ?? '-'))}</td>
+                    <td><span class="pdf-tag pdf-tag-blue">${escapeHtml(item.project || '-')}</span></td>
+                    <td><strong>${escapeHtml(item.name)}</strong></td>
+                    <td style="text-align:right; font-weight:700;">${formatKm(item.circuitKm)}</td>
+                    <td style="text-align:center;">${escapeHtml(item.builder || '-')}</td>
+                    <td style="text-align:right; font-weight:700;">${escapeHtml(String(item.progress2568 ?? 0))}%</td>
+                    <td>${escapeHtml(mText)}</td>
+                    <td>${pdfProgressBadge(prog, progLbl)}</td>
+                    <td>${cleanMultiline(item.remarks)}</td>
+                  </tr>
+                `;
+              });
+
+              chunkRows(transRowsHtml, 5).forEach((rowsChunk, cIdx, arr) => {
+                const contTxt = arr.length > 1 ? ` (แผ่นที่ ${cIdx + 1}/${arr.length})` : '';
+                pagePayloads.push({
+                  sectionBanner: `ส่วนที่ 2: ตารางสถานะการก่อสร้างสายส่ง 115 เควี${contTxt}`,
+                  bodyHtml: `
+                    <table class="pdf-fixed-table">
+                      <colgroup>
+                        <col style="width:4%;" />
+                        <col style="width:10%;" />
+                        <col style="width:20%;" />
+                        <col style="width:6.5%;" />
+                        <col style="width:7.5%;" />
+                        <col style="width:7%;" />
+                        <col style="width:11%;" />
+                        <col style="width:14%;" />
+                        <col style="width:20%;" />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th>ที่</th>
+                          <th>โครงการ</th>
+                          <th>ชื่องานก่อสร้าง สายส่ง 115 kV</th>
+                          <th>วงจร-กม.</th>
+                          <th>ผู้ก่อสร้าง</th>
+                          <th>สะสมปี 68</th>
+                          <th>ผลงานรายเดือน</th>
+                          <th>ผลงานสะสมปัจจุบัน</th>
+                          <th>หมายเหตุ / รายละเอียดหน้างาน</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${rowsChunk.length ? rowsChunk.join('') : '<tr><td colspan="9" style="text-align:center;padding:16px;">ไม่มีรายการงานสายส่ง</td></tr>'}
+                      </tbody>
+                    </table>
+                  `
+                });
+              });
+            }
+
+            // ==================== SECTION 3: SUBSTATIONS ====================
+            if (wantSection('tab-substations')) {
+              ensureSubstationsEnriched(d);
+              const progs = (d.substationsSummary && d.substationsSummary.programs) ? d.substationsSummary.programs : [];
+              let tTarg = 0, tComp = 0, tInP = 0, tProc = 0;
+              const sumRows = progs.map(p => {
+                tTarg += p.target || 0;
+                tComp += p.completed || 0;
+                tInP += p.inProgress || 0;
+                tProc += p.procuring || 0;
+                return `
+                  <tr>
+                    <td><strong>${escapeHtml(p.name)}</strong></td>
+                    <td style="text-align:center; font-weight:700;">${p.target || 0}</td>
+                    <td style="text-align:center; font-weight:700; color:#047857;">${p.completed || '-'}</td>
+                    <td style="text-align:center; font-weight:700; color:#b45309;">${p.inProgress || '-'}</td>
+                    <td style="text-align:center; font-weight:700; color:#6d28d9;">${p.procuring || '-'}</td>
+                    <td>${escapeHtml(p.notes || '-')}</td>
+                  </tr>
+                `;
+              }).join('');
+
+              pagePayloads.push({
+                sectionBanner: 'ส่วนที่ 3: สรุปภาพรวมสถานีไฟฟ้าตามแผนงานโครงการ (รวม 30 สถานี)',
+                bodyHtml: `
+                  <div class="pdf-charts-2col" style="margin-bottom:8px;">
+                    ${renderChartBox('สัดส่วนสถานะสถานีไฟฟ้าทั้งหมด (รวม 30 สถานี)', chartImgs.subSummaryDonut, 165)}
+                    ${renderChartBox('สถานะงานแยกตามแผนงานโครงการ', chartImgs.subProgramsBar, 165)}
+                  </div>
+                  <table class="pdf-fixed-table">
+                    <colgroup>
+                      <col style="width:24%;" />
+                      <col style="width:10%;" />
+                      <col style="width:10%;" />
+                      <col style="width:12%;" />
+                      <col style="width:12%;" />
+                      <col style="width:32%;" />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th>แผนงานโครงการ</th>
+                        <th>เป้าหมาย (แห่ง)</th>
+                        <th>แล้วเสร็จ</th>
+                        <th>อยู่ระหว่างก่อสร้าง</th>
+                        <th>รอจัดจ้าง / ดำเนินการ</th>
+                        <th>หมายเหตุ / สถานะสำคัญ</th>
+                      </tr>
+                    </thead>
+                    <tbody>${sumRows}</tbody>
+                    <tfoot>
+                      <tr style="background:#f1f5f9; font-weight:700;">
+                        <td>ยอดรวมทั้งหมด</td>
+                        <td style="text-align:center;">${tTarg} แห่ง</td>
+                        <td style="text-align:center; color:#047857;">${tComp} แห่ง</td>
+                        <td style="text-align:center; color:#b45309;">${tInP} แห่ง</td>
+                        <td style="text-align:center; color:#6d28d9;">${tProc} แห่ง</td>
+                        <td>รวมทั้งสิ้น ${tTarg || 30} สถานีในพื้นที่ กฟก.3</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                `
+              });
+
+              const subDetailRows = subList.map(item => {
+                const prog = Number(item.displayProgress ?? item.progress) || 0;
+                const progLbl = formatItemProgressLabel(item, prog);
+                return `
+                  <tr>
+                    <td style="text-align:center; font-weight:700;">${escapeHtml(String(item.no ?? '-'))}</td>
+                    <td><span class="pdf-tag pdf-tag-purple">${escapeHtml(item.project || '-')}</span></td>
+                    <td><strong>${escapeHtml(item.name)}</strong></td>
+                    <td style="font-family:monospace; font-size:8px;">${escapeHtml(item.wbs || '-')}</td>
+                    <td>${escapeHtml(item.contractor || '-')}</td>
+                    <td>${escapeHtml(item.contract || '-')}${item.duration && item.duration !== '-' ? `<div class="pdf-muted">${escapeHtml(String(item.duration))} วัน</div>` : ''}</td>
+                    <td>${pdfProgressBadge(prog, progLbl)}</td>
+                    <td>${escapeHtml(item.supervisor || '-').replace(/\r?\n/g, '<br>')}</td>
+                    <td>${cleanMultiline(item.statusText)}</td>
+                  </tr>
+                `;
+              });
+
+              const subDetailTableWrap = (rowsHtml) => `
+                <table class="pdf-fixed-table">
+                  <colgroup>
+                    <col style="width:3.5%;" />
+                    <col style="width:10.5%;" />
+                    <col style="width:12.5%;" />
+                    <col style="width:12%;" />
+                    <col style="width:11%;" />
+                    <col style="width:9%;" />
+                    <col style="width:13.5%;" />
+                    <col style="width:9.5%;" />
+                    <col style="width:18.5%;" />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th>ที่</th>
+                      <th>โครงการ</th>
+                      <th>สถานีไฟฟ้า</th>
+                      <th>รหัส WBS</th>
+                      <th>ผู้รับจ้าง / ดำเนินการ</th>
+                      <th>สัญญา / ระยะเวลา</th>
+                      <th>ความก้าวหน้า</th>
+                      <th>ผู้ควบคุมงาน</th>
+                      <th>สถานะงานก่อสร้าง / การทดสอบระบบ</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rowsHtml}</tbody>
+                </table>
+              `;
+
+              // First substation detail page includes Active Progress Chart + first 3 rows; remaining pages fit 5 rows each
+              const firstSubSlice = subDetailRows.slice(0, 3);
+              const restSubSlices = subDetailRows.length > 3 ? chunkRows(subDetailRows.slice(3), 5) : [];
+              const totalSubDetailPages = 1 + restSubSlices.length;
+              pagePayloads.push({
+                sectionBanner: `ส่วนที่ 3: รายละเอียดสถานะงานก่อสร้างสถานีไฟฟ้าที่อยู่ระหว่างดำเนินการ${totalSubDetailPages > 1 ? ` (แผ่นที่ 1/${totalSubDetailPages})` : ''}`,
+                bodyHtml: `
+                  <div style="margin-bottom:8px;">
+                    ${renderChartBox('ผลงานความก้าวหน้าสถานีไฟฟ้าที่อยู่ระหว่างดำเนินการ (%)', chartImgs.subActiveProgress, 145)}
+                  </div>
+                  ${subDetailTableWrap(firstSubSlice.length ? firstSubSlice.join('') : '<tr><td colspan="9" style="text-align:center;padding:14px;">ไม่มีรายการสถานีไฟฟ้า</td></tr>')}
+                `
+              });
+              restSubSlices.forEach((rowsChunk, rIdx) => {
+                pagePayloads.push({
+                  sectionBanner: `ส่วนที่ 3: รายละเอียดสถานะงานก่อสร้างสถานีไฟฟ้าที่อยู่ระหว่างดำเนินการ (แผ่นที่ ${rIdx + 2}/${totalSubDetailPages})`,
+                  bodyHtml: subDetailTableWrap(rowsChunk.join(''))
+                });
+              });
+            }
+
+            // ==================== SECTION 4: PERMITS TRACKING (งานขออนุญาตก่อสร้าง) ====================
+            if (wantSection('tab-permits')) {
+              const permitRows = permitList.map(item => {
+                const stTone = item.statusGroup === 'approved'
+                  ? 'background:#ecfdf5;border:1px solid #6ee7b7;color:#047857;'
+                  : (item.statusGroup === 'revising'
+                    ? 'background:#fef2f2;border:1px solid #fca5a5;color:#b91c1c;'
+                    : 'background:#fffbeb;border:1px solid #fcd34d;color:#b45309;');
+                const wtClass = (item.workType || '').includes('สถานี') ? 'pdf-tag-purple' : 'pdf-tag-blue';
+                return `
+                  <tr>
+                    <td style="text-align:center; font-weight:700;">${escapeHtml(String(item.no ?? '-'))}</td>
+                    <td style="text-align:center;"><span class="pdf-tag ${wtClass}">${escapeHtml(item.workType || '-')}</span></td>
+                    <td><strong>${escapeHtml(item.projectName || '-')}</strong></td>
+                    <td>${escapeHtml(item.permitDetail || '-')}</td>
+                    <td><strong style="color:#6b21a8;">${escapeHtml(item.authority || '-')}</strong></td>
+                    <td>
+                      <div style="margin-bottom:3px;"><span style="display:inline-block;font-size:8px;font-weight:700;padding:1px 6px;border-radius:999px;${stTone}">${escapeHtml(item.statusLabel || '-')}</span></div>
+                      <div>${cleanMultiline(item.statusText)}</div>
+                    </td>
+                  </tr>
+                `;
+              });
+
+              const permitTableWrap = (rowsHtml) => `
+                <table class="pdf-fixed-table">
+                  <colgroup>
+                    <col style="width:4%;" />
+                    <col style="width:11%;" />
+                    <col style="width:23%;" />
+                    <col style="width:16%;" />
+                    <col style="width:16%;" />
+                    <col style="width:30%;" />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th>ที่</th>
+                      <th>ประเภทงาน</th>
+                      <th>รายชื่องานก่อสร้าง</th>
+                      <th>รายละเอียดงานที่ขออนุญาต</th>
+                      <th>หน่วยงานเจ้าของพื้นที่</th>
+                      <th>สถานะการขออนุญาต</th>
+                    </tr>
+                  </thead>
+                  <tbody>${rowsHtml}</tbody>
+                </table>
+              `;
+
+              // First permit page shows the 2 summary charts + first 4 rows; continuation pages show 8 rows each
+              const firstPermitSlice = permitRows.slice(0, 4);
+              const restPermitSlices = permitRows.length > 4 ? chunkRows(permitRows.slice(4), 8) : [];
+              const totalPermitPages = 1 + restPermitSlices.length;
+
+              pagePayloads.push({
+                sectionBanner: `ส่วนที่ 4: สถานะงานขออนุญาตก่อสร้างสายส่ง และสถานีไฟฟ้า${totalPermitPages > 1 ? ` (แผ่นที่ 1/${totalPermitPages})` : ''}`,
+                bodyHtml: `
+                  <div class="pdf-charts-2col" style="margin-bottom:8px;">
+                    ${renderChartBox(`สัดส่วนสถานะการขออนุญาต (${permitList.length} งาน)`, chartImgs.permitsStatusDonut, 165)}
+                    ${renderChartBox('การขออนุญาตแยกตามหน่วยงานเจ้าของพื้นที่', chartImgs.permitsAuthorityBar, 165)}
+                  </div>
+                  ${permitTableWrap(firstPermitSlice.length ? firstPermitSlice.join('') : '<tr><td colspan="6" style="text-align:center;padding:14px;">ไม่มีรายการงานขออนุญาตก่อสร้าง</td></tr>')}
+                `
+              });
+
+              restPermitSlices.forEach((rowsChunk, rIdx) => {
+                pagePayloads.push({
+                  sectionBanner: `ส่วนที่ 4: สถานะงานขออนุญาตก่อสร้างสายส่ง และสถานีไฟฟ้า (แผ่นที่ ${rIdx + 2}/${totalPermitPages})`,
+                  bodyHtml: permitTableWrap(rowsChunk.join(''))
+                });
+              });
+            }
+
+            if (pagePayloads.length === 0) {
+              throw new Error('ไม่พบเนื้อหาสำหรับสร้างรายงาน PDF');
+            }
+
+            const pdfSheetCss = `
               <style>
-                .psctm-pdf-section-target, .psctm-pdf-section-target * {
-                  color: #0f172a !important;
-                  font-family: 'Prompt', 'Sarabun', sans-serif !important;
+                .psctm-a4-page, .psctm-a4-page * {
                   box-sizing: border-box !important;
+                  font-family: 'Prompt', 'Sarabun', sans-serif !important;
+                  color: #0f172a;
                 }
-                .psctm-pdf-section-target {
+                .psctm-a4-page {
                   position: static !important;
-                  width: 1120px !important;
-                  max-width: 1120px !important;
+                  width: 100% !important;
+                  max-width: 100% !important;
                   background: #ffffff !important;
-                  padding: 6px 10px !important;
+                  padding: 2px 4px !important;
                   margin: 0 !important;
-                  overflow: visible !important;
+                  overflow: hidden !important;
                 }
-                .psctm-pdf-section-target .tab-content-panel {
-                  display: block !important;
-                  opacity: 1 !important;
-                  transform: none !important;
-                  animation: none !important;
-                }
-                .psctm-pdf-section-target .print-report-header {
-                  display: block !important;
-                  border-bottom: 2px solid #7c3aed !important;
-                  padding-bottom: 8px !important;
-                  margin-bottom: 12px !important;
-                }
-                .psctm-pdf-section-target .print-header-top {
+                .pdf-top-hdr {
                   display: flex !important;
                   justify-content: space-between !important;
                   align-items: center !important;
-                }
-                .psctm-pdf-section-target .print-brand {
-                  display: flex !important;
-                  align-items: center !important;
+                  border-bottom: 2px solid #7c3aed !important;
+                  padding-bottom: 5px !important;
+                  margin-bottom: 7px !important;
                   gap: 10px !important;
                 }
-                .psctm-pdf-section-target .print-logo-badge {
+                .pdf-brand-left {
+                  display: flex !important;
+                  align-items: center !important;
+                  gap: 8px !important;
+                }
+                .pdf-pea-logo {
                   background: #7c3aed !important;
                   color: #ffffff !important;
                   font-weight: 800 !important;
-                  padding: 4px 10px !important;
+                  font-size: 12px !important;
+                  padding: 3px 9px !important;
                   border-radius: 4px !important;
                 }
-                .psctm-pdf-section-target .print-section-banner {
-                  display: block !important;
+                .pdf-brand-title {
+                  font-size: 12px !important;
+                  font-weight: 700 !important;
+                  color: #0f172a !important;
+                  line-height: 1.2 !important;
+                }
+                .pdf-brand-sub {
+                  font-size: 8.5px !important;
+                  color: #475569 !important;
+                }
+                .pdf-doc-meta {
+                  text-align: right !important;
+                  font-size: 8.5px !important;
+                  color: #475569 !important;
+                  line-height: 1.3 !important;
+                }
+                .pdf-sec-banner {
                   background: #f1f5f9 !important;
                   border-left: 4px solid #7c3aed !important;
-                  padding: 6px 12px !important;
-                  margin: 8px 0 10px 0 !important;
+                  padding: 5px 10px !important;
+                  margin-bottom: 8px !important;
                   border-radius: 0 4px 4px 0 !important;
+                  font-size: 11px !important;
+                  font-weight: 700 !important;
+                  color: #1e293b !important;
                 }
-                .psctm-pdf-section-target .kpi-grid {
+                .pdf-kpi-grid {
                   display: grid !important;
                   grid-template-columns: repeat(3, 1fr) !important;
                   gap: 8px !important;
                   margin-bottom: 10px !important;
                 }
-                .psctm-pdf-section-target .kpi-card,
-                .psctm-pdf-section-target .chart-card,
-                .psctm-pdf-section-target .dashboard-card {
-                  background: #ffffff !important;
+                .pdf-kpi-card {
                   border: 1px solid #cbd5e1 !important;
-                  box-shadow: none !important;
+                  background: #f8fafc !important;
                   border-radius: 6px !important;
-                  padding: 8px 12px !important;
-                  margin-bottom: 10px !important;
+                  padding: 7px 10px !important;
                 }
-                .psctm-pdf-section-target .charts-grid-2 {
+                .pdf-kpi-lbl { font-size: 9px !important; color: #475569 !important; font-weight: 600 !important; }
+                .pdf-kpi-val { font-size: 15px !important; color: #0f172a !important; font-weight: 700 !important; margin: 2px 0 !important; }
+                .pdf-kpi-sub { font-size: 8.5px !important; color: #64748b !important; }
+                .pdf-charts-2col {
                   display: grid !important;
                   grid-template-columns: 1fr 1fr !important;
                   gap: 10px !important;
-                  margin-bottom: 10px !important;
                 }
-                .psctm-pdf-section-target .chart-canvas-wrapper {
-                  height: auto !important;
-                  min-height: 170px !important;
-                  max-height: 220px !important;
+                .pdf-chart-box {
+                  border: 1px solid #cbd5e1 !important;
+                  background: #ffffff !important;
+                  border-radius: 6px !important;
+                  padding: 7px 10px !important;
                 }
-                .psctm-pdf-section-target .table-responsive {
-                  overflow: visible !important;
+                .pdf-chart-title {
+                  font-size: 10px !important;
+                  font-weight: 700 !important;
+                  color: #1e293b !important;
+                  margin-bottom: 5px !important;
                 }
-                .psctm-pdf-section-target .modern-table {
+                .pdf-fixed-table {
                   width: 100% !important;
+                  max-width: 100% !important;
+                  table-layout: fixed !important;
                   border-collapse: collapse !important;
-                  font-size: 9.5px !important;
+                  font-size: 8.6px !important;
+                  line-height: 1.32 !important;
                 }
-                .psctm-pdf-section-target .modern-table th,
-                .psctm-pdf-section-target .modern-table td {
+                .pdf-fixed-table th,
+                .pdf-fixed-table td {
                   border: 1px solid #cbd5e1 !important;
                   padding: 4px 5px !important;
+                  vertical-align: top !important;
+                  word-break: break-word !important;
+                  overflow-wrap: anywhere !important;
+                  white-space: normal !important;
                 }
-                .psctm-pdf-section-target .modern-table th {
+                .pdf-fixed-table th {
                   background: #f1f5f9 !important;
                   font-weight: 700 !important;
+                  text-align: center !important;
+                  color: #0f172a !important;
+                }
+                .pdf-fixed-table tbody tr:nth-child(even) {
+                  background: #f8fafc !important;
+                }
+                .pdf-tag {
+                  display: inline-block !important;
+                  font-size: 7.8px !important;
+                  font-weight: 700 !important;
+                  padding: 1.5px 6px !important;
+                  border-radius: 999px !important;
+                }
+                .pdf-tag-blue { background: #e0f2fe !important; color: #0369a1 !important; border: 1px solid #bae6fd !important; }
+                .pdf-tag-purple { background: #f3e8ff !important; color: #6b21a8 !important; border: 1px solid #d8b4fe !important; }
+                .pdf-muted { font-size: 7.8px !important; color: #64748b !important; margin-top: 2px !important; }
+                .pdf-page-ftr {
+                  display: flex !important;
+                  justify-content: space-between !important;
+                  align-items: center !important;
+                  margin-top: 6px !important;
+                  padding-top: 4px !important;
+                  border-top: 1px solid #e2e8f0 !important;
+                  font-size: 8px !important;
+                  color: #64748b !important;
                 }
               </style>
             `;
 
-            // Split panels into individual static targets (1. Overview, 2. Transmission, 3. Substations, 4. Permits)
-            const headerClone = clone.querySelector('#printReportHeader');
-            const kpiClone = clone.querySelector('.kpi-grid');
-            const allPanels = Array.from(clone.querySelectorAll('.tab-content-panel')).filter(panel =>
-              isAll ? true : (panel.id === appState.activeTab)
-            );
+            const sandboxHost = document.createElement('div');
+            sandboxHost.id = 'psctm-pdf-sandbox';
+            sandboxHost.style.position = 'fixed';
+            sandboxHost.style.left = '-15000px';
+            sandboxHost.style.top = '0';
+            sandboxHost.style.width = '1046px';
+            sandboxHost.style.zIndex = '-1';
+            sandboxHost.style.pointerEvents = 'none';
+            sandboxHost.style.backgroundColor = '#ffffff';
 
-            const sectionTargets = allPanels.map((panel, idx) => {
-              const sec = document.createElement('div');
-              sec.className = 'psctm-pdf-section-target';
-              sec.setAttribute('data-pdf-section', panel.id || `sec-${idx}`);
-              sec.innerHTML = pdfScopedStyles;
-              if (idx === 0) {
-                if (headerClone) sec.appendChild(headerClone.cloneNode(true));
-                if (kpiClone) sec.appendChild(kpiClone.cloneNode(true));
-              } else if (headerClone) {
-                const miniHdr = headerClone.cloneNode(true);
-                miniHdr.style.setProperty('margin-bottom', '8px', 'important');
-                sec.appendChild(miniHdr);
-              }
-              panel.style.setProperty('display', 'block', 'important');
-              panel.style.setProperty('opacity', '1', 'important');
-              panel.style.setProperty('transform', 'none', 'important');
-              sec.appendChild(panel);
-              sandboxHost.appendChild(sec);
-              return sec;
+            const totalPages = pagePayloads.length;
+            const sheetElements = pagePayloads.map((pg, idx) => {
+              const sheet = document.createElement('div');
+              sheet.className = 'psctm-a4-page';
+              sheet.innerHTML = `
+                ${pdfSheetCss}
+                <div class="pdf-top-hdr">
+                  <div class="pdf-brand-left">
+                    <div class="pdf-pea-logo">PEA</div>
+                    <div>
+                      <div class="pdf-brand-title">การไฟฟ้าส่วนภูมิภาค เขต 3 (ภาคกลาง) · ฝ่ายก่อสร้างและบริหารโครงการ (กบส.)</div>
+                      <div class="pdf-brand-sub">รายงานสรุปสถานะงานก่อสร้างสายส่ง 115 kV, สถานีไฟฟ้า และการขออนุญาตก่อสร้าง</div>
+                    </div>
+                  </div>
+                  <div class="pdf-doc-meta">
+                    <div style="font-weight:700; color:#7c3aed;">ข้อมูล: ${escapeHtml(d.fileName || '-')} (${escapeHtml(d.lastUpdated || '-')})</div>
+                    <div>ออกรายงานเมื่อ: ${escapeHtml(nowStr)}</div>
+                  </div>
+                </div>
+                <div class="pdf-sec-banner">${escapeHtml(pg.sectionBanner)}</div>
+                <div>${pg.bodyHtml}</div>
+                <div class="pdf-page-ftr">
+                  <span>ระบบติดตามสถานะงานก่อสร้างสายส่งและสถานีไฟฟ้า (PSCTM) · กฟก.3</span>
+                  <span style="font-weight:700; color:#334155;">หน้า ${idx + 1} / ${totalPages}</span>
+                </div>
+              `;
+              sandboxHost.appendChild(sheet);
+              return sheet;
             });
 
             document.body.appendChild(sandboxHost);
-            if (pendingImgLoads.length > 0) {
-              await Promise.all(pendingImgLoads);
+
+            // Wait for all embedded chart PNG images to finish decoding
+            const allImgs = Array.from(sandboxHost.querySelectorAll('img'));
+            if (allImgs.length > 0) {
+              await Promise.all(allImgs.map(im => {
+                if (im.complete && im.naturalWidth > 0) return Promise.resolve();
+                return new Promise(res => {
+                  im.onload = res;
+                  im.onerror = res;
+                  setTimeout(res, 1500);
+                });
+              }));
             }
 
             const dateStr = new Date().toISOString().split('T')[0];
             const scopeName = isAll ? 'ฉบับสมบูรณ์' : (tabNameMap[appState.activeTab] || 'หัวข้อปัจจุบัน');
-            const opt = {
+            const finalFilename = `รายงานสรุปสถานะงานก่อสร้าง_PSCTM_${scopeName}_${dateStr}.pdf`;
+
+            // Initialize clean Landscape A4 jsPDF instance (297mm x 210mm)
+            const blankSeed = document.createElement('div');
+            blankSeed.style.width = '4px';
+            blankSeed.style.height = '4px';
+            blankSeed.style.background = '#ffffff';
+            const pdf = await html2pdf().set({
               margin: [8, 10, 8, 10],
-              filename: `รายงานสรุปสถานะงานก่อสร้าง_PSCTM_${scopeName}_${dateStr}.pdf`,
+              jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
+              pagebreak: { mode: [] }
+            }).from(blankSeed).toPdf().get('pdf');
+
+            const marginLeftMm = 10;
+            const marginTopMm = 8;
+            const maxDrawWidthMm = 277; // 297 - 20
+            const maxDrawHeightMm = 194; // 210 - 16
+
+            const captureOpt = {
+              margin: [8, 10, 8, 10],
               image: { type: 'jpeg', quality: 0.95 },
               html2canvas: {
                 scale: 2,
                 useCORS: true,
                 allowTaint: true,
                 backgroundColor: '#ffffff',
-                scrollY: 0,
                 scrollX: 0,
-                windowWidth: 1160
+                scrollY: 0
               },
               jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
-              pagebreak: {
-                mode: ['css', 'legacy'],
-                avoid: ['.kpi-grid', '.charts-grid-2', '.chart-card', '.modern-table tr']
-              }
+              pagebreak: { mode: [] }
             };
 
-            if (sectionTargets.length === 0) {
-              throw new Error('ไม่พบเนื้อหาส่วนที่เลือกสำหรับสร้าง PDF');
-            }
+            for (let i = 0; i < sheetElements.length; i++) {
+              const sheetCanvas = await html2pdf().set(captureOpt).from(sheetElements[i]).toCanvas().get('canvas');
+              if (!sheetCanvas || sheetCanvas.width <= 0 || sheetCanvas.height <= 0) continue;
 
-            // Render Section 1 into jsPDF, then render each subsequent section (including #tab-permits)
-            // on its own isolated canvas and append pages cleanly so no section is ever truncated.
-            const pdf = await html2pdf().set(opt).from(sectionTargets[0]).toPdf().get('pdf');
-            const innerWidthMm = 297 - opt.margin[1] - opt.margin[3];
-            const innerHeightMm = 210 - opt.margin[0] - opt.margin[2];
+              if (i > 0) pdf.addPage();
 
-            for (let sIdx = 1; sIdx < sectionTargets.length; sIdx++) {
-              const secCanvas = await html2pdf().set(opt).from(sectionTargets[sIdx]).toCanvas().get('canvas');
-              if (!secCanvas || secCanvas.width <= 0 || secCanvas.height <= 0) continue;
-
-              const pagePxHeight = Math.floor(secCanvas.width * (innerHeightMm / innerWidthMm));
-              const numPages = Math.max(1, Math.ceil(secCanvas.height / pagePxHeight));
-              const sliceCanvas = document.createElement('canvas');
-              const sliceCtx = sliceCanvas.getContext('2d');
-
-              for (let pIdx = 0; pIdx < numPages; pIdx++) {
-                const sy = pIdx * pagePxHeight;
-                const sh = Math.min(pagePxHeight, secCanvas.height - sy);
-                if (sh <= 4) continue;
-                sliceCanvas.width = secCanvas.width;
-                sliceCanvas.height = sh;
-                sliceCtx.fillStyle = '#ffffff';
-                sliceCtx.fillRect(0, 0, sliceCanvas.width, sh);
-                sliceCtx.drawImage(secCanvas, 0, sy, secCanvas.width, sh, 0, 0, secCanvas.width, sh);
-                const sliceHeightMm = (sh * innerWidthMm) / secCanvas.width;
-                pdf.addPage();
-                const imgData = sliceCanvas.toDataURL('image/jpeg', 0.95);
-                pdf.addImage(imgData, 'JPEG', opt.margin[1], opt.margin[0], innerWidthMm, sliceHeightMm);
+              // Fit proportionally inside (277mm x 194mm) so no edge (top/bottom/left/right) can ever overflow
+              let drawW = maxDrawWidthMm;
+              let drawH = (sheetCanvas.height * maxDrawWidthMm) / sheetCanvas.width;
+              if (drawH > maxDrawHeightMm) {
+                const ratio = maxDrawHeightMm / drawH;
+                drawH = maxDrawHeightMm;
+                drawW = maxDrawWidthMm * ratio;
               }
+              const posX = marginLeftMm + (maxDrawWidthMm - drawW) / 2;
+              const posY = marginTopMm;
+              const jpegUrl = sheetCanvas.toDataURL('image/jpeg', 0.95);
+              pdf.addImage(jpegUrl, 'JPEG', posX, posY, drawW, drawH);
             }
 
-            pdf.save(opt.filename);
+            pdf.save(finalFilename);
+            showToast(`ดาวน์โหลดไฟล์ PDF (${totalPages} หน้า) เรียบร้อยแล้ว`, 'success');
           } catch (err) {
             console.error('PSCTM PDF export error:', err);
             alert('เกิดข้อผิดพลาดในการสร้างไฟล์ PDF: ' + (err.message || err));
@@ -866,9 +1342,11 @@
             const sb = document.getElementById('psctm-pdf-sandbox');
             if (sb && sb.parentNode) sb.parentNode.removeChild(sb);
             restorePsctmPrintState();
+            window.scrollTo(prevScrollX, prevScrollY);
+            if (mainContentEl) mainContentEl.scrollTop = prevMainScrollTop;
             if (loadingModal) loadingModal.style.display = 'none';
           }
-        }, 350);
+        }, 300);
       });
     }
 

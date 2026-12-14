@@ -479,9 +479,9 @@
           ดาวน์โหลด Excel
         </button>
 
-        <button type="button" class="btn-secondary" id="btnPrintReport" title="พิมพ์รายงานหรือบันทึกเป็น PDF">
-          <i data-lucide="printer" style="width: 15px; height: 15px;"></i>
-          พิมพ์รายงาน
+        <button type="button" class="btn-secondary" id="btnPrintReport" title="ดาวน์โหลดรายงานสรุปสถานะงานก่อสร้างเป็นไฟล์ PDF">
+          <i data-lucide="file-down" style="width: 15px; height: 15px;"></i>
+          ดาวน์โหลด PDF
         </button>
       </div>
     </header>
@@ -4751,25 +4751,25 @@
     </div>
   </div>
 
-  <!-- Print Options Modal -->
+  <!-- PDF Download Options Modal -->
   <div class="modal-overlay" id="printOptionsModal">
     <div class="modal-dialog modal-dialog-md">
       <div class="modal-header">
         <div class="modal-title-wrap">
           <h3>
-            <i data-lucide="printer" style="width: 20px; height: 20px; color: var(--pea-purple);"></i>
-            พิมพ์รายงาน / บันทึกเป็น PDF
+            <i data-lucide="file-down" style="width: 20px; height: 20px; color: var(--pea-purple);"></i>
+            ดาวน์โหลดรายงานสรุป (PDF)
           </h3>
-          <span class="modal-subtitle">จัดรูปแบบพอดีหน้ากระดาษ A4 แนวนอน (Landscape) สวยงาม แบ่งหน้าตามหัวข้ออัตโนมัติ</span>
+          <span class="modal-subtitle">จัดรูปแบบพอดีหน้ากระดาษ A4 แนวนอน (Landscape) อัตโนมัติ ไม่ตกขอบ ครบทุกหัวข้อ</span>
         </div>
         <button type="button" class="modal-close-btn" id="btnClosePrintOptionsModal" title="ปิดหน้าต่าง">
           <i data-lucide="x" style="width: 18px; height: 18px;"></i>
         </button>
       </div>
       <div class="modal-body">
-        <div style="margin-bottom: 1.15rem;">
+        <div style="margin-bottom: 1.25rem;">
           <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 0.85rem;">
-            เลือกรูปแบบรายงานที่ต้องการพิมพ์หรือบันทึกเป็น PDF:
+            เลือกขอบเขตรายงานที่ต้องการดาวน์โหลดเป็นไฟล์ PDF:
           </p>
 
           <div class="print-option-cards" style="display: flex; flex-direction: column; gap: 0.75rem;">
@@ -4777,11 +4777,11 @@
               <input type="radio" name="printScope" id="optPrintAll" value="all" checked style="margin-top: 3px; accent-color: var(--pea-purple);">
               <div style="flex: 1;">
                 <div style="font-weight: 600; font-size: 0.92rem; color: var(--text-primary); display: flex; align-items: center; gap: 0.4rem;">
-                  <span>พิมพ์รายงานฉบับสมบูรณ์ (ทุกหัวข้อ แยกหน้า A4 แนวนอน)</span>
+                  <span>รายงานฉบับสมบูรณ์ (ครบทั้ง 4 หัวข้อ แยกหน้า A4 แนวนอน)</span>
                   <span class="badge" style="background: var(--pea-purple-glow); color: var(--pea-purple); font-size: 0.72rem; padding: 2px 7px; border-radius: 4px; font-weight: 600;">แนะนำ</span>
                 </div>
                 <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
-                  รวบรวมข้อมูลครบทั้ง 4 หัวข้อ (ภาพรวม, สายส่ง 115 kV, สถานีไฟฟ้า, และขออนุญาตพื้นที่) โดยแต่ละหัวข้อจัดพอดี 1 หน้ากระดาษ A4 แนวนอน
+                  รวบรวมข้อมูลครบทั้ง 4 หัวข้อ (ภาพรวมโครงการ, สายส่ง 115 kV, สถานีไฟฟ้า, และงานขออนุญาตก่อสร้าง) จัดหน้าพอดี A4 แนวนอนอัตโนมัติ
                 </div>
               </div>
             </label>
@@ -4790,22 +4790,14 @@
               <input type="radio" name="printScope" id="optPrintActive" value="active" style="margin-top: 3px; accent-color: var(--pea-purple);">
               <div style="flex: 1;">
                 <div style="font-weight: 600; font-size: 0.92rem; color: var(--text-primary);">
-                  พิมพ์เฉพาะหัวข้อปัจจุบัน (<span id="printCurrentTabName" style="color: var(--pea-purple);">ภาพรวมโครงการ</span>)
+                  เฉพาะหัวข้อปัจจุบัน (<span id="printCurrentTabName" style="color: var(--pea-purple);">ภาพรวมโครงการ</span>)
                 </div>
                 <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
-                  พิมพ์เฉพาะข้อมูลในแท็บที่กำลังเปิดดูอยู่ขณะนี้ พอดีหน้ากระดาษ A4 แนวนอน
+                  ดาวน์โหลดเฉพาะข้อมูลในแท็บที่กำลังเปิดดูอยู่ขณะนี้ จัดพอดีหน้ากระดาษ A4 แนวนอน
                 </div>
               </div>
             </label>
           </div>
-        </div>
-
-        <div style="background: var(--pea-gradient-subtle); border: 1px solid var(--pea-purple-glow); border-radius: var(--radius-md); padding: 0.75rem 1rem; font-size: 0.82rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 1.25rem;">
-          <strong style="color: var(--text-primary); display: flex; align-items: center; gap: 0.35rem; margin-bottom: 2px;">
-            <i data-lucide="info" style="width: 14px; height: 14px; color: var(--pea-purple);"></i>
-            คำแนะนำสำหรับการบันทึกเป็น PDF:
-          </strong>
-          ในหน้าต่างพิมพ์ของเบราว์เซอร์ ให้เลือก <strong>Destination: "Save as PDF"</strong> (บันทึกเป็น PDF) และเลือก <strong>Layout: "Landscape"</strong> (แนวนอน) เพื่อให้เนื้อหาแสดงผลสวยงามและลงตัวที่สุด
         </div>
 
         <div style="display: flex; justify-content: flex-end; gap: 0.6rem; flex-wrap: wrap;">
@@ -4813,10 +4805,6 @@
           <button type="button" class="btn-primary" id="btnDownloadPsctmPDF" style="background: #10b981; border-color: #10b981;">
             <i data-lucide="file-down" style="width: 15px; height: 15px;"></i>
             ดาวน์โหลดไฟล์ PDF
-          </button>
-          <button type="button" class="btn-primary" id="btnExecutePrint">
-            <i data-lucide="printer" style="width: 15px; height: 15px;"></i>
-            สั่งพิมพ์รายงาน (Print)
           </button>
         </div>
       </div>
@@ -5607,7 +5595,7 @@
     <script src="psctm-validator.js?v=3"></script>
     <script src="psctm-parser.js?v=3"></script>
     <script src="psctm-default-data.js?v=3"></script>
-    <script src="psctm-dashboard.js?v=13"></script>
+    <script src="psctm-dashboard.js?v=14"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
     <script src="app.js?v=34"></script>
