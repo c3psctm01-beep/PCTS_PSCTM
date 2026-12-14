@@ -702,6 +702,9 @@ window.loadProjects = async function () {
         if (typeof window.renderDashboardYearOptions === 'function') {
             window.renderDashboardYearOptions();
         }
+        if (typeof window.syncPsctmWithLiveProjects === 'function') {
+            window.syncPsctmWithLiveProjects({ projects: projects, render: true });
+        }
     } catch (e) {
         try {
             const cached = JSON.parse(localStorage.getItem('pcts_projects_cache') || '[]');
@@ -960,6 +963,18 @@ window.saveProjects = async function (projectId = null) {
             p.updatedAt = savedNowIso;
             window.captureProjectSyncSnapshot(p);
         });
+        if (typeof window.syncPsctmWithLiveProjects === 'function') {
+            window.syncPsctmWithLiveProjects({ projects: allProjects, render: true, force: true });
+        }
+        try {
+            const syncEvt = { type: 'PCTS_PROJECTS_UPDATED', projectId: projectId, timestamp: Date.now() };
+            if (window.BroadcastChannel) {
+                const bc = new BroadcastChannel('pea_dashboard_channel');
+                bc.postMessage(syncEvt);
+                bc.close();
+            }
+            localStorage.setItem('pcts_projects_sync_event', JSON.stringify(syncEvt));
+        } catch (_) { }
         return true;
     } catch (e) {
         console.error('Supabase Save Error:', e);
@@ -3246,6 +3261,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Apply active view mode
         window.switchProjectView(window.currentProjectViewMode);
+        if (typeof window.syncPsctmWithLiveProjects === 'function') {
+            window.syncPsctmWithLiveProjects({ projects: projects, render: true });
+        }
 
         // Render Admin Table
         const adminTbody = document.getElementById('adminProjectTableBody');
@@ -4103,16 +4121,23 @@ window.viewProjectDetails = function (projectId) {
 };
 
 // --- Cross-navigation from PSCTM Dashboard to Project Details ---
-window.openPsctmItemProjectDetail = function (rawName) {
+window.openPsctmItemProjectDetail = function (rawName, expectedCategory) {
     if (!rawName) return;
     const nameClean = String(rawName).trim();
     const list = (window.projects && window.projects.length) ? window.projects : (typeof projects !== 'undefined' ? projects : []);
 
-    // 1. Direct or partial match
-    let matched = list.find(p => p.name === nameClean || p.name?.includes(nameClean) || nameClean.includes(p.name));
+    // 0. Exact category-safe facility match (shared with PSCTM Dashboard live progress sync)
+    let matched = (typeof window.findMatchingPctsProject === 'function')
+        ? window.findMatchingPctsProject(nameClean, expectedCategory, list)
+        : null;
 
-    // 2. Keyword match (station name like "สมุทรสาคร", "กระทุ่มแบน", etc.)
-    if (!matched) {
+    // 1. Direct or partial match (only when expectedCategory wasn't specified or still unmatched on non-conflicting names)
+    if (!matched && !expectedCategory) {
+        matched = list.find(p => p.name === nameClean || p.name?.includes(nameClean) || nameClean.includes(p.name));
+    }
+
+    // 2. Keyword match (only when expectedCategory wasn't specified)
+    if (!matched && !expectedCategory) {
         const words = nameClean.split(/[\s,()/-]+/).filter(w => w.length >= 3);
         for (const w of words) {
             matched = list.find(p => p.name?.includes(w));

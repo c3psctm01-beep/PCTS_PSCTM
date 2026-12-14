@@ -99,6 +99,12 @@
                             window.projects[idx].tasks = newRecord.tasks || window.projects[idx].tasks;
                             window.projects[idx].gallery = newRecord.gallery || window.projects[idx].gallery;
                             window.projects[idx].disbursement = newRecord.disbursement || window.projects[idx].disbursement;
+                            if (newRecord.work_type) window.projects[idx].workType = newRecord.work_type;
+                            if (newRecord.contractor !== undefined) window.projects[idx].contractor = newRecord.contractor;
+                            if (newRecord.supervisor !== undefined) window.projects[idx].supervisor = newRecord.supervisor;
+                            if (newRecord.duration !== undefined) window.projects[idx].duration = newRecord.duration;
+                            if (newRecord.start_date) window.projects[idx].startDate = newRecord.start_date;
+                            if (newRecord.end_date) window.projects[idx].endDate = newRecord.end_date;
                             if (Array.isArray(newRecord.eot)) window.projects[idx].eot = newRecord.eot;
                             if (Array.isArray(newRecord.punch_list)) window.projects[idx].punchList = newRecord.punch_list;
                             if (Array.isArray(newRecord.before_after)) window.projects[idx].beforeAfter = newRecord.before_after;
@@ -179,6 +185,9 @@
                     clearTimeout(renderDebounceTimer);
                     renderDebounceTimer = setTimeout(() => {
                         if (typeof window.renderTables === 'function') window.renderTables();
+                        if (typeof window.syncPsctmWithLiveProjects === 'function') {
+                            window.syncPsctmWithLiveProjects({ render: true, force: true });
+                        }
                         if (typeof window.renderAdminProjects === 'function') window.renderAdminProjects();
                         if (typeof window.renderGisMap === 'function' && window.currentProjectViewMode === 'gis') {
                             window.renderGisMap();
