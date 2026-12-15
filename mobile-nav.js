@@ -8,29 +8,35 @@
 (function () {
     'use strict';
 
-    // 1. Update Mobile Bottom Nav based on User Role
+    // 1. Update Mobile Bottom Nav based on User Role (Available for ALL roles on mobile!)
     window.updateMobileBottomNav = function (role) {
         const bottomNav = document.getElementById('mobileBottomNav');
+        const btnProjects = document.getElementById('btnMobileNavProjects');
+        const btnReport = document.getElementById('btnMobileNavReport');
+        const uploadWrap = document.getElementById('mobileNavUploadWrap');
+        const btnClosing = document.getElementById('btnMobileNavClosing');
         const adminBtn = document.getElementById('btnMobileNavAdmin');
+        const btnProfile = document.getElementById('btnMobileNavProfile');
+        const btnMenu = document.getElementById('btnMobileNavMenu');
         const profileDot = document.getElementById('mobileProfileDot');
         const adminSection = document.getElementById('mobileProfileAdminSection');
         if (!bottomNav) return;
 
         const effectiveRole = role || window.currentRole || window.authenticatedRole || 'viewer';
-        const isEligible = (effectiveRole === 'admin' || effectiveRole === 'editor');
+        const isEditorOrAdmin = (effectiveRole === 'admin' || effectiveRole === 'editor');
 
-        if (isEligible) {
-            bottomNav.classList.add('nav-visible');
-            document.body.classList.add('has-mobile-nav');
-        } else {
-            bottomNav.classList.remove('nav-visible');
-            document.body.classList.remove('has-mobile-nav');
-        }
+        // Always enable convenient thumb navigation bar on mobile screens
+        bottomNav.classList.add('nav-visible');
+        document.body.classList.add('has-mobile-nav');
 
-        // Toggle Admin specific button & tools
-        if (adminBtn) {
-            adminBtn.style.display = (effectiveRole === 'admin') ? 'flex' : 'none';
-        }
+        if (btnProjects) btnProjects.style.display = isEditorOrAdmin ? 'none' : 'flex';
+        if (btnReport) btnReport.style.display = isEditorOrAdmin ? 'flex' : 'none';
+        if (uploadWrap) uploadWrap.style.display = isEditorOrAdmin ? 'flex' : 'none';
+        if (btnClosing) btnClosing.style.display = (effectiveRole === 'admin') ? 'none' : 'flex';
+        if (adminBtn) adminBtn.style.display = (effectiveRole === 'admin') ? 'flex' : 'none';
+        if (btnProfile) btnProfile.style.display = isEditorOrAdmin ? 'flex' : 'none';
+        if (btnMenu) btnMenu.style.display = isEditorOrAdmin ? 'none' : 'flex';
+
         if (adminSection) {
             adminSection.style.display = (window.authenticatedRole === 'admin' || window.location.hostname === 'localhost' || window.location.protocol === 'file:') ? 'block' : 'none';
         }
@@ -49,22 +55,32 @@
         window.closeMobileUploadSheet();
 
         if (tab === 'status') {
-            // Check active section
+            const effectiveRole = window.currentRole || window.authenticatedRole || 'viewer';
+            const isEditorOrAdmin = (effectiveRole === 'admin' || effectiveRole === 'editor');
             const psctmView = document.getElementById('psctm-dashboard-view');
             const detailView = document.getElementById('project-detail-view');
 
-            if (detailView && detailView.classList.contains('active')) {
-                // Return from project detail to dashboard
+            if (!isEditorOrAdmin) {
+                window.switchToViewSection('psctm-dashboard-view');
+            } else if (detailView && detailView.classList.contains('active')) {
                 const returnTarget = window.lastViewBeforeDetail || 'psctm-dashboard-view';
                 window.switchToViewSection(returnTarget);
             } else if (psctmView && psctmView.classList.contains('active')) {
-                // If on PSCTM Overview, toggle to Projects Dashboard
                 window.switchToViewSection('dashboard-view');
             } else {
-                // Default go to PSCTM Dashboard
                 window.switchToViewSection('psctm-dashboard-view');
             }
             window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (tab === 'projects') {
+            window.switchToViewSection('dashboard-view');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (tab === 'closing') {
+            window.switchToViewSection('clsd-closing-view');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (tab === 'menu') {
+            if (typeof window.toggleSidebar === 'function') {
+                window.toggleSidebar();
+            }
         } else if (tab === 'report') {
             // Switch to Editor View (รายงานความก้าวหน้า)
             window.switchToViewSection('editor-view');
@@ -157,24 +173,34 @@
     // 4. Synchronize Active Bottom Nav Item with currently active view
     window.syncMobileNavActiveTab = function () {
         const btnStatus = document.getElementById('btnMobileNavStatus');
+        const btnProjects = document.getElementById('btnMobileNavProjects');
         const btnReport = document.getElementById('btnMobileNavReport');
+        const btnClosing = document.getElementById('btnMobileNavClosing');
         const btnAdmin = document.getElementById('btnMobileNavAdmin');
         const btnProfile = document.getElementById('btnMobileNavProfile');
+        const btnMenu = document.getElementById('btnMobileNavMenu');
 
-        if (!btnStatus || !btnReport) return;
+        if (!btnStatus) return;
 
-        [btnStatus, btnReport, btnAdmin, btnProfile].forEach(b => {
+        [btnStatus, btnProjects, btnReport, btnClosing, btnAdmin, btnProfile, btnMenu].forEach(b => {
             if (b) b.classList.remove('active');
         });
 
         const activeSec = document.querySelector('.view-section.active');
         const secId = activeSec ? activeSec.id : '';
+        const isViewer = (btnProjects && btnProjects.style.display !== 'none');
 
         if (secId === 'editor-view') {
-            btnReport.classList.add('active');
+            if (btnReport) btnReport.classList.add('active');
         } else if (secId === 'admin-view') {
             if (btnAdmin) btnAdmin.classList.add('active');
-        } else if (secId === 'psctm-dashboard-view' || secId === 'dashboard-view' || secId === 'project-detail-view' || secId === 'clsd-closing-view') {
+        } else if (secId === 'clsd-closing-view') {
+            if (btnClosing && btnClosing.style.display !== 'none') btnClosing.classList.add('active');
+            else btnStatus.classList.add('active');
+        } else if (secId === 'dashboard-view' || secId === 'project-detail-view') {
+            if (isViewer && btnProjects) btnProjects.classList.add('active');
+            else btnStatus.classList.add('active');
+        } else if (secId === 'psctm-dashboard-view') {
             btnStatus.classList.add('active');
         }
     };

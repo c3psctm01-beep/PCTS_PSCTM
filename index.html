@@ -46,7 +46,7 @@
     <!-- PSCTM Transmission & Substations Dashboard CSS -->
     <link rel="stylesheet" href="psctm-dashboard.css?v=7">
     <!-- PEA Aurora & Executive Bento Glass UI System -->
-    <link rel="stylesheet" href="ui-modern.css?v=1">
+    <link rel="stylesheet" href="ui-modern.css?v=2">
     <!-- SAP ZPSR018 Construction Closing Inspector CSS -->
     <link rel="stylesheet" href="clsd-closing.css?v=1">
 </head>
@@ -5003,27 +5003,35 @@
     </div>
 
     <!-- =========================================================================
-         Mobile Bottom Navigation Bar (Admin & Editor)
+         Mobile Bottom Navigation Bar (All Roles: Viewer, Editor, Admin)
          ========================================================================= -->
-    <nav id="mobileBottomNav" class="mobile-bottom-nav" aria-label="แถบเมนูหลักบนมือถือ">
-        <!-- 1. สถานะงาน (Work / Project Status) -->
-        <button type="button" class="mobile-nav-item active" id="btnMobileNavStatus" onclick="window.mobileNavSwitch('status')" title="สถานะงานก่อสร้าง">
+    <nav id="mobileBottomNav" class="mobile-bottom-nav nav-visible" aria-label="แถบเมนูหลักบนมือถือ">
+        <!-- 1. ภาพรวม / สถานะงาน -->
+        <button type="button" class="mobile-nav-item active" id="btnMobileNavStatus" onclick="window.mobileNavSwitch('status')" title="ภาพรวมสถานะงานก่อสร้าง">
+            <div class="mobile-nav-icon-box">
+                <i class="fa-solid fa-gauge-high"></i>
+            </div>
+            <span class="mobile-nav-label">ภาพรวม</span>
+        </button>
+
+        <!-- 1b. โครงการ (Viewer quick switch) -->
+        <button type="button" class="mobile-nav-item" id="btnMobileNavProjects" onclick="window.mobileNavSwitch('projects')" title="สถานะงานก่อสร้างงานโครงการ">
             <div class="mobile-nav-icon-box">
                 <i class="fa-solid fa-chart-pie"></i>
             </div>
-            <span class="mobile-nav-label">สถานะงาน</span>
+            <span class="mobile-nav-label">โครงการ</span>
         </button>
 
-        <!-- 2. รายงานหน้างาน (Daily Progress Report) -->
-        <button type="button" class="mobile-nav-item" id="btnMobileNavReport" onclick="window.mobileNavSwitch('report')" title="รายงานความก้าวหน้าหน้างาน">
+        <!-- 2. รายงานหน้างาน (Editor & Admin) -->
+        <button type="button" class="mobile-nav-item" id="btnMobileNavReport" onclick="window.mobileNavSwitch('report')" style="display: none;" title="รายงานความก้าวหน้าหน้างาน">
             <div class="mobile-nav-icon-box">
                 <i class="fa-solid fa-clipboard-list"></i>
             </div>
             <span class="mobile-nav-label">รายงานงาน</span>
         </button>
 
-        <!-- 3. อัปโหลดรูป (Center Raised FAB) -->
-        <div class="mobile-nav-center-wrap">
+        <!-- 3. อัปโหลดรูป (Center Raised FAB - Editor & Admin) -->
+        <div class="mobile-nav-center-wrap" id="mobileNavUploadWrap" style="display: none;">
             <button type="button" class="mobile-nav-fab" id="btnMobileNavUpload" onclick="window.mobileNavSwitch('upload')" title="อัปโหลดรูปภาพหน้างาน / ถ่ายภาพ">
                 <div class="fab-inner">
                     <i class="fa-solid fa-camera"></i>
@@ -5032,7 +5040,15 @@
             <span class="mobile-fab-label">อัปโหลดรูป</span>
         </div>
 
-        <!-- 4. จัดการระบบ (Admin Only - dynamically toggled) -->
+        <!-- 3b. ปิดงานก่อสร้าง SAP (Viewer & Editor) -->
+        <button type="button" class="mobile-nav-item" id="btnMobileNavClosing" onclick="window.mobileNavSwitch('closing')" title="สถานะการปิดงานก่อสร้าง (SAP)">
+            <div class="mobile-nav-icon-box">
+                <i class="fa-solid fa-clipboard-check"></i>
+            </div>
+            <span class="mobile-nav-label">ปิดงาน</span>
+        </button>
+
+        <!-- 4. จัดการระบบ (Admin Only) -->
         <button type="button" class="mobile-nav-item role-admin-only" id="btnMobileNavAdmin" onclick="window.mobileNavSwitch('admin')" style="display: none;" title="การจัดการระบบ Admin">
             <div class="mobile-nav-icon-box">
                 <i class="fa-solid fa-shield-halved"></i>
@@ -5040,13 +5056,21 @@
             <span class="mobile-nav-label">จัดการระบบ</span>
         </button>
 
-        <!-- 5. ข้อมูลส่วนตัว (Personal Profile & Identity) -->
-        <button type="button" class="mobile-nav-item" id="btnMobileNavProfile" onclick="window.mobileNavSwitch('profile')" title="ข้อมูลส่วนตัวและผู้ตรวจงาน">
+        <!-- 5. ข้อมูลส่วนตัว (Editor & Admin) -->
+        <button type="button" class="mobile-nav-item" id="btnMobileNavProfile" onclick="window.mobileNavSwitch('profile')" style="display: none;" title="ข้อมูลส่วนตัวและผู้ตรวจงาน">
             <div class="mobile-nav-icon-box">
                 <i class="fa-solid fa-circle-user"></i>
                 <span class="mobile-profile-dot" id="mobileProfileDot"></span>
             </div>
-            <span class="mobile-nav-label">ข้อมูลส่วนตัว</span>
+            <span class="mobile-nav-label">ส่วนตัว</span>
+        </button>
+
+        <!-- 5b. เมนูเพิ่มเติม (Viewer) -->
+        <button type="button" class="mobile-nav-item" id="btnMobileNavMenu" onclick="window.mobileNavSwitch('menu')" title="เปิดเมนูทั้งหมด / เข้าสู่ระบบ">
+            <div class="mobile-nav-icon-box">
+                <i class="fa-solid fa-bars"></i>
+            </div>
+            <span class="mobile-nav-label">เมนู</span>
         </button>
     </nav>
 
@@ -5583,7 +5607,7 @@
     <script src="ai-chat.js?v=2"></script>
     <script src="work-report.js?v=4"></script>
     <script src="clsd-closing.js?v=3"></script>
-    <script src="mobile-nav.js?v=1"></script>
+    <script src="mobile-nav.js?v=2"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {
             window.addEventListener('load', () => {

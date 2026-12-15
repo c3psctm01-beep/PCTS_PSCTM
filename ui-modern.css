@@ -724,22 +724,439 @@
         color: #f8fafc;
     }
 
-    /* Responsive Mobile Polish */
+    /* ---------------- 8. Modern Visual Polish & Mobile-First Ergonomics ---------------- */
+    html, body {
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        text-rendering: optimizeLegibility;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Crisp tabular numbers across KPIs, progress badges, and financial tables */
+    .kpi-value,
+    .progress-pct,
+    .stat-card p,
+    .card-progress-labels strong,
+    .clsd-kpi-val,
+    .modern-table td.cell-num,
+    .pea-table td {
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* Refined KPI & Bento Cards */
+    .kpi-card,
+    .stat-card,
+    .chart-card,
+    .dashboard-card,
+    .project-card {
+        transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+    }
+
+    .kpi-card:hover,
+    .stat-card:hover {
+        transform: translateY(-2px);
+        box-shadow: var(--pea-shadow-hover);
+    }
+
+    .project-card:active,
+    .kpi-card.kpi-interactive:active,
+    .stat-card:active {
+        transform: scale(0.985);
+    }
+
+    /* Cleaner, airier table readability */
+    .modern-table th,
+    .pea-table th {
+        letter-spacing: 0.01em;
+        font-weight: 700;
+        position: sticky;
+        top: 0;
+        z-index: 2;
+    }
+
+    .modern-table td,
+    .pea-table td {
+        line-height: 1.5;
+    }
+
+    .table-responsive {
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: thin;
+        border-radius: 12px;
+    }
+
+    /* Smooth horizontal snap pills on tabs & filters */
+    .dashboard-nav-tabs,
+    .project-tabs,
+    .clsd-tabs,
+    .filter-pills {
+        scroll-snap-type: x proximity;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+
+    .dashboard-nav-tabs::-webkit-scrollbar,
+    .project-tabs::-webkit-scrollbar,
+    .clsd-tabs::-webkit-scrollbar,
+    .filter-pills::-webkit-scrollbar {
+        display: none;
+    }
+
+    .dashboard-nav-tabs .nav-tab,
+    .project-tabs .tablinks,
+    .clsd-tabs .clsd-tab-btn,
+    .filter-pills .filter-pill {
+        scroll-snap-align: start;
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+
+    /* Harmonized CLSD Closing Module Styling */
+    #clsd-closing-view .clsd-card,
+    #clsd-closing-view .clsd-project-card,
+    #clsd-closing-view .clsd-kpi-card {
+        border-radius: 16px;
+        box-shadow: var(--pea-shadow-elevated);
+        border: 1px solid var(--pea-border-hairline);
+    }
+
+    /* Upgraded Frosted Mobile Bottom Navigation Bar */
+    .mobile-bottom-nav {
+        background: rgba(255, 255, 255, 0.92) !important;
+        backdrop-filter: blur(20px) saturate(180%) !important;
+        -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+        border-top: 1px solid rgba(226, 232, 240, 0.9) !important;
+        box-shadow: 0 -8px 28px -6px rgba(15, 23, 42, 0.12) !important;
+        padding-bottom: max(6px, env(safe-area-inset-bottom)) !important;
+    }
+
+    .mobile-bottom-nav .mobile-nav-item {
+        min-height: 48px;
+        border-radius: 12px;
+        transition: background 0.18s ease, color 0.18s ease, transform 0.14s ease;
+    }
+
+    .mobile-bottom-nav .mobile-nav-item:active {
+        transform: scale(0.93);
+    }
+
+    .mobile-bottom-nav .mobile-nav-item.active .mobile-nav-icon-box {
+        background: rgba(116, 44, 129, 0.12);
+        border-radius: 999px;
+        padding: 4px 14px;
+    }
+
+    [data-theme="dark"] .mobile-bottom-nav {
+        background: rgba(15, 23, 42, 0.92) !important;
+        border-top-color: rgba(51, 65, 85, 0.85) !important;
+        box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45) !important;
+    }
+
+    [data-theme="dark"] .mobile-bottom-nav .mobile-nav-item.active .mobile-nav-icon-box {
+        background: rgba(168, 85, 247, 0.22);
+    }
+
+    /* ---------------- 9. Mobile-First Responsive Experience (<= 768px / <= 480px) ---------------- */
+    @media (min-width: 769px) {
+        .mobile-bottom-nav {
+            display: none !important;
+        }
+    }
+
     @media (max-width: 768px) {
+        .mobile-bottom-nav.nav-visible {
+            display: flex !important;
+        }
+
+        body.has-mobile-nav .content-area {
+            padding-bottom: calc(92px + env(safe-area-inset-bottom)) !important;
+        }
+
+        /* Keep floating AI & Mascot widgets clear of the bottom nav bar */
+        body.has-mobile-nav #aiFabBtn,
+        body.has-mobile-nav .mascot-widget {
+            bottom: calc(82px + env(safe-area-inset-bottom)) !important;
+        }
+
         .header-live-pill {
-            display: none;
+            display: none !important;
         }
+
+        .top-header {
+            height: 56px !important;
+            padding: 0 12px !important;
+            gap: 8px !important;
+        }
+
+        .top-header-title {
+            font-size: 13.5px !important;
+            max-width: 56vw;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .top-header-badge {
+            display: none !important;
+        }
+
+        .header-action-btn {
+            min-height: 38px;
+            min-width: 38px;
+            padding: 6px 11px !important;
+            font-size: 12.5px !important;
+        }
+
         .content-area {
-            padding: 12px 12px 88px !important;
+            padding: 10px 10px calc(92px + env(safe-area-inset-bottom)) !important;
         }
-        .dashboard-nav-tabs {
-            flex-wrap: nowrap;
-            overflow-x: auto;
-            padding: 5px;
+
+        /* Prevent iOS Safari auto-zoom on form inputs & enforce comfortable 44px touch targets */
+        input[type="text"],
+        input[type="search"],
+        input[type="number"],
+        input[type="date"],
+        input[type="email"],
+        input[type="password"],
+        select,
+        textarea {
+            font-size: 16px !important;
+            min-height: 44px;
+            border-radius: 12px !important;
         }
-        .dashboard-nav-tabs .nav-tab {
-            padding: 0.55rem 0.9rem;
-            font-size: 0.8rem;
+
+        .btn,
+        .btn-primary,
+        .btn-secondary,
+        .clsd-btn {
+            min-height: 42px;
+            border-radius: 12px !important;
+        }
+
+        /* Compact PSCTM Hero Header on Mobile */
+        .app-header {
+            padding: 14px 14px !important;
+            border-radius: 18px !important;
+            margin-bottom: 12px !important;
+            gap: 12px !important;
+        }
+
+        .brand-icon-wrapper {
+            width: 42px !important;
+            height: 42px !important;
+            border-radius: 12px !important;
+        }
+
+        .brand-titles h1 {
+            font-size: 1.08rem !important;
+            flex-wrap: wrap;
+        }
+
+        .brand-titles p {
+            font-size: 0.78rem !important;
+            line-height: 1.35;
+        }
+
+        .header-actions {
+            width: 100%;
+            display: grid !important;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px !important;
+        }
+
+        .header-actions .psctm-year-filter,
+        .header-actions .file-info-chip {
+            grid-column: 1 / -1;
+            width: 100%;
+            justify-content: space-between;
+        }
+
+        .header-actions button {
+            width: 100%;
+            justify-content: center;
+        }
+
+        /* 2-Column Bento KPI Grid on Mobile (3rd KPI spans full width cleanly) */
+        #psctm-dashboard-view .kpi-grid {
+            display: grid !important;
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 10px !important;
+            margin-bottom: 12px !important;
+        }
+
+        #psctm-dashboard-view .kpi-grid .kpi-card:last-child:nth-child(odd) {
+            grid-column: 1 / -1;
+        }
+
+        #psctm-dashboard-view .kpi-card {
+            padding: 12px 13px !important;
+            border-radius: 16px !important;
+        }
+
+        #psctm-dashboard-view .kpi-title {
+            font-size: 0.75rem !important;
+        }
+
+        #psctm-dashboard-view .kpi-value {
+            font-size: 1.25rem !important;
+        }
+
+        #psctm-dashboard-view .kpi-subtext {
+            font-size: 0.72rem !important;
+        }
+
+        #psctm-dashboard-view .kpi-icon-box {
+            width: 38px !important;
+            height: 38px !important;
+            border-radius: 11px !important;
+        }
+
+        /* Compact 2-column stats cards in Projects view */
+        #dashboard-view .stats-cards {
+            display: grid !important;
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 10px !important;
+        }
+
+        #dashboard-view .stat-card {
+            padding: 12px !important;
+            border-radius: 15px !important;
+        }
+
+        /* Swipeable Segmented Tabs */
+        .dashboard-nav-tabs,
+        .project-tabs {
+            display: flex !important;
+            flex-wrap: nowrap !important;
+            overflow-x: auto !important;
+            padding: 5px !important;
+            gap: 6px !important;
+            border-radius: 14px !important;
+        }
+
+        .dashboard-nav-tabs .nav-tab,
+        .project-tabs .tablinks {
+            padding: 9px 14px !important;
+            font-size: 0.82rem !important;
+            min-height: 40px;
+            border-radius: 10px !important;
+        }
+
+        /* Airier Charts & Cards on Mobile */
+        .chart-card,
+        .dashboard-card {
+            padding: 13px 12px !important;
+            border-radius: 16px !important;
+            margin-bottom: 12px !important;
+        }
+
+        .chart-canvas-wrapper {
+            min-height: 295px !important;
+            height: 295px !important;
+        }
+
+        .card-header-row {
+            flex-direction: column !important;
+            align-items: stretch !important;
+            gap: 8px !important;
+        }
+
+        .card-actions-group {
+            width: 100%;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .card-actions-group .search-input-wrapper,
+        .card-actions-group .filter-select {
+            flex: 1 1 100%;
+            width: 100%;
+        }
+
+        /* Readable Mobile Tables with Smooth Horizontal Swipe */
+        .modern-table,
+        .pea-table {
+            font-size: 0.8rem !important;
+        }
+
+        .modern-table th,
+        .modern-table td,
+        .pea-table th,
+        .pea-table td {
+            padding: 8px 9px !important;
+        }
+
+        /* Project Cards Full-Width & Easy Tap */
+        .project-cards-grid {
+            grid-template-columns: 1fr !important;
+            gap: 12px !important;
+        }
+
+        .project-card {
+            border-radius: 18px !important;
+        }
+
+        .project-header-actions {
+            display: grid !important;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px !important;
+            width: 100%;
+        }
+
+        .project-header-actions .btn {
+            width: 100%;
+            justify-content: center;
+            font-size: 12.5px !important;
+            padding: 9px 10px !important;
+        }
+
+        /* Native App Bottom-Sheet Modals on Mobile */
+        .modal-overlay.active,
+        .modal[style*="flex"] {
+            align-items: flex-end !important;
+            padding: 0 !important;
+        }
+
+        .modal-overlay .modal-dialog,
+        .modal .modal-content {
+            width: 100% !important;
+            max-width: 100% !important;
+            margin: 0 !important;
+            border-radius: 22px 22px 0 0 !important;
+            max-height: 88dvh !important;
+            overflow-y: auto !important;
+            padding-bottom: max(18px, env(safe-area-inset-bottom)) !important;
+            animation: peaSheetUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        @keyframes peaSheetUp {
+            from { transform: translateY(28px); opacity: 0.6; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        /* Keep #pdfLoadingModal centered even on mobile */
+        #pdfLoadingModal[style*="flex"] {
+            align-items: center !important;
+            padding: 16px !important;
+        }
+
+        #pdfLoadingModal .card {
+            border-radius: 18px !important;
+            max-width: 340px !important;
+        }
+    }
+
+    @media (max-width: 480px) {
+        .header-actions {
+            grid-template-columns: 1fr !important;
+        }
+        .project-header-actions {
+            grid-template-columns: 1fr !important;
+        }
+        .mobile-nav-label,
+        .mobile-fab-label {
+            font-size: 10px !important;
         }
     }
 }
