@@ -1743,6 +1743,9 @@
       if (typeof window.renderTables === 'function') {
         window.renderTables();
       }
+      if (window.CLSDClosing && typeof window.CLSDClosing.setYearFilter === 'function') {
+        window.CLSDClosing.setYearFilter(yearVal, false);
+      }
     }
 
     renderAll();
@@ -2224,18 +2227,18 @@
       ? `ซิงค์สดแบบเรียลไทม์จากข้อมูล Editor${shortTime ? ' (อัปเดต ' + shortTime + ')' : ''}`
       : '';
 
-    const livePillHtml = isLiveSynced
-      ? `<span class="live-sync-pill" title="${escapeHtml(syncTitle)}"><span class="live-sync-dot"></span>ซิงค์สด${shortTime ? ' • ' + escapeHtml(shortTime) : ''}</span>`
+    const liveDotHtml = isLiveSynced
+      ? `<span class="live-sync-dot" title="${escapeHtml(syncTitle)}" aria-label="ซิงค์สดจาก Editor"></span>`
       : '';
 
     let clsdPillHtml = '';
     if (clsdMatch) {
       const safeClsdId = escapeHtml(String(clsdMatch.id || '')).replace(/'/g, "\\'");
       const clsdTone = clsdMatch.isClosed ? 'clsd-closed' : 'clsd-pending';
-      const clsdText = clsdMatch.isClosed ? 'SAP: ปิดงานแล้ว (CLSD)' : `SAP: ${clsdMatch.shortLabel || 'รอปิดงาน'}`;
+      const clsdText = clsdMatch.isClosed ? 'SAP: ปิดงานแล้ว' : `SAP: ${clsdMatch.shortLabel || 'รอปิดงาน'}`;
       clsdPillHtml = `<button type="button" class="clsd-mini-pill ${clsdTone}" onclick="event.stopPropagation(); if(window.CLSDClosing && window.CLSDClosing.openProjectFromDashboard) window.CLSDClosing.openProjectFromDashboard('${safeClsdId}')" title="คลิกเพื่อดูรายละเอียดการปิดงานบัญชี SAP (${escapeHtml(clsdMatch.statusLabel || '')})">${escapeHtml(clsdText)}</button>`;
     } else if (meta.isComplete) {
-      clsdPillHtml = `<button type="button" class="clsd-mini-pill clsd-untracked" onclick="event.stopPropagation(); if(window.switchToViewSection) window.switchToViewSection('clsd-closing-view')" title="ก่อสร้างแล้วเสร็จ 100% — คลิกเพื่อตรวจสอบ/นำเข้าสถานะปิดงาน SAP">SAP: รอตรวจสอบปิดงาน</button>`;
+      clsdPillHtml = `<button type="button" class="clsd-mini-pill clsd-untracked" onclick="event.stopPropagation(); if(window.switchToViewSection) window.switchToViewSection('clsd-closing-view')" title="ก่อสร้างแล้วเสร็จ 100% — คลิกเพื่อตรวจสอบ/นำเข้าสถานะปิดงาน SAP">SAP: รอตรวจปิดงาน</button>`;
     }
 
     return `
@@ -2245,15 +2248,15 @@
             <div class="progress-bar-fill ${barTone}" style="width: ${Math.min(100, Math.max(0, prog))}%;"></div>
           </div>
           <span class="progress-pct ${barTone}">${progLabel}%</span>
+          ${liveDotHtml}
         </div>
         <div class="progress-status-row">
           <span class="badge-status ${meta.badgeClass} progress-status-pill">
             <i data-lucide="${meta.icon}" style="width:11px;height:11px;"></i>
             ${meta.label}
           </span>
-          ${livePillHtml}
+          ${clsdPillHtml}
         </div>
-        ${clsdPillHtml ? `<div class="progress-status-row">${clsdPillHtml}</div>` : ''}
       </div>
     `;
   }
@@ -2461,11 +2464,11 @@
       }
     }
 
-    // Toggle Download Excel button in header
+    // Toggle Download Excel item inside Export dropdown
     const btnDownload = document.getElementById('btnDownloadExcel');
     if (btnDownload) {
       if (d.isCustomUpload) {
-        btnDownload.style.display = 'inline-flex';
+        btnDownload.style.display = 'flex';
         btnDownload.title = `ดาวน์โหลดไฟล์ Excel ต้นฉบับล่าสุด (${d.fileName})`;
       } else {
         btnDownload.style.display = 'none';
@@ -5905,6 +5908,30 @@
       showToast('เกิดข้อผิดพลาดในการส่งออก Excel: ' + (err.message || err), 'error');
     }
   };
+
+  // Export dropdown menu toggle
+  window.togglePsctmExportMenu = function (e) {
+    if (e) e.stopPropagation();
+    const wrap = document.getElementById('psctmExportDropdown');
+    const btn = document.getElementById('btnExportMenuToggle');
+    if (!wrap) return;
+    const isOpen = wrap.classList.toggle('open');
+    if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  };
+
+  window.closePsctmExportMenu = function () {
+    const wrap = document.getElementById('psctmExportDropdown');
+    const btn = document.getElementById('btnExportMenuToggle');
+    if (wrap) wrap.classList.remove('open');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  };
+
+  document.addEventListener('click', (e) => {
+    const wrap = document.getElementById('psctmExportDropdown');
+    if (wrap && wrap.classList.contains('open') && !wrap.contains(e.target)) {
+      window.closePsctmExportMenu();
+    }
+  });
 
   // Re-render Dashboard KPI & table CLSD badges when CLSD module finishes loading or updates
   window.addEventListener('clsd-projects-updated', () => {

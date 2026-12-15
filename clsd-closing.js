@@ -1254,6 +1254,10 @@ window.CLSDClosing = (function () {
     if (hero) {
       hero.style.display = tabId === 'clsd-tab-projects' ? 'none' : 'block';
     }
+    const topPrintBtn = el('clsdBtnTopPrintReport');
+    if (topPrintBtn) {
+      topPrintBtn.style.display = tabId === 'clsd-tab-projects' ? 'none' : 'inline-flex';
+    }
     if (tabId === 'clsd-tab-projects') {
       renderProjectsCardsAndDirectory();
     } else if (tabId === 'clsd-tab-overview' && budgetChart) {
@@ -1366,7 +1370,7 @@ window.CLSDClosing = (function () {
     sel.value = selectedClsdYear;
   }
 
-  function setYearFilter(yearVal) {
+  function setYearFilter(yearVal, syncOther = true) {
     selectedClsdYear = yearVal ? String(yearVal) : 'all';
     const sel = el('clsdYearFilterSelect');
     if (sel && sel.value !== selectedClsdYear) {
@@ -1374,6 +1378,9 @@ window.CLSDClosing = (function () {
       sel.value = selectedClsdYear;
     }
     renderProjectsCardsAndDirectory();
+    if (syncOther && typeof window.onPsctmYearChange === 'function') {
+      window.onPsctmYearChange(selectedClsdYear, true);
+    }
   }
 
   // --------------------------------------------------------------------------

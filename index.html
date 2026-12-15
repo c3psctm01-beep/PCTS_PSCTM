@@ -46,7 +46,7 @@
     <!-- PSCTM Transmission & Substations Dashboard CSS -->
     <link rel="stylesheet" href="psctm-dashboard.css?v=7">
     <!-- PEA Aurora & Executive Bento Glass UI System -->
-    <link rel="stylesheet" href="ui-modern.css?v=3">
+    <link rel="stylesheet" href="ui-modern.css?v=4">
     <!-- SAP ZPSR018 Construction Closing Inspector CSS -->
     <link rel="stylesheet" href="clsd-closing.css?v=1">
 </head>
@@ -82,39 +82,39 @@
                         <li class="sidebar-nav-group active" id="sidebarGroupPsctm">
                             <div class="sidebar-nav-parent" id="sidebarNavPsctm" onclick="handlePsctmParentClick(event)">
                                 <i class="fa-solid fa-gauge-high"></i>
-                                <span class="parent-title">DashBoard ภาพรวมสถานะงานก่อสร้าง</span>
+                                <span class="parent-title">ภาพรวมแดชบอร์ด (ผู้บริหาร)</span>
                                 <i class="fa-solid fa-chevron-down submenu-arrow"></i>
                             </div>
                             <ul class="sidebar-submenu" id="sidebarSubmenuPsctm">
                                 <li class="sidebar-subitem" id="sidebarSubTrans" data-subtab="tab-transmission" onclick="handlePsctmSubtabClick('tab-transmission', event)">
                                     <i class="fa-solid fa-tower-broadcast"></i>
-                                    <span>สถานะงานก่อสร้างสายส่ง 115 kV</span>
+                                    <span>งานก่อสร้างสายส่ง 115 kV</span>
                                     <span class="sidebar-badge" id="badgeTransCount">0</span>
                                 </li>
                                 <li class="sidebar-subitem" id="sidebarSubStations" data-subtab="tab-substations" onclick="handlePsctmSubtabClick('tab-substations', event)">
                                     <i class="fa-solid fa-industry"></i>
-                                    <span>สถานะงานก่อสร้างสถานีไฟฟ้า</span>
+                                    <span>งานก่อสร้างสถานีไฟฟ้า</span>
                                     <span class="sidebar-badge" id="badgeSubCount">0</span>
                                 </li>
                                 <li class="sidebar-subitem" id="sidebarSubPermits" data-subtab="tab-permits" onclick="handlePsctmSubtabClick('tab-permits', event)">
                                     <i class="fa-solid fa-file-circle-check"></i>
-                                    <span>สถานะการขออนุญาตก่อสร้าง</span>
+                                    <span>งานขออนุญาตก่อสร้าง</span>
                                     <span class="sidebar-badge" id="badgePermitCount">0</span>
                                 </li>
                             </ul>
                         </li>
                         <li data-target="dashboard-view" onclick="toggleSidebar(false)">
                             <i class="fa-solid fa-chart-pie"></i>
-                            <span>สถานะงานก่อสร้างงานโครงการ</span>
+                            <span>รายละเอียดรายโครงการ</span>
                         </li>
                         <li id="sidebarNavClsdClosing" data-target="clsd-closing-view" onclick="toggleSidebar(false)">
                             <i class="fa-solid fa-clipboard-check"></i>
-                            <span>สถานะการปิดงานก่อสร้าง</span>
+                            <span>สถานะปิดงาน SAP (CLSD)</span>
                             <span class="sidebar-badge clsd-nav-badge" id="badgeClsdCount">0</span>
                         </li>
                         <li data-target="editor-view" class="role-editor" onclick="toggleSidebar(false)" style="display: none;">
                             <i class="fa-solid fa-camera"></i>
-                            <span>รายงานความก้าวหน้า</span>
+                            <span>บันทึกความก้าวหน้า</span>
                         </li>
                     </ul>
                 </nav>
@@ -475,20 +475,36 @@
           อัปโหลด Excel
         </button>
 
-        <button type="button" class="btn-secondary" id="btnDownloadExcel" style="display: none;" title="ดาวน์โหลดไฟล์ Excel ต้นฉบับล่าสุด">
-          <i data-lucide="download" style="width: 15px; height: 15px;"></i>
-          ดาวน์โหลด Excel
-        </button>
-
-        <button type="button" class="btn-secondary" id="btnExportSyncedExcel" onclick="if(window.exportSyncedDashboardExcel) window.exportSyncedDashboardExcel()" title="ส่งออกข้อมูลแดชบอร์ดที่ซิงค์ % ก่อสร้างล่าสุดเป็นไฟล์ Excel (.xlsx)">
-          <i data-lucide="file-spreadsheet" style="width: 15px; height: 15px;"></i>
-          Export Excel สรุป
-        </button>
-
-        <button type="button" class="btn-secondary" id="btnPrintReport" title="ดาวน์โหลดรายงานสรุปสถานะงานก่อสร้างเป็นไฟล์ PDF">
-          <i data-lucide="file-down" style="width: 15px; height: 15px;"></i>
-          ดาวน์โหลด PDF
-        </button>
+        <div class="export-dropdown-wrap" id="psctmExportDropdown">
+          <button type="button" class="btn-secondary export-dropdown-toggle" id="btnExportMenuToggle" onclick="if(window.togglePsctmExportMenu) window.togglePsctmExportMenu(event)" aria-haspopup="true" aria-expanded="false" title="ส่งออกรายงาน PDF หรือ Excel">
+            <i data-lucide="download" style="width: 15px; height: 15px;"></i>
+            ส่งออกรายงาน
+            <i class="fa-solid fa-chevron-down" style="font-size: 10px; margin-left: 2px; opacity: 0.75;"></i>
+          </button>
+          <div class="export-dropdown-menu" id="psctmExportMenu" role="menu">
+            <button type="button" class="export-dropdown-item" id="btnPrintReport" role="menuitem" onclick="if(window.closePsctmExportMenu) window.closePsctmExportMenu()">
+              <i class="fa-solid fa-file-pdf" style="color: #dc2626;"></i>
+              <span>
+                <strong>ดาวน์โหลดรายงาน PDF</strong>
+                <small>รายงานสรุป A4 แนวนอน ครบทุกหมวด</small>
+              </span>
+            </button>
+            <button type="button" class="export-dropdown-item" id="btnExportSyncedExcel" role="menuitem" onclick="if(window.closePsctmExportMenu) window.closePsctmExportMenu(); if(window.exportSyncedDashboardExcel) window.exportSyncedDashboardExcel()">
+              <i class="fa-solid fa-file-excel" style="color: #059669;"></i>
+              <span>
+                <strong>Export Excel สรุป (ซิงค์ล่าสุด)</strong>
+                <small>รวม % สดจาก Editor + สถานะปิดงาน SAP</small>
+              </span>
+            </button>
+            <button type="button" class="export-dropdown-item" id="btnDownloadExcel" role="menuitem" style="display: none;" onclick="if(window.closePsctmExportMenu) window.closePsctmExportMenu()">
+              <i class="fa-solid fa-clock-rotate-left" style="color: #64748b;"></i>
+              <span>
+                <strong>ดาวน์โหลดไฟล์ Excel ต้นฉบับ</strong>
+                <small>ไฟล์ฐานที่อัปโหลดเข้าระบบครั้งล่าสุด</small>
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -2722,7 +2738,7 @@
                             <button type="button" id="clsdBtnTopUpload" class="clsd-btn clsd-btn-gold role-editor clsd-upload-only" onclick="window.CLSDClosing.openUploadModal()">
                                 <i class="fa-solid fa-cloud-arrow-up"></i> อัปโหลดไฟล์ SAP PDF
                             </button>
-                            <button type="button" class="clsd-btn clsd-btn-outline-light" onclick="window.CLSDClosing.openReportPreviewModal()" title="พิมพ์รายงานผลการตรวจสอบ กส.3 พร้อมแสดงการโอนงบ">
+                            <button type="button" id="clsdBtnTopPrintReport" class="clsd-btn clsd-btn-outline-light" style="display: none;" onclick="window.CLSDClosing.openReportPreviewModal()" title="พิมพ์รายงานผลการตรวจสอบ กส.3 พร้อมแสดงการโอนงบ">
                                 <i class="fa-solid fa-print"></i> พิมพ์รายงาน (กส.3)
                             </button>
                         </div>
@@ -2912,11 +2928,8 @@
                                 <div>
                                     <span class="clsd-badge badge-purple"><i class="fa-solid fa-layer-group"></i> ทะเบียนงานปิดงานก่อสร้าง</span>
                                     <h3 class="hub-title">ระบบติดตามและตรวจสอบสถานะการปิดงานก่อสร้าง (SAP ZPSR018)</h3>
-                                    <p class="hub-subtitle">เลือกโครงการเพื่อตรวจสอบงบประมาณหน้างาน 5 หมวด แผนการโอนงบรายโครงข่าย และพัสดุคงค้าง หรืออัปโหลดไฟล์ PDF จาก SAP</p>
+                                    <p class="hub-subtitle">เลือกโครงการเพื่อตรวจสอบงบประมาณหน้างาน 5 หมวด แผนการโอนงบรายโครงข่าย และพัสดุคงค้าง</p>
                                 </div>
-                                <button type="button" id="clsdBtnHubUpload" class="clsd-btn clsd-btn-gold role-editor clsd-upload-only" onclick="window.CLSDClosing.openUploadModal()">
-                                    <i class="fa-solid fa-cloud-arrow-up"></i> เพิ่มโครงการใหม่ (อัปโหลด PDF)
-                                </button>
                             </div>
                             <div class="hub-stats-row">
                                 <div class="hub-stat-card" onclick="window.CLSDClosing.setStatusFilter('ALL')" style="cursor: pointer;">
@@ -2957,7 +2970,7 @@
                                 <input type="text" id="clsdHubSearchInput" placeholder="ค้นหาตามรหัส WBS, ชื่อโครงการ, หรือผู้ควบคุมงาน...">
                             </div>
                             <div class="hub-filter-group">
-                                <select id="clsdHubStatusFilter" class="clsd-select-sm">
+                                <select id="clsdHubStatusFilter" class="clsd-select-sm" style="display: none;" aria-hidden="true">
                                     <option value="ALL">สถานะทั้งหมด</option>
                                     <optgroup label="สถานะการดำเนินงานปิดงาน 5 ขั้นตอน">
                                         <option value="STATUS_1">1. อยู่ระหว่างดำเนินการโอนงบประมาณ</option>
@@ -5624,7 +5637,7 @@
     <script src="psctm-validator.js?v=3"></script>
     <script src="psctm-parser.js?v=3"></script>
     <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
-    <script src="psctm-dashboard.js?v=20"></script>
+    <script src="psctm-dashboard.js?v=21"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
     <script src="app.js?v=35"></script>
@@ -5633,7 +5646,7 @@
     <script src="disbursement.js?v=2"></script>
     <script src="ai-chat.js?v=2"></script>
     <script src="work-report.js?v=5"></script>
-    <script src="clsd-closing.js?v=5"></script>
+    <script src="clsd-closing.js?v=6"></script>
     <script src="mobile-nav.js?v=2"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {

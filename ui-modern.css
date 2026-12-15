@@ -1294,4 +1294,111 @@
             grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
         }
     }
+
+    /* ---------------- 11. Unified Dashboard Export Dropdown & Compact Progress Row ---------------- */
+    .export-dropdown-wrap {
+        position: relative;
+        display: inline-flex;
+    }
+
+    .export-dropdown-menu {
+        position: absolute;
+        top: calc(100% + 8px);
+        right: 0;
+        min-width: 265px;
+        background: var(--bg-card, #ffffff);
+        border: 1px solid var(--pea-border-hairline, rgba(148, 163, 184, 0.25));
+        border-radius: 14px;
+        box-shadow: 0 14px 36px -8px rgba(15, 23, 42, 0.2), 0 4px 10px -2px rgba(15, 23, 42, 0.08);
+        padding: 6px;
+        display: none;
+        flex-direction: column;
+        gap: 3px;
+        z-index: 1200;
+        animation: pctsDropdownFade 0.16s ease-out;
+    }
+
+    .export-dropdown-wrap.open .export-dropdown-menu {
+        display: flex;
+    }
+
+    @keyframes pctsDropdownFade {
+        from { opacity: 0; transform: translateY(-4px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    .export-dropdown-item {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 10px 12px;
+        border: none;
+        background: transparent;
+        border-radius: 10px;
+        text-align: left;
+        cursor: pointer;
+        font-family: inherit;
+        color: var(--text-primary, #1e293b);
+        transition: background 0.14s ease;
+    }
+
+    .export-dropdown-item:hover {
+        background: rgba(116, 44, 129, 0.08);
+    }
+
+    [data-theme="dark"] .export-dropdown-item:hover {
+        background: rgba(168, 85, 247, 0.16);
+    }
+
+    .export-dropdown-item i {
+        font-size: 18px;
+        width: 22px;
+        text-align: center;
+        flex-shrink: 0;
+    }
+
+    .export-dropdown-item span {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+    }
+
+    .export-dropdown-item strong {
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1.3;
+    }
+
+    .export-dropdown-item small {
+        font-size: 11px;
+        color: var(--text-muted, #64748b);
+        line-height: 1.25;
+    }
+
+    .progress-status-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px;
+    }
+
+    .progress-status-row .clsd-mini-pill {
+        margin-top: 0;
+    }
+
+    @media (max-width: 768px) {
+        .export-dropdown-wrap {
+            width: 100%;
+        }
+        .export-dropdown-wrap .export-dropdown-toggle {
+            width: 100%;
+            justify-content: center;
+        }
+        .export-dropdown-menu {
+            left: 0;
+            right: 0;
+            min-width: 100%;
+        }
+    }
 }
