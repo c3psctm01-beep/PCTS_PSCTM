@@ -1943,31 +1943,103 @@
     return { total: 0, closedCount: 0, pendingCount: 0, projects: [] };
   }
 
-  function findMatchingClsdProject(item) {
+  function normalizeClsdFacilityKey(name) {
+    if (!name) return '';
+    let s = String(name)
+      .replace(/\(\s*ชั่วคราว\s*\)|\(\s*ช\s*\)|ชั่วคราว/gi, '(ช)')
+      .replace(/งานก่อสร้างระบบไฟฟ้าภายใน|งานติดตั้งอุปกรณ์|งานก่อสร้าง|สถานีไฟฟ้า|สฟฟ\.?|สฟ\.?/gi, '')
+      .replace(/สค\.?/g, 'สมุทรสาคร')
+      .replace(/นฐ\.?/g, 'นครปฐม')
+      .replace(/กจ\.?/g, 'กาญจนบุรี')
+      .replace(/รบ\.?/g, 'ราชบุรี')
+      .replace(/สส\.?/g, 'สมุทรสงคราม')
+      .replace(/สพ\.?/g, 'สุพรรณบุรี')
+      .replace(/พบ\.?/g, 'เพชรบุรี')
+      .replace(/ปข\.?/g, 'ประจวบคีรีขันธ์')
+      .replace(/อน\.?/g, 'อ้อมน้อย')
+      .replace(/ทท\.?/g, 'ท่าทราย')
+      .replace(/กพ\.?/g, 'กำแพงแสน')
+      .replace(/\s+/g, '')
+      .replace(/\(\(ช\)\)/g, '(ช)')
+      .toLowerCase();
+    return s;
+  }
+
+  function getWbsParentPrefix(wbs) {
+    if (!wbs || wbs === '-') return '';
+    const clean = String(wbs).trim().toUpperCase();
+    const parts = clean.split('.');
+    if (parts.length >= 3) {
+      return parts.slice(0, -1).join('.');
+    }
+    return clean;
+  }
+
+  function classifyClsdCategory(clsdProj) {
+    const n = String((clsdProj && clsdProj.name) || '');
+    if (/สายส่ง|tap\s*line|cut\s*&\s*turn|เชื่อมโยงสายส่ง|เพิ่มจุดจ่ายไฟ/i.test(n)) {
+      return 'transmission';
+    }
+    return 'substation';
+  }
+
+  function findMatchingClsdProject(item, expectedCategory) {
     if (!item) return null;
     const summary = getClsdSummarySafe();
     if (!summary.projects || !summary.projects.length) return null;
 
-    const itemWbs = (item.wbs && item.wbs !== '-') ? String(item.wbs).trim().toUpperCase() : '';
-    const normItem = normalizeFacilityKey(item.name || '');
+    const itemName = typeof item === 'string' ? item : (item.name || '');
+    const inferredCat = expectedCategory || (/สายส่ง|tap\s*line|cut\s*&\s*turn|เชื่อมโยงสายส่ง|เพิ่มจุดจ่ายไฟ/i.test(itemName) ? 'transmission' : 'substation');
+    const candidates = summary.projects.filter(p => classifyClsdCategory(p) === inferredCat);
+    if (!candidates.length) return null;
 
+    const itemWbs = (item.wbs && item.wbs !== '-') ? String(item.wbs).trim().toUpperCase() : '';
+    const itemWbsPrefix = getWbsParentPrefix(itemWbs);
+    const normItem = normalizeClsdFacilityKey(itemName);
+
+    // 1. Exact or direct WBS containment match (e.g. I-68-I-SMNXX.19.3911 <-> I-68-I-SMNXX.19.3911.F)
     if (itemWbs) {
-      const byWbs = summary.projects.find(p => {
+      const byWbs = candidates.find(p => {
         const pw = String(p.wbs || p.id || '').trim().toUpperCase();
         return pw && (pw === itemWbs || pw.includes(itemWbs) || itemWbs.includes(pw));
       });
       if (byWbs) return byWbs;
     }
 
+    // 2. Exact normalized facility key match (handles สค. 14(ช) === สมุทรสาคร 14 (ชั่วคราว))
     if (normItem && normItem.length >= 4) {
-      const byExact = summary.projects.find(p => normalizeFacilityKey(p.name) === normItem);
+      const byExact = candidates.find(p => normalizeClsdFacilityKey(p.name) === normItem);
       if (byExact) return byExact;
+    }
 
-      const byContain = summary.projects.find(p => {
-        const np = normalizeFacilityKey(p.name);
-        return np && np.length >= 5 && (normItem.includes(np) || np.includes(normItem));
+    // 3. Same WBS parent root (e.g. I-68-I-KKHXX.IS.1000 <-> I-68-I-KKHXX.IS.1007)
+    if (itemWbsPrefix && itemWbsPrefix.length >= 8) {
+      const byWbsParent = candidates.find(p => {
+        const pwPrefix = getWbsParentPrefix(p.wbs || p.id);
+        return pwPrefix && pwPrefix === itemWbsPrefix;
       });
-      if (byContain) return byContain;
+      if (byWbsParent) return byWbsParent;
+    }
+
+    // 4. Station base + number + optional (ช)/renovate token match
+    if (inferredCat === 'substation' && normItem) {
+      const mA = normItem.match(/^([^\d(]+)(\d+)(\(ช\)|renovate)?/);
+      if (mA) {
+        const [, baseA, numA, sufA] = mA;
+        const byToken = candidates.find(p => {
+          const np = normalizeClsdFacilityKey(p.name);
+          const mB = np.match(/^([^\d(]+)(\d+)(\(ช\)|renovate)?/);
+          if (!mB) return false;
+          return mB[1] === baseA && mB[2] === numA && (mB[3] || '') === (sufA || '');
+        });
+        if (byToken) return byToken;
+      }
+    } else if (inferredCat === 'transmission' && normItem.length >= 10) {
+      const byLine = candidates.find(p => {
+        const np = normalizeClsdFacilityKey(p.name);
+        return np.length >= 10 && (normItem.includes(np) || np.includes(normItem));
+      });
+      if (byLine) return byLine;
     }
 
     return null;
@@ -2587,7 +2659,7 @@
           </td>
           <td style="font-weight:500;">${escapeHtml(item.builder)}</td>
           <td>
-            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item))}
+            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'transmission'))}
           </td>
           <td class="cell-multiline">${formatTableRemarks(item.remarks, prog)}</td>
         </tr>
@@ -2608,7 +2680,7 @@
           </td>
           <td style="font-weight:500;">${escapeHtml(item.contractor)}</td>
           <td>
-            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item))}
+            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'substation'))}
           </td>
           <td class="cell-multiline">${formatTableRemarks(item.statusText, prog)}</td>
         </tr>
@@ -2905,7 +2977,7 @@
               <div class="monthly-pill-grid">${monthlyCols || '<span style="color:var(--text-muted);">-</span>'}</div>
             </td>
             <td>
-              ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item))}
+              ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'transmission'))}
             </td>
             <td class="cell-multiline">${formatTableRemarks(item.remarks, prog)}</td>
           </tr>
@@ -3329,7 +3401,7 @@
               <td style="font-weight:500;">${escapeHtml(item.contractor)}</td>
               <td style="font-size:0.82rem;">${escapeHtml(item.contract)}<br><small style="color:var(--text-muted);">${item.duration ? item.duration + ' วัน' : ''}</small></td>
               <td>
-                ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item))}
+                ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'substation'))}
               </td>
               <td style="font-size:0.82rem; white-space:normal; max-width:180px;">${item.supervisor ? item.supervisor.replace(/\n/g, '<br>') : '-'}</td>
               <td class="cell-multiline">${formatTableRemarks(item.statusText, prog)}</td>
@@ -5743,7 +5815,7 @@
       const transRows = transList.map((item, idx) => {
         const prog = Number(item.displayProgress ?? item.totalProgress) || 0;
         const progLabel = formatItemProgressLabel(item, prog);
-        const clsd = findMatchingClsdProject(item);
+        const clsd = findMatchingClsdProject(item, 'transmission');
         return {
           'ลำดับ': item.no || (idx + 1),
           'แผนงาน/โครงการ': item.project || '-',
@@ -5765,7 +5837,7 @@
       const subRows = subList.map((item, idx) => {
         const prog = Number(item.displayProgress ?? item.progress) || 0;
         const progLabel = formatItemProgressLabel(item, prog);
-        const clsd = findMatchingClsdProject(item);
+        const clsd = findMatchingClsdProject(item, 'substation');
         return {
           'ลำดับ': item.no || (idx + 1),
           'แผนงาน/โครงการ': item.project || '-',
