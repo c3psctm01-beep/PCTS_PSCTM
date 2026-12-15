@@ -199,7 +199,7 @@ window.DashboardStorage = (function () {
       isCustomUpload: true,
       savedAt: nowMs,
       uploadId: uploadId,
-      uploadedBy: uploadedBy || 'กบส.'
+      uploadedBy: uploadedBy || 'แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า กฟก.3'
     };
     delete payload._storageSource;
     delete payload.passcode;
@@ -519,7 +519,7 @@ window.DashboardStorage = (function () {
               last_updated: snap.lastUpdated || nowText,
               saved_at: nowMs,
               saved_at_text: nowText,
-              uploaded_by: snap.uploadedBy || 'กบส.',
+              uploaded_by: snap.uploadedBy || 'แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า กฟก.3',
               data: snap
             });
         } catch (e) { /* ignore */ }

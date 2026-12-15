@@ -1835,7 +1835,8 @@ window.buildReportPayload = function (selected) {
                 </div>
                 <div class="report-title-block">
                     <h1>${p.name}</h1>
-                    <div class="doc-subtitle">รายงานติดตามและประเมินผลความก้าวหน้าโครงการก่อสร้าง &bull; ข้อมูล ณ วันที่ ${today}</div>
+                    <div class="doc-subtitle">แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า กองก่อสร้างระบบไฟฟ้าและงานโยธา ฝ่ายวิศวกรรมและบริการ &bull; การไฟฟ้าส่วนภูมิภาค เขต 3 (ภาคกลาง) จังหวัดนครปฐม</div>
+                    <div class="doc-subtitle" style="margin-top:2px;font-size:11px;opacity:0.85;">รายงานติดตามและประเมินผลความก้าวหน้าโครงการก่อสร้าง &bull; ข้อมูล ณ วันที่ ${today}</div>
                 </div>
             </div>
             <div class="report-header-right">
@@ -1849,7 +1850,7 @@ window.buildReportPayload = function (selected) {
 
         <!-- Footer -->
         <div class="report-footer">
-            <span>ระบบติดตามและบริหารโครงการก่อสร้าง การไฟฟ้าส่วนภูมิภาค (PCTS)</span>
+            <span>แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า กองก่อสร้างระบบไฟฟ้าและงานโยธา ฝ่ายวิศวกรรมและบริการ กฟก.3 (PCTS)</span>
             <span>เอกสารนี้สร้างขึ้นโดยระบบอัตโนมัติ &bull; วันที่ ${today}</span>
         </div>
     `;

@@ -1494,6 +1494,9 @@
         if (typeof window.ensureXLSX === 'function') {
           await window.ensureXLSX();
         }
+        if (typeof window.ensurePsctmDefaultData === 'function' && !window.DEFAULT_DASHBOARD_DATA) {
+          await window.ensurePsctmDefaultData().catch(() => { });
+        }
         const data = new Uint8Array(e.target.result);
         // cellStyles + sheetStubs are required to read Gantt bar colors from empty colored cells
         const workbook = XLSX.read(data, { type: 'array', cellStyles: true, sheetStubs: true });
@@ -1894,12 +1897,105 @@
   }
   window.findMatchingPctsProject = findMatchingPctsProject;
 
+  function extractLiveProjectUpdatedAt(proj) {
+    if (!proj) return '';
+    const candidates = [proj.updated_at, proj.updatedAt, proj.last_updated, proj.lastUpdated];
+    if (Array.isArray(proj.tasks)) {
+      proj.tasks.forEach(t => {
+        if (t && (t.updated_at || t.updatedAt)) candidates.push(t.updated_at || t.updatedAt);
+      });
+    }
+    let bestMs = 0;
+    let bestRaw = '';
+    candidates.forEach(c => {
+      if (!c) return;
+      const ms = Date.parse(c);
+      if (!isNaN(ms) && ms > bestMs) {
+        bestMs = ms;
+        bestRaw = String(c);
+      }
+    });
+    return bestRaw;
+  }
+
+  function formatShortSyncTime(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (isNaN(d.getTime())) return '';
+    const now = new Date();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    if (d.toDateString() === now.toDateString()) {
+      return `${hh}:${mm}`;
+    }
+    const day = d.getDate();
+    const mo = d.getMonth() + 1;
+    const yr = (d.getFullYear() + 543) % 100;
+    return `${day}/${mo}/${yr} ${hh}:${mm}`;
+  }
+
+  function getClsdSummarySafe() {
+    if (window.CLSDClosing && typeof window.CLSDClosing.getProjectsSummary === 'function') {
+      try {
+        return window.CLSDClosing.getProjectsSummary();
+      } catch (_) { }
+    }
+    return { total: 0, closedCount: 0, pendingCount: 0, projects: [] };
+  }
+
+  function findMatchingClsdProject(item) {
+    if (!item) return null;
+    const summary = getClsdSummarySafe();
+    if (!summary.projects || !summary.projects.length) return null;
+
+    const itemWbs = (item.wbs && item.wbs !== '-') ? String(item.wbs).trim().toUpperCase() : '';
+    const normItem = normalizeFacilityKey(item.name || '');
+
+    if (itemWbs) {
+      const byWbs = summary.projects.find(p => {
+        const pw = String(p.wbs || p.id || '').trim().toUpperCase();
+        return pw && (pw === itemWbs || pw.includes(itemWbs) || itemWbs.includes(pw));
+      });
+      if (byWbs) return byWbs;
+    }
+
+    if (normItem && normItem.length >= 4) {
+      const byExact = summary.projects.find(p => normalizeFacilityKey(p.name) === normItem);
+      if (byExact) return byExact;
+
+      const byContain = summary.projects.find(p => {
+        const np = normalizeFacilityKey(p.name);
+        return np && np.length >= 5 && (normItem.includes(np) || np.includes(normItem));
+      });
+      if (byContain) return byContain;
+    }
+
+    return null;
+  }
+
   function applyLiveProjectsToDashboardData(d, projListOverride) {
     if (!d || appState.viewingHistory) return false;
     const list = getLivePctsProjectsList(projListOverride);
     if (!list.length) return false;
 
     const sigParts = [];
+    const syncedIds = new Set();
+    let latestUpdatedMs = 0;
+    let latestUpdatedIso = '';
+
+    const trackSyncMeta = (matched) => {
+      if (!matched) return '';
+      syncedIds.add(String(matched.id || matched.name));
+      const ts = extractLiveProjectUpdatedAt(matched);
+      if (ts) {
+        const ms = Date.parse(ts);
+        if (!isNaN(ms) && ms > latestUpdatedMs) {
+          latestUpdatedMs = ms;
+          latestUpdatedIso = ts;
+        }
+      }
+      return ts;
+    };
 
     // 1. Sync Transmission Lines 115 kV
     if (Array.isArray(d.transmissionLines)) {
@@ -1912,6 +2008,7 @@
         item.totalProgress = live.pctNum;
         item._liveProgressText = live.pctText;
         item._liveProjectId = matched.id;
+        item._liveUpdatedAt = trackSyncMeta(matched);
         sigParts.push(`T${idx}:${live.pctText}`);
       });
     }
@@ -1927,6 +2024,7 @@
         item.progress = live.pctNum;
         item._liveProgressText = live.pctText;
         item._liveProjectId = matched.id;
+        item._liveUpdatedAt = trackSyncMeta(matched);
         sigParts.push(`S${idx}:${live.pctText}`);
       });
     }
@@ -2020,6 +2118,9 @@
       }
     }
 
+    d._liveSyncedCount = syncedIds.size;
+    d._liveLastSyncTime = latestUpdatedIso || new Date().toISOString();
+
     const newSig = sigParts.join('|');
     const changed = newSig !== (d._lastLiveProjectSyncSig || '');
     d._lastLiveProjectSyncSig = newSig;
@@ -2043,12 +2144,30 @@
     };
   }
 
-  function renderProgressCellHtml(prog, progLabel, isLiveSynced) {
+  function renderProgressCellHtml(prog, progLabel, isLiveSynced, liveUpdatedAt, clsdMatch) {
     const meta = getConstructionStatusMeta(prog);
     const barTone = meta.isComplete ? 'success' : (prog >= 50 ? '' : 'warning');
-    const syncTitle = isLiveSynced ? 'ซิงค์อัตโนมัติแบบเรียลไทม์จากสถานะงานก่อสร้างโครงการ' : '';
+    const shortTime = formatShortSyncTime(liveUpdatedAt);
+    const syncTitle = isLiveSynced
+      ? `ซิงค์สดแบบเรียลไทม์จากข้อมูล Editor${shortTime ? ' (อัปเดต ' + shortTime + ')' : ''}`
+      : '';
+
+    const livePillHtml = isLiveSynced
+      ? `<span class="live-sync-pill" title="${escapeHtml(syncTitle)}"><span class="live-sync-dot"></span>ซิงค์สด${shortTime ? ' • ' + escapeHtml(shortTime) : ''}</span>`
+      : '';
+
+    let clsdPillHtml = '';
+    if (clsdMatch) {
+      const safeClsdId = escapeHtml(String(clsdMatch.id || '')).replace(/'/g, "\\'");
+      const clsdTone = clsdMatch.isClosed ? 'clsd-closed' : 'clsd-pending';
+      const clsdText = clsdMatch.isClosed ? 'SAP: ปิดงานแล้ว (CLSD)' : `SAP: ${clsdMatch.shortLabel || 'รอปิดงาน'}`;
+      clsdPillHtml = `<button type="button" class="clsd-mini-pill ${clsdTone}" onclick="event.stopPropagation(); if(window.CLSDClosing && window.CLSDClosing.openProjectFromDashboard) window.CLSDClosing.openProjectFromDashboard('${safeClsdId}')" title="คลิกเพื่อดูรายละเอียดการปิดงานบัญชี SAP (${escapeHtml(clsdMatch.statusLabel || '')})">${escapeHtml(clsdText)}</button>`;
+    } else if (meta.isComplete) {
+      clsdPillHtml = `<button type="button" class="clsd-mini-pill clsd-untracked" onclick="event.stopPropagation(); if(window.switchToViewSection) window.switchToViewSection('clsd-closing-view')" title="ก่อสร้างแล้วเสร็จ 100% — คลิกเพื่อตรวจสอบ/นำเข้าสถานะปิดงาน SAP">SAP: รอตรวจสอบปิดงาน</button>`;
+    }
+
     return `
-      <div class="progress-status-stack" title="${syncTitle}">
+      <div class="progress-status-stack" title="${escapeHtml(syncTitle)}">
         <div class="progress-container">
           <div class="progress-bar-bg">
             <div class="progress-bar-fill ${barTone}" style="width: ${Math.min(100, Math.max(0, prog))}%;"></div>
@@ -2060,7 +2179,9 @@
             <i data-lucide="${meta.icon}" style="width:11px;height:11px;"></i>
             ${meta.label}
           </span>
+          ${livePillHtml}
         </div>
+        ${clsdPillHtml ? `<div class="progress-status-row">${clsdPillHtml}</div>` : ''}
       </div>
     `;
   }
@@ -2254,6 +2375,20 @@
       }
     }
 
+    // Editor Live Sync Badge in Dashboard Header
+    const liveSyncBadge = document.getElementById('editorLiveSyncBadge');
+    if (liveSyncBadge) {
+      const syncedCount = Number(d._liveSyncedCount) || 0;
+      if (!appState.viewingHistory && syncedCount > 0) {
+        const shortTime = formatShortSyncTime(d._liveLastSyncTime);
+        liveSyncBadge.style.display = 'inline-flex';
+        liveSyncBadge.innerHTML = `<span class="live-sync-dot"></span> ซิงค์สด Editor (${syncedCount} โครงการ)${shortTime ? ` • ${shortTime}` : ''}`;
+        liveSyncBadge.title = `ดึง % ความก้าวหน้าก่อสร้างสดจากข้อมูลที่ Editor อัปเดตล่าสุดจำนวน ${syncedCount} โครงการ`;
+      } else {
+        liveSyncBadge.style.display = 'none';
+      }
+    }
+
     // Toggle Download Excel button in header
     const btnDownload = document.getElementById('btnDownloadExcel');
     if (btnDownload) {
@@ -2298,6 +2433,26 @@
     const permitsRevising = permitList.filter(p => p.statusGroup === 'revising').length;
     document.getElementById('kpiPermitApproved').textContent = `${permitsApproved} / ${permitCount} งาน`;
     document.getElementById('kpiPermitPending').textContent = `อนุมัติแล้ว (รอพิจารณา ${permitsPending}, แก้ไข ${permitsRevising})`;
+
+    // KPI 4: CLSD SAP Closing Status (linked from CLSD module)
+    const kpiClsdStatus = document.getElementById('kpiClsdStatus');
+    const kpiClsdSubtext = document.getElementById('kpiClsdSubtext');
+    if (kpiClsdStatus && kpiClsdSubtext) {
+      const clsdSummary = getClsdSummarySafe();
+      const completedAll = [
+        ...transList.filter(t => Number(t.displayProgress ?? t.totalProgress) >= 100),
+        ...subList.filter(s => Number(s.displayProgress ?? s.progress) >= 100)
+      ];
+      if (clsdSummary.total > 0) {
+        kpiClsdStatus.textContent = `${clsdSummary.closedCount} / ${clsdSummary.total} โครงการ`;
+        kpiClsdSubtext.textContent = `ปิด CLSD แล้ว ${clsdSummary.closedCount} • รอปิดงาน SAP ${clsdSummary.pendingCount} (ก่อสร้างเสร็จ ${completedAll.length})`;
+      } else {
+        kpiClsdStatus.textContent = `0 / ${completedAll.length} โครงการ`;
+        kpiClsdSubtext.textContent = completedAll.length > 0
+          ? `ก่อสร้าง 100% แล้ว ${completedAll.length} โครงการ • คลิกตรวจสอบปิดงาน SAP`
+          : 'ยังไม่มีข้อมูลโครงการในระบบปิดงาน SAP';
+      }
+    }
   }
 
   // ------------------------------------------------------------------
@@ -2432,7 +2587,7 @@
           </td>
           <td style="font-weight:500;">${escapeHtml(item.builder)}</td>
           <td>
-            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId)}
+            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item))}
           </td>
           <td class="cell-multiline">${formatTableRemarks(item.remarks, prog)}</td>
         </tr>
@@ -2453,7 +2608,7 @@
           </td>
           <td style="font-weight:500;">${escapeHtml(item.contractor)}</td>
           <td>
-            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId)}
+            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item))}
           </td>
           <td class="cell-multiline">${formatTableRemarks(item.statusText, prog)}</td>
         </tr>
@@ -2750,7 +2905,7 @@
               <div class="monthly-pill-grid">${monthlyCols || '<span style="color:var(--text-muted);">-</span>'}</div>
             </td>
             <td>
-              ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId)}
+              ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item))}
             </td>
             <td class="cell-multiline">${formatTableRemarks(item.remarks, prog)}</td>
           </tr>
@@ -3174,7 +3329,7 @@
               <td style="font-weight:500;">${escapeHtml(item.contractor)}</td>
               <td style="font-size:0.82rem;">${escapeHtml(item.contract)}<br><small style="color:var(--text-muted);">${item.duration ? item.duration + ' วัน' : ''}</small></td>
               <td>
-                ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId)}
+                ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item))}
               </td>
               <td style="font-size:0.82rem; white-space:normal; max-width:180px;">${item.supervisor ? item.supervisor.replace(/\n/g, '<br>') : '-'}</td>
               <td class="cell-multiline">${formatTableRemarks(item.statusText, prog)}</td>
@@ -5140,9 +5295,14 @@
   async function reloadLatestData(showMessage) {
     if (!window.DashboardStorage) return;
     let fresh = await window.DashboardStorage.loadLatestData();
-    if (!fresh && window.DEFAULT_DASHBOARD_DATA) {
-      fresh = JSON.parse(JSON.stringify(window.DEFAULT_DASHBOARD_DATA));
-      fresh.isCustomUpload = false;
+    if (!fresh) {
+      if (typeof window.ensurePsctmDefaultData === 'function' && !window.DEFAULT_DASHBOARD_DATA) {
+        await window.ensurePsctmDefaultData().catch(() => { });
+      }
+      if (window.DEFAULT_DASHBOARD_DATA) {
+        fresh = JSON.parse(JSON.stringify(window.DEFAULT_DASHBOARD_DATA));
+        fresh.isCustomUpload = false;
+      }
     }
     if (!fresh) return;
     ensureGanttBaseline(fresh);
@@ -5460,10 +5620,19 @@
       appState._lastRemoteProjectsStamp = directLiveProjects.map(r => `${r.id}:${r.updated_at || r.updatedAt || ''}`).join('|');
     }
 
-    // 2. Fallback to default preloaded dataset
-    if (!initialData && window.DEFAULT_DASHBOARD_DATA) {
-      initialData = JSON.parse(JSON.stringify(window.DEFAULT_DASHBOARD_DATA));
-      initialData.isCustomUpload = false;
+    // 2. Fallback to lazy-loaded default dataset ONLY if Supabase & local storage have no data
+    if (!initialData) {
+      if (typeof window.ensurePsctmDefaultData === 'function' && !window.DEFAULT_DASHBOARD_DATA) {
+        try {
+          await window.ensurePsctmDefaultData();
+        } catch (err) {
+          console.warn('Failed to lazy-load default dashboard dataset:', err);
+        }
+      }
+      if (window.DEFAULT_DASHBOARD_DATA) {
+        initialData = JSON.parse(JSON.stringify(window.DEFAULT_DASHBOARD_DATA));
+        initialData.isCustomUpload = false;
+      }
     }
 
     if (initialData) {
@@ -5513,11 +5682,163 @@
     setTimeout(() => updateAllCharts(), 60);
   };
 
+  // Export current synced Dashboard (with live Editor % & CLSD SAP status) as multi-sheet Excel (.xlsx)
+  window.exportSyncedDashboardExcel = async function () {
+    const d = appState.data;
+    if (!d) {
+      showToast('ยังไม่มีข้อมูลแดชบอร์ดสำหรับส่งออก', 'error');
+      return;
+    }
+    try {
+      if (typeof window.ensureXLSX === 'function') {
+        await window.ensureXLSX();
+      }
+      if (typeof window.XLSX === 'undefined') {
+        showToast('ไม่พบไลบรารี SheetJS กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่', 'error');
+        return;
+      }
+
+      if (!appState.viewingHistory) {
+        applyLiveProjectsToDashboardData(d);
+      }
+
+      const activeData = getActiveDataset() || d;
+      const transList = activeData.activeTrans || d.transmissionLines || [];
+      const subList = activeData.activeSubs || d.substationsDetail || [];
+      const permitList = activeData.activePermits || d.permits || [];
+      const clsdSummary = getClsdSummarySafe();
+      const now = new Date();
+      const dateStr = now.toISOString().slice(0, 10);
+      const thaiNow = now.toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
+      const yrText = (appState.selectedYear && appState.selectedYear !== 'all') ? `ปี ${appState.selectedYear}` : 'รวมทุกปี';
+
+      const wb = XLSX.utils.book_new();
+
+      // Sheet 1: สรุปภาพรวม
+      const avgTrans = transList.length > 0
+        ? (transList.reduce((acc, cur) => acc + Number(cur.displayProgress ?? cur.totalProgress), 0) / transList.length).toFixed(2)
+        : '0.00';
+      const transDone = transList.filter(t => Number(t.displayProgress ?? t.totalProgress) >= 100).length;
+      const subDone = subList.filter(s => Number(s.displayProgress ?? s.progress) >= 100).length;
+      const permitApproved = permitList.filter(p => p.statusGroup === 'approved').length;
+
+      const overviewRows = [
+        ['รายงานสรุปสถานะงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ฉบับซิงค์ข้อมูลล่าสุด)'],
+        ['แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า กองก่อสร้างระบบไฟฟ้าและงานโยธา ฝ่ายวิศวกรรมและบริการ'],
+        ['การไฟฟ้าส่วนภูมิภาค เขต 3 (ภาคกลาง) จังหวัดนครปฐม'],
+        ['วันที่ส่งออก', thaiNow, 'ช่วงปีข้อมูล', yrText],
+        ['ไฟล์ข้อมูลฐาน', d.fileName || '-', 'ซิงค์สดจาก Editor', `${Number(d._liveSyncedCount) || 0} โครงการ`],
+        [],
+        ['หมวดงาน', 'จำนวนทั้งหมด', 'แล้วเสร็จ / อนุมัติแล้ว', 'อยู่ระหว่างดำเนินการ / รอผล', 'หมายเหตุ'],
+        ['งานก่อสร้างสายส่ง 115 kV', transList.length, transDone, Math.max(0, transList.length - transDone), `ความก้าวหน้าเฉลี่ย ${avgTrans}%`],
+        ['งานก่อสร้างสถานีไฟฟ้า', subList.length, subDone, Math.max(0, subList.length - subDone), 'อัปเดต % แบบเรียลไทม์จาก Editor'],
+        ['งานขออนุญาตก่อสร้าง', permitList.length, permitApproved, Math.max(0, permitList.length - permitApproved), 'รวมทุกหน่วยงานผู้อนุญาต'],
+        ['ปิดงานบัญชี SAP (CLSD)', clsdSummary.total, clsdSummary.closedCount, clsdSummary.pendingCount, 'เชื่อมโยงจากระบบสถานะปิดงานก่อสร้าง SAP']
+      ];
+      const wsOverview = XLSX.utils.aoa_to_sheet(overviewRows);
+      wsOverview['!cols'] = [{ wch: 30 }, { wch: 20 }, { wch: 22 }, { wch: 26 }, { wch: 42 }];
+      XLSX.utils.book_append_sheet(wb, wsOverview, 'สรุปภาพรวม');
+
+      // Sheet 2: สายส่ง 115 kV
+      const transRows = transList.map((item, idx) => {
+        const prog = Number(item.displayProgress ?? item.totalProgress) || 0;
+        const progLabel = formatItemProgressLabel(item, prog);
+        const clsd = findMatchingClsdProject(item);
+        return {
+          'ลำดับ': item.no || (idx + 1),
+          'แผนงาน/โครงการ': item.project || '-',
+          'ชื่องานก่อสร้างสายส่ง 115 kV': item.name || '-',
+          'ระยะทาง (วงจร-กม.)': Number(item.circuitKm) || 0,
+          'หน่วยงานก่อสร้าง': item.builder || '-',
+          'ผลงานสะสมล่าสุด (%)': Number(progLabel) || prog,
+          'สถานะงานก่อสร้าง': prog >= 100 ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง',
+          'แหล่งข้อมูล %': item._liveProjectId ? `ซิงค์สด Editor${item._liveUpdatedAt ? ' (' + formatShortSyncTime(item._liveUpdatedAt) + ')' : ''}` : 'ไฟล์ฐาน Dashboard',
+          'สถานะปิดงาน SAP (CLSD)': clsd ? (clsd.isClosed ? 'ปิดงานแล้ว (CLSD)' : clsd.statusLabel) : (prog >= 100 ? 'รอตรวจสอบปิดงาน SAP' : '-'),
+          'หมายเหตุ': (item.remarks || '').replace(/\r?\n/g, ' ')
+        };
+      });
+      const wsTrans = XLSX.utils.json_to_sheet(transRows.length ? transRows : [{ 'หมายเหตุ': 'ไม่มีข้อมูลสายส่งในปีที่เลือก' }]);
+      wsTrans['!cols'] = [{ wch: 8 }, { wch: 24 }, { wch: 44 }, { wch: 16 }, { wch: 20 }, { wch: 18 }, { wch: 20 }, { wch: 26 }, { wch: 28 }, { wch: 42 }];
+      XLSX.utils.book_append_sheet(wb, wsTrans, 'สายส่ง_115kV');
+
+      // Sheet 3: สถานีไฟฟ้า
+      const subRows = subList.map((item, idx) => {
+        const prog = Number(item.displayProgress ?? item.progress) || 0;
+        const progLabel = formatItemProgressLabel(item, prog);
+        const clsd = findMatchingClsdProject(item);
+        return {
+          'ลำดับ': item.no || (idx + 1),
+          'แผนงาน/โครงการ': item.project || '-',
+          'ชื่อสถานีไฟฟ้า': item.name || '-',
+          'รหัส WBS': item.wbs || '-',
+          'ผู้รับจ้าง/ผู้ปฏิบัติงาน': item.contractor || '-',
+          'ระยะเวลาสัญญา': item.contract || '-',
+          'ผลงานสะสมล่าสุด (%)': Number(progLabel) || prog,
+          'สถานะงานก่อสร้าง': prog >= 100 ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง',
+          'แหล่งข้อมูล %': item._liveProjectId ? `ซิงค์สด Editor${item._liveUpdatedAt ? ' (' + formatShortSyncTime(item._liveUpdatedAt) + ')' : ''}` : 'ไฟล์ฐาน Dashboard',
+          'สถานะปิดงาน SAP (CLSD)': clsd ? (clsd.isClosed ? 'ปิดงานแล้ว (CLSD)' : clsd.statusLabel) : (prog >= 100 ? 'รอตรวจสอบปิดงาน SAP' : '-'),
+          'ผู้ควบคุมงาน': (item.supervisor || '-').replace(/\r?\n/g, ' '),
+          'รายละเอียดสถานะ': (item.statusText || '').replace(/\r?\n/g, ' ')
+        };
+      });
+      const wsSub = XLSX.utils.json_to_sheet(subRows.length ? subRows : [{ 'หมายเหตุ': 'ไม่มีข้อมูลสถานีไฟฟ้าในปีที่เลือก' }]);
+      wsSub['!cols'] = [{ wch: 8 }, { wch: 22 }, { wch: 36 }, { wch: 22 }, { wch: 22 }, { wch: 24 }, { wch: 18 }, { wch: 20 }, { wch: 26 }, { wch: 28 }, { wch: 24 }, { wch: 42 }];
+      XLSX.utils.book_append_sheet(wb, wsSub, 'สถานีไฟฟ้า');
+
+      // Sheet 4: งานขออนุญาตก่อสร้าง
+      const permitRows = permitList.map((p, idx) => ({
+        'ลำดับ': p.no || (idx + 1),
+        'ประเภทงาน': p.workType || '-',
+        'ชื่องาน/โครงการ': p.projectName || '-',
+        'หน่วยงานที่ขออนุญาต': p.authority || '-',
+        'สถานะ': p.statusLabel || '-',
+        'รายละเอียด': (p.statusText || '').replace(/\r?\n/g, ' ')
+      }));
+      const wsPermit = XLSX.utils.json_to_sheet(permitRows.length ? permitRows : [{ 'หมายเหตุ': 'ไม่มีข้อมูลงานขออนุญาต' }]);
+      wsPermit['!cols'] = [{ wch: 8 }, { wch: 16 }, { wch: 40 }, { wch: 28 }, { wch: 18 }, { wch: 48 }];
+      XLSX.utils.book_append_sheet(wb, wsPermit, 'งานขออนุญาต');
+
+      // Sheet 5: สถานะปิดงาน SAP (CLSD)
+      if (clsdSummary.projects && clsdSummary.projects.length > 0) {
+        const clsdRows = clsdSummary.projects.map((c, idx) => ({
+          'ลำดับ': idx + 1,
+          'รหัส WBS': c.wbs || '-',
+          'ชื่อโครงการ': c.name || '-',
+          'สถานะปิดงาน SAP': c.statusLabel || '-',
+          'เป้าหมายปิดงาน': c.targetMonth || '-',
+          'งบเกิน/ขาด': c.isDeficit ? 'ต้องโอนงบประมาณ' : 'ปกติ',
+          'พัสดุต้องคืน (รายการ)': c.needReturnCount || 0,
+          'ผู้รับผิดชอบ': c.officer || '-'
+        }));
+        const wsClsd = XLSX.utils.json_to_sheet(clsdRows);
+        wsClsd['!cols'] = [{ wch: 8 }, { wch: 24 }, { wch: 42 }, { wch: 38 }, { wch: 18 }, { wch: 18 }, { wch: 20 }, { wch: 24 }];
+        XLSX.utils.book_append_sheet(wb, wsClsd, 'ปิดงาน_SAP_CLSD');
+      }
+
+      XLSX.writeFile(wb, `PCTS_Dashboard_Synced_${dateStr}.xlsx`);
+      showToast('ส่งออกไฟล์ Excel สรุปฉบับซิงค์ล่าสุดเรียบร้อยแล้ว', 'success');
+    } catch (err) {
+      console.error('Export synced dashboard Excel failed:', err);
+      showToast('เกิดข้อผิดพลาดในการส่งออก Excel: ' + (err.message || err), 'error');
+    }
+  };
+
+  // Re-render Dashboard KPI & table CLSD badges when CLSD module finishes loading or updates
+  window.addEventListener('clsd-projects-updated', () => {
+    if (!appState.data || !appState._rendered) return;
+    renderHeaderAndKPIs();
+    renderOverviewTab();
+    renderTransmissionTab();
+    renderSubstationsTab();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+  });
+
   window.psctmDashboard = {
     getState: () => appState,
     renderAll: renderAll,
     updateAllCharts: updateAllCharts,
-    switchTab: switchTab
+    switchTab: switchTab,
+    exportSyncedExcel: window.exportSyncedDashboardExcel
   };
 
   if (document.readyState === 'loading') {

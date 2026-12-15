@@ -46,7 +46,7 @@
     <!-- PSCTM Transmission & Substations Dashboard CSS -->
     <link rel="stylesheet" href="psctm-dashboard.css?v=7">
     <!-- PEA Aurora & Executive Bento Glass UI System -->
-    <link rel="stylesheet" href="ui-modern.css?v=2">
+    <link rel="stylesheet" href="ui-modern.css?v=3">
     <!-- SAP ZPSR018 Construction Closing Inspector CSS -->
     <link rel="stylesheet" href="clsd-closing.css?v=1">
 </head>
@@ -466,6 +466,7 @@
           <i data-lucide="file-spreadsheet" style="width: 16px; height: 16px;"></i>
           <span id="activeFileName">กำลังโหลดข้อมูล...</span>
           <span id="fileDataSourceBadge" class="badge-source"></span>
+          <span id="editorLiveSyncBadge" class="badge-source badge-source-live" style="display: none;" title="ซิงค์ % ความก้าวหน้าสดจากข้อมูลที่ Editor อัปเดตล่าสุด"></span>
         </div>
 
         <input type="file" id="excelFileInput" class="file-input-hidden" accept=".xlsx, .xls">
@@ -477,6 +478,11 @@
         <button type="button" class="btn-secondary" id="btnDownloadExcel" style="display: none;" title="ดาวน์โหลดไฟล์ Excel ต้นฉบับล่าสุด">
           <i data-lucide="download" style="width: 15px; height: 15px;"></i>
           ดาวน์โหลด Excel
+        </button>
+
+        <button type="button" class="btn-secondary" id="btnExportSyncedExcel" onclick="if(window.exportSyncedDashboardExcel) window.exportSyncedDashboardExcel()" title="ส่งออกข้อมูลแดชบอร์ดที่ซิงค์ % ก่อสร้างล่าสุดเป็นไฟล์ Excel (.xlsx)">
+          <i data-lucide="file-spreadsheet" style="width: 15px; height: 15px;"></i>
+          Export Excel สรุป
         </button>
 
         <button type="button" class="btn-secondary" id="btnPrintReport" title="ดาวน์โหลดรายงานสรุปสถานะงานก่อสร้างเป็นไฟล์ PDF">
@@ -552,6 +558,18 @@
         </div>
         <div class="kpi-icon-box">
           <i data-lucide="file-check-2" style="width: 22px; height: 22px;"></i>
+        </div>
+      </div>
+
+      <!-- KPI 4: CLSD SAP Closing Status -->
+      <div class="kpi-card emerald kpi-interactive" id="kpiClsdCard" onclick="if(window.switchToViewSection) window.switchToViewSection('clsd-closing-view')" title="คลิกเพื่อดูรายละเอียดสถานะการปิดงานก่อสร้างบัญชี SAP (CLSD)">
+        <div class="kpi-info">
+          <span class="kpi-title">ปิดงานบัญชี SAP (CLSD)</span>
+          <span class="kpi-value" id="kpiClsdStatus">0 / 0 โครงการ</span>
+          <span class="kpi-subtext" id="kpiClsdSubtext">กำลังตรวจสอบสถานะปิดงาน SAP...</span>
+        </div>
+        <div class="kpi-icon-box">
+          <i data-lucide="folder-check" style="width: 22px; height: 22px;"></i>
         </div>
       </div>
     </section>
@@ -3787,7 +3805,7 @@
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
                     <div class="form-group" style="margin-bottom: 0;">
                         <label style="font-size: 13px; font-weight: 600; color: #334155;">ชื่อ-นามสกุล / ตำแหน่ง / สังกัด *</label>
-                        <input type="text" id="permUserName" required placeholder="เช่น นายสมชาย ใจดี (วิศวกร กบส.)" style="width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 13px;">
+                        <input type="text" id="permUserName" required placeholder="เช่น นายสมชาย ใจดี (วิศวกร ผจส. กกส. ฝวบ. กฟก.3)" style="width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border-color); font-size: 13px;">
                     </div>
                     <div class="form-group" style="margin-bottom: 0;">
                         <label style="font-size: 13px; font-weight: 600; color: #334155;">รหัสพนักงาน (Employee ID)</label>
@@ -5571,7 +5589,7 @@
     <!-- Supabase JS -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <!-- Non-Blocking On-Demand Loader for SheetJS (XLSX), html2pdf, and JSZip -->
-    <script src="lazy-libs.js?v=1"></script>
+    <script src="lazy-libs.js?v=2"></script>
 
     <!-- PCTS Modular Engines -->
     <script src="watermark.js?v=1"></script>
@@ -5593,20 +5611,20 @@
 
     <!-- PSCTM Transmission & Substations Dashboard Engine -->
     <script src="psctm-supabase-config.js?v=4"></script>
-    <script src="psctm-storage.js?v=5"></script>
+    <script src="psctm-storage.js?v=6"></script>
     <script src="psctm-validator.js?v=3"></script>
     <script src="psctm-parser.js?v=3"></script>
-    <script src="psctm-default-data.js?v=3"></script>
-    <script src="psctm-dashboard.js?v=17"></script>
+    <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
+    <script src="psctm-dashboard.js?v=18"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=34"></script>
-    <script src="pdf-report.js?v=2"></script>
-    <script src="admin-users.js?v=1"></script>
+    <script src="app.js?v=35"></script>
+    <script src="pdf-report.js?v=3"></script>
+    <script src="admin-users.js?v=2"></script>
     <script src="disbursement.js?v=2"></script>
     <script src="ai-chat.js?v=2"></script>
-    <script src="work-report.js?v=4"></script>
-    <script src="clsd-closing.js?v=3"></script>
+    <script src="work-report.js?v=5"></script>
+    <script src="clsd-closing.js?v=4"></script>
     <script src="mobile-nav.js?v=2"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {

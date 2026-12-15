@@ -1373,6 +1373,10 @@ window.CLSDClosing = (function () {
     if (el('clsdCountStatus5')) el('clsdCountStatus5').textContent = c5;
     if (el('clsdCountStatusReady')) el('clsdCountStatusReady').textContent = cReady;
 
+    try {
+      window.dispatchEvent(new CustomEvent('clsd-projects-updated', { detail: { total: allProjects.length, closedCount: c5 } }));
+    } catch (_) { }
+
     let filtered = allProjects.filter(p => {
       const k = getProjectStatusInfo(p).key;
       if (filterVal === 'READY') return k === 'READY' || k === 'STATUS_5';
@@ -2821,6 +2825,43 @@ ${lines || '    - ไม่มีรายการโอนงบประม�
       el('clsdSupabaseModal')?.classList.add('show');
     },
     syncAllToCloud,
+    getProjectsSummary: () => {
+      const list = Array.isArray(allProjects) ? allProjects : [];
+      const mapped = list.map(p => {
+        const info = getProjectStatusInfo(p);
+        return {
+          id: p.id,
+          wbs: p.wbs || p.id || '',
+          name: p.name || '',
+          officer: p.officer || '',
+          targetMonth: p.target_month || '',
+          statusKey: info.key,
+          statusLabel: info.label,
+          shortLabel: info.shortLabel || info.label,
+          color: info.color || '#7c3aed',
+          isClosed: info.key === 'STATUS_5',
+          isDeficit: !!(p.budget_summary && p.budget_summary.is_deficit),
+          needReturnCount: p.materials_summary ? (p.materials_summary.need_return_count || 0) : 0
+        };
+      });
+      const closedCount = mapped.filter(x => x.isClosed).length;
+      return {
+        total: mapped.length,
+        closedCount,
+        pendingCount: Math.max(0, mapped.length - closedCount),
+        projects: mapped
+      };
+    },
+    openProjectFromDashboard: (projectId) => {
+      if (typeof window.switchToViewSection === 'function') {
+        window.switchToViewSection('clsd-closing-view');
+      }
+      if (projectId) {
+        setTimeout(() => {
+          selectProjectById(projectId);
+        }, 60);
+      }
+    },
     updateRoleUI: updateUploadRoleUI,
     canUpload: canUploadClsd,
     closeModal: (id) => el(id)?.classList.remove('show')

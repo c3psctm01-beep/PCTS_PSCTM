@@ -15,7 +15,8 @@
         html2pdf: 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js',
         JSZip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
         pdfjsLib: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
-        pdfjsWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
+        pdfjsWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
+        PSCTM_DEFAULT_DATA: 'psctm-default-data.js?v=3'
     };
 
     const pendingPromises = {};
@@ -73,6 +74,15 @@
             }
             return true;
         });
+    };
+
+    // Lazy fallback loader for ~197 KB default dashboard dataset (loaded ONLY if Supabase/local has no data)
+    window.ensurePsctmDefaultData = function () {
+        return loadExternalScript(
+            'PSCTM_DEFAULT_DATA',
+            () => typeof window.DEFAULT_DASHBOARD_DATA !== 'undefined' && !!window.DEFAULT_DASHBOARD_DATA,
+            LIB_URLS.PSCTM_DEFAULT_DATA
+        );
     };
 
     // Warm up heavy libraries quietly during idle time after initial render is complete

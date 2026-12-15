@@ -928,7 +928,7 @@
                     </div>
                     <div class="report-title-block">
                         <h1>รายงานผลการปฏิบัติงานก่อสร้างและภาพถ่ายประกอบ</h1>
-                        <div class="doc-subtitle">การไฟฟ้าส่วนภูมิภาค &bull; PROVINCIAL ELECTRICITY AUTHORITY &bull; ${datePeriodText}</div>
+                        <div class="doc-subtitle">แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า กองก่อสร้างระบบไฟฟ้าและงานโยธา ฝ่ายวิศวกรรมและบริการ &bull; การไฟฟ้าส่วนภูมิภาค เขต 3 (ภาคกลาง) จังหวัดนครปฐม &bull; ${datePeriodText}</div>
                     </div>
                 </div>
                 <div class="report-header-right">
@@ -994,7 +994,7 @@
 
             <!-- Footer -->
             <div class="report-footer">
-                <span>ระบบติดตามและบริหารโครงการก่อสร้าง การไฟฟ้าส่วนภูมิภาค (PCTS) &bull; เอกสารประกอบการปฏิบัติงาน</span>
+                <span>แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า กองก่อสร้างระบบไฟฟ้าและงานโยธา ฝ่ายวิศวกรรมและบริการ กฟก.3 (PCTS)</span>
                 <span>วันที่พิมพ์: ${todayThai} &bull; ข้อมูลจากระบบอัตโนมัติ</span>
             </div>
         `;

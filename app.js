@@ -1539,13 +1539,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         // ค่าเริ่มต้นของตำแหน่งตาม Role หากยังไม่มีการระบุ
         if (!position) {
             position = (currentRole === 'admin')
-                ? 'วิศวกร (Admin กบส.)'
+                ? 'วิศวกร (Admin ผจส. กกส. ฝวบ. กฟก.3)'
                 : (currentRole === 'editor' ? 'วิศวกรควบคุมงาน (Editor)' : 'ผู้ตรวจงาน กฟภ.');
         }
 
         // กรณีไม่มีการล็อกอินใด ๆ และไม่มีชื่อ (Viewer ทั่วไป)
         if (!name) {
-            name = (currentRole === 'admin') ? 'Admin กบส.' : (currentRole === 'editor' ? 'วิศวกรควบคุมงาน' : 'ผู้ตรวจงาน กฟภ.');
+            name = (currentRole === 'admin') ? 'Admin ผจส. กกส. ฝวบ. กฟก.3' : (currentRole === 'editor' ? 'วิศวกรควบคุมงาน' : 'ผู้ตรวจงาน กฟภ.');
         }
 
         return {
@@ -1577,7 +1577,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         // ตรวจสอบตำแหน่งจากข้อความในวงเล็บหลังชื่อ
         const parenPos = window.extractPositionFromName(nameInput?.value || info.name);
         if (posInput) {
-            if (parenPos && (force || !posInput.value || posInput.dataset.autoSynced !== 'false' || posInput.value.includes('Admin กบส.') || posInput.value.includes('วิศวกรควบคุมงาน') || posInput.value === 'ผู้ตรวจงาน กฟภ.')) {
+            if (parenPos && (force || !posInput.value || posInput.dataset.autoSynced !== 'false' || posInput.value.includes('Admin กบส.') || posInput.value.includes('Admin ผจส.') || posInput.value.includes('วิศวกรควบคุมงาน') || posInput.value === 'ผู้ตรวจงาน กฟภ.')) {
                 posInput.value = parenPos;
                 posInput.dataset.autoSynced = 'true';
             } else if (force || !posInput.value || posInput.dataset.autoSynced !== 'false') {
@@ -1649,7 +1649,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         const pPos = window.extractPositionFromName(input.value);
                         if (pPos) {
                             const pInput = document.getElementById('uploaderPosition');
-                            if (pInput && (pInput.dataset.autoSynced !== 'false' || !pInput.value || pInput.value.includes('Admin กบส.') || pInput.value.includes('วิศวกรควบคุมงาน') || pInput.value === 'ผู้ตรวจงาน กฟภ.')) {
+                            if (pInput && (pInput.dataset.autoSynced !== 'false' || !pInput.value || pInput.value.includes('Admin กบส.') || pInput.value.includes('Admin ผจส.') || pInput.value.includes('วิศวกรควบคุมงาน') || pInput.value === 'ผู้ตรวจงาน กฟภ.')) {
                                 pInput.value = pPos;
                                 pInput.dataset.autoSynced = 'true';
                                 if (posPreview) posPreview.textContent = pPos;
