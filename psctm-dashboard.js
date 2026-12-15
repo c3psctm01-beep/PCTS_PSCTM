@@ -2776,37 +2776,50 @@
     const textColor = isDark ? '#cbd5e1' : '#475569';
     const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
 
-    function getShortTransName(name) {
-      if (!name) return '';
-      return name
-        .replace('สถานีไฟฟ้าแรงสูง', 'สฟ.แรงสูง')
-        .replace('สถานีไฟฟ้า', 'สฟ.')
-        .replace(' (ชั่วคราว)', '(ช)')
-        .replace('ถึงสามแยกตลาดกำแพงแสน', '- สามแยกตลาด');
+    function getCompactTransLabel(item, idx) {
+      const noPrefix = `${item.no || (idx + 1)}. `;
+      const raw = String(item.name || '').trim();
+      if (!raw) return `${noPrefix}สายส่ง 115 kV`;
+
+      const abbr = (s) => s
+        .replace(/สถานีไฟฟ้าแรงสูง|สถานีไฟฟ้าย่อย|สถานีไฟฟ้า|สถานีไฟฟ้|สฟฟ\.|สฟ\./g, '')
+        .replace(/สมุทรสาคร\s*/g, 'สค.')
+        .replace(/กาญจนบุรี\s*/g, 'กจ.')
+        .replace(/กระทุ่มแบน\s*/g, 'กบ.')
+        .replace(/\(ชั่วคราว\)/g, '(ช)')
+        .replace(/\s*\(กฟผ\.\)\s*/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      const tapMatch = raw.match(/^tap\s*line\s*\([^)]*\)\s*[-–]\s*(.+)$/i);
+      if (tapMatch) return `${noPrefix}Tap line → ${abbr(tapMatch[1])}`;
+
+      const ctMatch = raw.match(/^cut\s*&\s*turn\s*\([^)]*\)\s*[-–]\s*(.+)$/i);
+      if (ctMatch) return `${noPrefix}Cut&Turn → ${abbr(ctMatch[1])}`;
+
+      if (raw.includes('เพิ่มจุดจ่ายไฟ')) {
+        const m = raw.match(/เพิ่มจุดจ่ายไฟที่\s*(\d+)/);
+        const loc = abbr(raw.replace(/เพิ่มจุดจ่ายไฟที่\s*\d+/g, '').replace(/ถึง.*$/, ''));
+        return `${noPrefix}${loc || 'จุดจ่ายไฟ'} (จุดที่ ${m ? m[1] : '2'})`;
+      }
+
+      const shortStr = abbr(raw).replace(/\s*-\s*/g, ' – ');
+      return noPrefix + (shortStr.length > 26 ? shortStr.slice(0, 24) + '…' : shortStr);
     }
 
-    // Chart 2A: Circuit-Km vs Cumulative Progress (Dual-Axis Bar Chart with Direct Floating Badges)
+    // Chart 2A: Horizontal Progress & Distance Comparison (Zero Overlap, Crystal Clear)
     const ctxKm = document.getElementById('transKmProgressChart');
     if (ctxKm) {
       if (appState.charts.transKmProgress) appState.charts.transKmProgress.destroy();
 
-      // Multi-line labels to completely avoid clipping
-      const labels = transList.map(t => {
-        const sn = getShortTransName(t.name);
-        if (sn.includes(' - ')) {
-          const parts = sn.split(' - ');
-          return [parts[0] + ' -', parts.slice(1).join(' - ')];
-        }
-        if (sn.includes('- สามแยก')) {
-          const parts = sn.split('- สามแยก');
-          return [parts[0], '- สามแยก' + parts[1]];
-        }
-        return sn;
-      });
+      const labels = transList.map((t, i) => getCompactTransLabel(t, i));
       const kmData = transList.map(t => Number(t.circuitKm) || 0);
       const progData = transList.map(t => Number(t.displayProgress ?? t.totalProgress) || 0);
-      const progLabels = transList.map((t, i) => `${formatItemProgressLabel(t, progData[i])}%`);
-      const maxKm = Math.max(...kmData, 1);
+      const totalKm = kmData.reduce((s, v) => s + v, 0);
+      const barLabels = transList.map((t, i) => {
+        const pTxt = formatItemProgressLabel(t, progData[i]);
+        return `${pTxt}%  (${kmData[i].toFixed(2)} กม.)`;
+      });
 
       appState.charts.transKmProgress = new Chart(ctxKm, {
         type: 'bar',
@@ -2815,69 +2828,67 @@
           labels: labels,
           datasets: [
             {
-              label: 'ระยะทาง (วงจร-กม.)',
-              data: kmData,
-              backgroundColor: '#0ea5e9',
-              borderRadius: { topLeft: 6, topRight: 6, bottomLeft: 0, bottomRight: 0 },
-              yAxisID: 'yKm',
-              order: 2
-            },
-            {
-              label: 'ผลงานสะสม (%)',
+              label: 'ผลงานสะสม (%) พร้อมระยะทาง (วงจร-กม.)',
               data: progData,
-              formattedLabels: progLabels,
+              formattedLabels: barLabels,
               backgroundColor: progData.map(p => p >= 100 ? '#10b981' : (p >= 50 ? '#8b5cf6' : '#f59e0b')),
-              borderRadius: { topLeft: 6, topRight: 6, bottomLeft: 0, bottomRight: 0 },
-              yAxisID: 'yProg',
-              order: 1
+              borderRadius: 6,
+              barPercentage: 0.72,
+              categoryPercentage: 0.82
             }
           ]
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
+          indexAxis: 'y',
           layout: {
-            padding: { top: 18, bottom: 4 }
+            padding: { left: 4, right: 16, top: 4, bottom: 4 }
           },
           plugins: {
-            legend: {
-              position: 'top',
-              labels: { color: textColor, font: { family: 'Prompt', size: 11 }, usePointStyle: true }
+            subtitle: {
+              display: true,
+              text: `รวมระยะทางทั้งหมด ${totalKm.toFixed(2)} วงจร-กม.  ·  สีเขียว = แล้วเสร็จ (100%)  ·  สีส้ม/ม่วง = อยู่ระหว่างก่อสร้าง`,
+              color: textColor,
+              font: { family: 'Prompt', size: 10.5, weight: '500' },
+              padding: { bottom: 10 }
             },
+            legend: { display: false },
             tooltip: {
               callbacks: {
+                title: function(items) {
+                  const idx = items[0]?.dataIndex ?? 0;
+                  return transList[idx]?.name || labels[idx];
+                },
                 label: function(c) {
-                  if (c.dataset.yAxisID === 'yKm') return ` ระยะทาง: ${c.raw.toFixed(2)} วงจร-กม.`;
-                  const lbl = progLabels[c.dataIndex] || `${c.raw}%`;
-                  const stText = Number(c.raw) >= 100 ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง';
-                  return ` ผลงานสะสม: ${lbl} (${stText})`;
+                  const idx = c.dataIndex;
+                  const pTxt = formatItemProgressLabel(transList[idx], progData[idx]);
+                  const stText = progData[idx] >= 100 ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง';
+                  return [
+                    ` ผลงานสะสม: ${pTxt}% (${stText})`,
+                    ` ระยะทางสายส่ง: ${kmData[idx].toFixed(2)} วงจร-กม.`
+                  ];
                 }
               }
             }
           },
           scales: {
             x: {
-              ticks: { color: textColor, font: { family: 'Prompt', size: 10 }, autoSkip: false },
-              grid: { display: false }
-            },
-            yKm: {
-              type: 'linear',
-              position: 'left',
-              suggestedMax: maxKm * 1.25,
-              title: { display: true, text: 'วงจร-กม.', color: textColor, font: { family: 'Prompt', size: 10.5 } },
-              ticks: { color: textColor },
-              grid: { color: gridColor }
-            },
-            yProg: {
-              type: 'linear',
-              position: 'right',
               min: 0,
-              max: 115,
-              title: { display: true, text: 'ผลงานสะสม (%)', color: textColor, font: { family: 'Prompt', size: 10.5 } },
+              max: 105,
               ticks: {
                 color: textColor,
                 stepSize: 20,
+                font: { family: 'Prompt', size: 10.5 },
                 callback: function(v) { return v > 100 ? '' : v + '%'; }
+              },
+              grid: { color: gridColor }
+            },
+            y: {
+              ticks: {
+                color: textColor,
+                font: { family: 'Prompt', size: 11, weight: '500' },
+                autoSkip: false
               },
               grid: { display: false }
             }
@@ -2886,7 +2897,7 @@
       });
     }
 
-    // Chart 2B: Transmission Monthly / Cumulative Chart
+    // Chart 2B: Transmission Monthly / Cumulative Chart (Distinct Colors, Crisp Lines / Monthly Bars)
     const ctxMonthly = document.getElementById('transMonthlyChart');
     if (ctxMonthly) {
       if (appState.charts.transMonthly) appState.charts.transMonthly.destroy();
@@ -2909,10 +2920,13 @@
 
       const isCumulative = (appState.transChartMode || 'cumulative') === 'cumulative';
       const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-      const palette = ['#8b5cf6', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899'];
+      // 8 distinct high-contrast colors so no two lines ever share the same color
+      const palette = ['#7c3aed', '#0284c7', '#10b981', '#f59e0b', '#e11d48', '#0d9488', '#4f46e5', '#ea580c'];
 
       const datasets = transList.map((item, idx) => {
         const monthlySource = (appState.selectedYear && item[`monthly${appState.selectedYear}`]) ? item[`monthly${appState.selectedYear}`] : (item.monthly2569 || {});
+        const curProg = Number(item.displayProgress ?? item.totalProgress) || 0;
+        const isActiveWork = curProg < 100;
         let dataValues = [];
         if (isCumulative) {
           let running = Number(item.progress2568) || 0;
@@ -2921,32 +2935,46 @@
             return Math.min(100, running);
           });
           if (item._liveProjectId) {
-            const liveProg = Number(item.displayProgress ?? item.totalProgress) || 0;
             const curMonthIdx = Math.max(0, Math.min(11, new Date().getMonth()));
             for (let mi = curMonthIdx; mi < 12; mi++) {
-              if (liveProg > dataValues[mi]) dataValues[mi] = Math.min(100, liveProg);
+              if (curProg > dataValues[mi]) dataValues[mi] = Math.min(100, curProg);
             }
           }
         } else {
           dataValues = months.map(m => Number(monthlySource[m] || 0));
         }
 
-        const cleanName = getShortTransName(item.name);
+        const color = palette[idx % palette.length];
+        const shortLbl = getCompactTransLabel(item, idx);
+        if (isCumulative) {
+          return {
+            label: shortLbl,
+            fullName: item.name,
+            data: dataValues,
+            borderColor: color,
+            backgroundColor: color,
+            fill: false,
+            tension: 0.25,
+            borderWidth: isActiveWork ? 3.2 : 2.1,
+            pointRadius: isActiveWork ? 4.2 : 2.6,
+            pointHoverRadius: 6,
+            pointBackgroundColor: '#ffffff',
+            pointBorderColor: color,
+            pointBorderWidth: 2
+          };
+        }
         return {
-          label: cleanName.length > 22 ? cleanName.substring(0, 20) + '...' : cleanName,
+          label: shortLbl,
+          fullName: item.name,
           data: dataValues,
-          borderColor: palette[idx % palette.length],
-          backgroundColor: palette[idx % palette.length] + '18',
-          fill: isCumulative,
-          tension: 0.35,
-          borderWidth: 2.2,
-          pointRadius: 3.5,
-          pointHoverRadius: 6
+          backgroundColor: color,
+          borderRadius: 4,
+          maxBarThickness: 16
         };
       });
 
       appState.charts.transMonthly = new Chart(ctxMonthly, {
-        type: 'line',
+        type: isCumulative ? 'line' : 'bar',
         data: {
           labels: months,
           datasets: datasets
@@ -2954,20 +2982,26 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
+          interaction: {
+            mode: 'index',
+            intersect: false
+          },
           plugins: {
             legend: {
-              position: 'top',
+              position: 'bottom',
               labels: {
                 color: textColor,
                 font: { family: 'Prompt', size: 10.5 },
-                boxWidth: 12,
-                boxHeight: 12,
+                boxWidth: 10,
+                boxHeight: 10,
+                padding: 10,
                 usePointStyle: true
               }
             },
             tooltip: {
               callbacks: {
                 label: function(c) {
+                  if (!isCumulative && Number(c.raw) === 0) return null;
                   return ` ${c.dataset.label}: ${c.raw}%`;
                 }
               }
@@ -2975,15 +3009,17 @@
           },
           scales: {
             x: {
-              ticks: { color: textColor, font: { family: 'Prompt', size: 11 } },
-              grid: { color: gridColor }
+              ticks: { color: textColor, font: { family: 'Prompt', size: 10.5 } },
+              grid: { display: false }
             },
             y: {
               min: 0,
-              max: isCumulative ? 100 : undefined,
+              max: isCumulative ? 105 : undefined,
               ticks: {
                 color: textColor,
-                callback: function(v) { return v + '%'; }
+                stepSize: isCumulative ? 20 : undefined,
+                font: { family: 'Prompt', size: 10.5 },
+                callback: function(v) { return (isCumulative && v > 100) ? '' : v + '%'; }
               },
               grid: { color: gridColor },
               title: {
