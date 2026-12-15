@@ -2506,23 +2506,29 @@
     document.getElementById('kpiPermitApproved').textContent = `${permitsApproved} / ${permitCount} งาน`;
     document.getElementById('kpiPermitPending').textContent = `อนุมัติแล้ว (รอพิจารณา ${permitsPending}, แก้ไข ${permitsRevising})`;
 
-    // KPI 4: CLSD SAP Closing Status (linked from CLSD module)
+    // KPI 4: CLSD SAP Closing Status (linked from CLSD module, filtered by selected year)
     const kpiClsdStatus = document.getElementById('kpiClsdStatus');
     const kpiClsdSubtext = document.getElementById('kpiClsdSubtext');
     if (kpiClsdStatus && kpiClsdSubtext) {
       const clsdSummary = getClsdSummarySafe();
+      const selYear = appState.selectedYear || 'all';
+      const clsdProjectsInYear = (selYear && selYear !== 'all')
+        ? (clsdSummary.projects || []).filter(p => String(p.yearBe || '') === String(selYear))
+        : (clsdSummary.projects || []);
+      const clsdClosedInYear = clsdProjectsInYear.filter(p => p.isClosed).length;
+      const clsdPendingInYear = Math.max(0, clsdProjectsInYear.length - clsdClosedInYear);
       const completedAll = [
         ...transList.filter(t => Number(t.displayProgress ?? t.totalProgress) >= 100),
         ...subList.filter(s => Number(s.displayProgress ?? s.progress) >= 100)
       ];
-      if (clsdSummary.total > 0) {
-        kpiClsdStatus.textContent = `${clsdSummary.closedCount} / ${clsdSummary.total} โครงการ`;
-        kpiClsdSubtext.textContent = `ปิด CLSD แล้ว ${clsdSummary.closedCount} • รอปิดงาน SAP ${clsdSummary.pendingCount} (ก่อสร้างเสร็จ ${completedAll.length})`;
+      if (clsdProjectsInYear.length > 0) {
+        kpiClsdStatus.textContent = `${clsdClosedInYear} / ${clsdProjectsInYear.length} โครงการ`;
+        kpiClsdSubtext.textContent = `ปิด CLSD แล้ว ${clsdClosedInYear} • รอปิดงาน SAP ${clsdPendingInYear} (${yrText})`;
       } else {
         kpiClsdStatus.textContent = `0 / ${completedAll.length} โครงการ`;
         kpiClsdSubtext.textContent = completedAll.length > 0
-          ? `ก่อสร้าง 100% แล้ว ${completedAll.length} โครงการ • คลิกตรวจสอบปิดงาน SAP`
-          : 'ยังไม่มีข้อมูลโครงการในระบบปิดงาน SAP';
+          ? `ก่อสร้าง 100% แล้ว ${completedAll.length} โครงการ (${yrText}) • คลิกตรวจปิดงาน`
+          : `ยังไม่มีข้อมูลโครงการปิดงาน SAP (${yrText})`;
       }
     }
   }
@@ -5870,10 +5876,15 @@
       wsPermit['!cols'] = [{ wch: 8 }, { wch: 16 }, { wch: 40 }, { wch: 28 }, { wch: 18 }, { wch: 48 }];
       XLSX.utils.book_append_sheet(wb, wsPermit, 'งานขออนุญาต');
 
-      // Sheet 5: สถานะปิดงาน SAP (CLSD)
-      if (clsdSummary.projects && clsdSummary.projects.length > 0) {
-        const clsdRows = clsdSummary.projects.map((c, idx) => ({
+      // Sheet 5: สถานะปิดงาน SAP (CLSD) (filtered by selected year)
+      const selYr = appState.selectedYear || 'all';
+      const clsdExportList = (selYr && selYr !== 'all')
+        ? (clsdSummary.projects || []).filter(c => String(c.yearBe || '') === String(selYr))
+        : (clsdSummary.projects || []);
+      if (clsdExportList.length > 0) {
+        const clsdRows = clsdExportList.map((c, idx) => ({
           'ลำดับ': idx + 1,
+          'ปีเป้าหมาย (พ.ศ.)': c.yearBe || '-',
           'รหัส WBS': c.wbs || '-',
           'ชื่อโครงการ': c.name || '-',
           'สถานะปิดงาน SAP': c.statusLabel || '-',
@@ -5883,7 +5894,7 @@
           'ผู้รับผิดชอบ': c.officer || '-'
         }));
         const wsClsd = XLSX.utils.json_to_sheet(clsdRows);
-        wsClsd['!cols'] = [{ wch: 8 }, { wch: 24 }, { wch: 42 }, { wch: 38 }, { wch: 18 }, { wch: 18 }, { wch: 20 }, { wch: 24 }];
+        wsClsd['!cols'] = [{ wch: 8 }, { wch: 16 }, { wch: 24 }, { wch: 42 }, { wch: 38 }, { wch: 18 }, { wch: 18 }, { wch: 20 }, { wch: 24 }];
         XLSX.utils.book_append_sheet(wb, wsClsd, 'ปิดงาน_SAP_CLSD');
       }
 

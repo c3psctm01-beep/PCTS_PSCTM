@@ -1330,10 +1330,57 @@ window.CLSDClosing = (function () {
     renderProjectsCardsAndDirectory();
   }
 
+  let selectedClsdYear = '2569';
+
+  function extractClsdProjectYear(p) {
+    if (!p) return '2569';
+    if (p.target_year_be && /^\d{4}$/.test(String(p.target_year_be).trim())) {
+      return String(p.target_year_be).trim();
+    }
+    const tm = String(p.target_month || '');
+    const mTm = tm.match(/(25\d{2})/);
+    if (mTm) return mTm[1];
+    const wbs = String(p.wbs || p.id || '');
+    const mWbs = wbs.match(/^I-(\d{2})-/i);
+    if (mWbs) return '25' + mWbs[1];
+    return String(new Date().getFullYear() + 543);
+  }
+
+  function populateClsdYearOptions() {
+    const sel = el('clsdYearFilterSelect');
+    if (!sel) return;
+    const currentBe = String(new Date().getFullYear() + 543);
+    const years = new Set(['2570', '2569', '2568', currentBe]);
+    allProjects.forEach(p => {
+      const y = extractClsdProjectYear(p);
+      if (y) years.add(y);
+    });
+    const sorted = Array.from(years).sort((a, b) => Number(b) - Number(a));
+    if (selectedClsdYear !== 'all' && !years.has(selectedClsdYear)) {
+      selectedClsdYear = 'all';
+    }
+    sel.innerHTML = sorted.map(y => {
+      const label = y === '2569' ? `ปี ${y} (ปีปัจจุบัน)` : `ปี ${y}`;
+      return `<option value="${y}" style="color:#1e293b;">${label}</option>`;
+    }).join('') + `<option value="all" style="color:#1e293b;">ทุกปี (ทั้งหมด)</option>`;
+    sel.value = selectedClsdYear;
+  }
+
+  function setYearFilter(yearVal) {
+    selectedClsdYear = yearVal ? String(yearVal) : 'all';
+    const sel = el('clsdYearFilterSelect');
+    if (sel && sel.value !== selectedClsdYear) {
+      populateClsdYearOptions();
+      sel.value = selectedClsdYear;
+    }
+    renderProjectsCardsAndDirectory();
+  }
+
   // --------------------------------------------------------------------------
   // Render Hub Cards & Directory Table
   // --------------------------------------------------------------------------
   function renderProjectsCardsAndDirectory() {
+    populateClsdYearOptions();
     const sidebarBadge = el('badgeClsdCount');
     if (sidebarBadge) sidebarBadge.textContent = allProjects.length;
 
@@ -1342,10 +1389,14 @@ window.CLSDClosing = (function () {
     const query = (el('clsdHubSearchInput')?.value || '').trim().toLowerCase();
     const filterVal = el('clsdHubStatusFilter')?.value || 'ALL';
 
+    const yearScopedProjects = (selectedClsdYear && selectedClsdYear !== 'all')
+      ? allProjects.filter(p => extractClsdProjectYear(p) === selectedClsdYear)
+      : allProjects;
+
     let readyCount = 0, deficitCount = 0, missingCount = 0;
     let c1 = 0, c2 = 0, c3 = 0, c4 = 0, c5 = 0, cReady = 0;
 
-    allProjects.forEach(p => {
+    yearScopedProjects.forEach(p => {
       const sInfo = getProjectStatusInfo(p);
       if (sInfo.key === 'STATUS_1') c1++;
       else if (sInfo.key === 'STATUS_2') c2++;
@@ -1360,12 +1411,12 @@ window.CLSDClosing = (function () {
       if ((p.materials_summary?.need_withdraw_count || 0) > 0) missingCount++;
     });
 
-    if (el('clsdHubTotalCount')) el('clsdHubTotalCount').textContent = allProjects.length;
+    if (el('clsdHubTotalCount')) el('clsdHubTotalCount').textContent = yearScopedProjects.length;
     if (el('clsdHubReadyCount')) el('clsdHubReadyCount').textContent = readyCount;
     if (el('clsdHubDeficitCount')) el('clsdHubDeficitCount').textContent = deficitCount;
     if (el('clsdHubMissingCount')) el('clsdHubMissingCount').textContent = missingCount;
 
-    if (el('clsdCountStatusAll')) el('clsdCountStatusAll').textContent = allProjects.length;
+    if (el('clsdCountStatusAll')) el('clsdCountStatusAll').textContent = yearScopedProjects.length;
     if (el('clsdCountStatus1')) el('clsdCountStatus1').textContent = c1;
     if (el('clsdCountStatus2')) el('clsdCountStatus2').textContent = c2;
     if (el('clsdCountStatus3')) el('clsdCountStatus3').textContent = c3;
@@ -1374,10 +1425,10 @@ window.CLSDClosing = (function () {
     if (el('clsdCountStatusReady')) el('clsdCountStatusReady').textContent = cReady;
 
     try {
-      window.dispatchEvent(new CustomEvent('clsd-projects-updated', { detail: { total: allProjects.length, closedCount: c5 } }));
+      window.dispatchEvent(new CustomEvent('clsd-projects-updated', { detail: { total: allProjects.length, closedCount: c5, year: selectedClsdYear } }));
     } catch (_) { }
 
-    let filtered = allProjects.filter(p => {
+    let filtered = yearScopedProjects.filter(p => {
       const k = getProjectStatusInfo(p).key;
       if (filterVal === 'READY') return k === 'READY' || k === 'STATUS_5';
       if (filterVal === 'DEFICIT') return !!(p.budget_summary && p.budget_summary.is_deficit);
@@ -2777,6 +2828,7 @@ ${lines || '    - ไม่มีรายการโอนงบประม�
     switchTab,
     setProjectsViewMode,
     setStatusFilter,
+    setYearFilter,
     selectProjectById,
     openUploadModal,
     handleConfirmUpload,
@@ -2835,6 +2887,7 @@ ${lines || '    - ไม่มีรายการโอนงบประม�
           name: p.name || '',
           officer: p.officer || '',
           targetMonth: p.target_month || '',
+          yearBe: extractClsdProjectYear(p),
           statusKey: info.key,
           statusLabel: info.label,
           shortLabel: info.shortLabel || info.label,

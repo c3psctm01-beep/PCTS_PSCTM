@@ -562,7 +562,7 @@
       </div>
 
       <!-- KPI 4: CLSD SAP Closing Status -->
-      <div class="kpi-card emerald kpi-interactive" id="kpiClsdCard" onclick="if(window.switchToViewSection) window.switchToViewSection('clsd-closing-view')" title="คลิกเพื่อดูรายละเอียดสถานะการปิดงานก่อสร้างบัญชี SAP (CLSD)">
+      <div class="kpi-card emerald kpi-interactive" id="kpiClsdCard" onclick="if(window.CLSDClosing && window.CLSDClosing.setYearFilter && window.psctmDashboard){ window.CLSDClosing.setYearFilter(window.psctmDashboard.getState().selectedYear || 'all'); } if(window.switchToViewSection) window.switchToViewSection('clsd-closing-view')" title="คลิกเพื่อดูรายละเอียดสถานะการปิดงานก่อสร้างบัญชี SAP (CLSD)">
         <div class="kpi-info">
           <span class="kpi-title">ปิดงานบัญชี SAP (CLSD)</span>
           <span class="kpi-value" id="kpiClsdStatus">0 / 0 โครงการ</span>
@@ -2706,6 +2706,15 @@
                             </div>
                         </div>
                         <div class="clsd-top-actions">
+                            <div class="clsd-year-picker-wrap" style="display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,0.16);border:1px solid rgba(255,255,255,0.32);border-radius:10px;padding:4px 10px;">
+                                <i class="fa-regular fa-calendar" style="color:#fde68a;font-size:13px;"></i>
+                                <select id="clsdYearFilterSelect" aria-label="เลือกปีปิดงานก่อสร้าง" onchange="if(window.CLSDClosing && window.CLSDClosing.setYearFilter) window.CLSDClosing.setYearFilter(this.value)" style="background:transparent;color:#ffffff;border:none;outline:none;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;padding-right:4px;">
+                                    <option value="2570" style="color:#1e293b;">ปี 2570</option>
+                                    <option value="2569" selected style="color:#1e293b;">ปี 2569 (ปีปัจจุบัน)</option>
+                                    <option value="2568" style="color:#1e293b;">ปี 2568</option>
+                                    <option value="all" style="color:#1e293b;">ทุกปี (ทั้งหมด)</option>
+                                </select>
+                            </div>
                             <div id="clsdCloudSyncBadge" class="clsd-sync-badge" onclick="window.CLSDClosing.openSupabaseModal()" title="คลิกดูสถานะการเชื่อมต่อ Supabase Cloud">
                                 <span class="clsd-sync-dot"></span>
                                 <span id="clsdCloudSyncText">Supabase Sync</span>
@@ -5615,7 +5624,7 @@
     <script src="psctm-validator.js?v=3"></script>
     <script src="psctm-parser.js?v=3"></script>
     <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
-    <script src="psctm-dashboard.js?v=19"></script>
+    <script src="psctm-dashboard.js?v=20"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
     <script src="app.js?v=35"></script>
@@ -5624,7 +5633,7 @@
     <script src="disbursement.js?v=2"></script>
     <script src="ai-chat.js?v=2"></script>
     <script src="work-report.js?v=5"></script>
-    <script src="clsd-closing.js?v=4"></script>
+    <script src="clsd-closing.js?v=5"></script>
     <script src="mobile-nav.js?v=2"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {
