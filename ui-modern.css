@@ -1296,30 +1296,48 @@
     }
 
     /* ---------------- 11. Unified Dashboard Export Dropdown & Compact Progress Row ---------------- */
+    #psctm-dashboard-view .app-header {
+        overflow: visible !important;
+        z-index: 40 !important;
+    }
+
+    #psctm-dashboard-view .app-header::before {
+        border-radius: var(--radius-lg, 16px) var(--radius-lg, 16px) 0 0;
+    }
+
     .export-dropdown-wrap {
         position: relative;
         display: inline-flex;
+        z-index: 50;
     }
 
     .export-dropdown-menu {
         position: absolute;
         top: calc(100% + 8px);
         right: 0;
-        min-width: 265px;
-        background: var(--bg-card, #ffffff);
-        border: 1px solid var(--pea-border-hairline, rgba(148, 163, 184, 0.25));
+        min-width: 275px;
+        background: #ffffff !important;
+        color: #0f172a !important;
+        border: 1px solid rgba(148, 163, 184, 0.35) !important;
         border-radius: 14px;
-        box-shadow: 0 14px 36px -8px rgba(15, 23, 42, 0.2), 0 4px 10px -2px rgba(15, 23, 42, 0.08);
+        box-shadow: 0 18px 40px -8px rgba(15, 23, 42, 0.24), 0 4px 12px -2px rgba(15, 23, 42, 0.1) !important;
         padding: 6px;
         display: none;
         flex-direction: column;
         gap: 3px;
-        z-index: 1200;
+        z-index: 2500 !important;
         animation: pctsDropdownFade 0.16s ease-out;
     }
 
+    [data-theme="dark"] .export-dropdown-menu {
+        background: #1e293b !important;
+        color: #f8fafc !important;
+        border-color: rgba(148, 163, 184, 0.28) !important;
+        box-shadow: 0 18px 40px -8px rgba(0, 0, 0, 0.55) !important;
+    }
+
     .export-dropdown-wrap.open .export-dropdown-menu {
-        display: flex;
+        display: flex !important;
     }
 
     @keyframes pctsDropdownFade {
@@ -1332,23 +1350,29 @@
         display: flex;
         align-items: center;
         gap: 11px;
-        padding: 10px 12px;
-        border: none;
-        background: transparent;
+        padding: 10px 12px !important;
+        border: none !important;
+        background: transparent !important;
         border-radius: 10px;
         text-align: left;
         cursor: pointer;
         font-family: inherit;
-        color: var(--text-primary, #1e293b);
+        color: #0f172a !important;
         transition: background 0.14s ease;
+        height: auto !important;
+        min-height: 44px;
+    }
+
+    [data-theme="dark"] .export-dropdown-item {
+        color: #f8fafc !important;
     }
 
     .export-dropdown-item:hover {
-        background: rgba(116, 44, 129, 0.08);
+        background: rgba(116, 44, 129, 0.09) !important;
     }
 
     [data-theme="dark"] .export-dropdown-item:hover {
-        background: rgba(168, 85, 247, 0.16);
+        background: rgba(168, 85, 247, 0.2) !important;
     }
 
     .export-dropdown-item i {
@@ -1361,19 +1385,31 @@
     .export-dropdown-item span {
         display: flex;
         flex-direction: column;
-        gap: 1px;
+        gap: 2px;
+        min-width: 0;
     }
 
     .export-dropdown-item strong {
         font-size: 13px;
         font-weight: 700;
         line-height: 1.3;
+        color: #0f172a !important;
+        white-space: nowrap;
+    }
+
+    [data-theme="dark"] .export-dropdown-item strong {
+        color: #f8fafc !important;
     }
 
     .export-dropdown-item small {
         font-size: 11px;
-        color: var(--text-muted, #64748b);
+        color: #475569 !important;
         line-height: 1.25;
+        white-space: normal;
+    }
+
+    [data-theme="dark"] .export-dropdown-item small {
+        color: #cbd5e1 !important;
     }
 
     .progress-status-row {
