@@ -2015,7 +2015,12 @@ window.downloadSelectedReportPDF = function () {
     const loadingModal = document.getElementById('pdfLoadingModal');
     if (loadingModal) loadingModal.style.display = 'flex';
 
-    setTimeout(async () => {
+    const prevScrollX = window.scrollX || 0;
+    const prevScrollY = window.scrollY || 0;
+    const mainContentEl = document.querySelector('.main-content');
+    const prevMainScrollTop = mainContentEl ? mainContentEl.scrollTop : 0;
+
+    requestAnimationFrame(() => setTimeout(async () => {
         try {
             if (typeof window.ensureHtml2Pdf === 'function') {
                 await window.ensureHtml2Pdf();
@@ -2029,13 +2034,16 @@ window.downloadSelectedReportPDF = function () {
                 return;
             }
 
-            // Create off-screen sandbox wrapper (keep inner target opacity: 1 so html2canvas renders full color, never blank!)
+            window.scrollTo(0, 0);
+            if (mainContentEl) mainContentEl.scrollTop = 0;
+
+            // Create off-screen sandbox wrapper (inner target fits exact A4 Landscape inner width 277mm = 1046px)
             const container = document.createElement('div');
             container.id = 'pdf-render-sandbox';
             container.style.position = 'fixed';
             container.style.left = '-15000px';
             container.style.top = '0';
-            container.style.width = '1140px';
+            container.style.width = '1046px';
             container.style.zIndex = '-1';
             container.style.pointerEvents = 'none';
             container.style.backgroundColor = '#ffffff';
@@ -2045,15 +2053,16 @@ window.downloadSelectedReportPDF = function () {
                 <style>
                     ${report.stylesCss}
                     #pdf-render-target.report-page-container {
-                        max-width: 1120px !important;
-                        width: 1120px !important;
-                        padding: 12px 16px !important;
+                        max-width: 100% !important;
+                        width: 100% !important;
+                        padding: 8px 10px !important;
                         margin: 0 !important;
                         background: #ffffff !important;
                         color: #1e293b !important;
                         box-shadow: none !important;
                         opacity: 1 !important;
                         visibility: visible !important;
+                        box-sizing: border-box !important;
                     }
                 </style>
                 <div id="pdf-render-target" class="report-page-container">
@@ -2077,25 +2086,58 @@ window.downloadSelectedReportPDF = function () {
                             }
                             resolve();
                         };
-                        setTimeout(resolve, 3000);
+                        setTimeout(resolve, 2500);
                     });
                 });
                 await Promise.all(imgPromises);
             }
 
+            const fastIgnoreElements = (el) => {
+                if (!el || !el.tagName) return false;
+                if (el === document.documentElement || el === document.head || el === document.body) return false;
+                if (el.closest && el.closest('.html2pdf__overlay')) return false;
+                if (el.classList && el.classList.contains('html2pdf__overlay')) return false;
+                const tag = el.tagName;
+                if (tag === 'SCRIPT' || tag === 'NOSCRIPT' || tag === 'STYLE') return true;
+                if (tag === 'LINK') {
+                    const rel = (el.getAttribute('rel') || '').toLowerCase();
+                    const href = el.getAttribute('href') || '';
+                    if (rel === 'stylesheet' && !href.includes('fonts.googleapis.com') && !href.includes('font-awesome')) return true;
+                    return false;
+                }
+                if (
+                    el.id === 'pdf-render-sandbox' ||
+                    el.id === 'pdfLoadingModal' ||
+                    el.id === 'aiFabBtn' ||
+                    (el.classList && (
+                        el.classList.contains('app-container') ||
+                        el.classList.contains('modal') ||
+                        el.classList.contains('modal-overlay') ||
+                        el.classList.contains('toast-container') ||
+                        el.classList.contains('sidebar-backdrop') ||
+                        el.classList.contains('mascot-widget') ||
+                        el.classList.contains('chatbox-container')
+                    ))
+                ) {
+                    return true;
+                }
+                return false;
+            };
+
             const cleanProjectName = (p.name || 'Project').replace(/[\\/:*?"<>|]/g, '_').trim();
             const opt = {
-                margin: [10, 10, 10, 10],
+                margin: [8, 10, 8, 10],
                 filename: `รายงาน_${cleanProjectName}.pdf`,
-                image: { type: 'jpeg', quality: 0.95 },
+                image: { type: 'jpeg', quality: 0.92 },
                 html2canvas: {
-                    scale: 2,
+                    scale: 1.65,
+                    logging: false,
                     useCORS: true,
                     allowTaint: true,
                     backgroundColor: '#ffffff',
                     scrollY: 0,
                     scrollX: 0,
-                    windowWidth: 1160
+                    ignoreElements: fastIgnoreElements
                 },
                 jsPDF: {
                     unit: 'mm',
@@ -2119,9 +2161,11 @@ window.downloadSelectedReportPDF = function () {
             if (container && container.parentNode) {
                 container.parentNode.removeChild(container);
             }
+            window.scrollTo(prevScrollX, prevScrollY);
+            if (mainContentEl) mainContentEl.scrollTop = prevMainScrollTop;
             if (loadingModal) loadingModal.style.display = 'none';
         }
-    }, 150);
+    }, 30));
 };
 
 })();

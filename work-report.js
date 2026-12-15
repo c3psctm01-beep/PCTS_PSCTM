@@ -1135,7 +1135,12 @@
         const loadingModal = document.getElementById('pdfLoadingModal');
         if (loadingModal) loadingModal.style.display = 'flex';
 
-        setTimeout(async () => {
+        const prevScrollX = window.scrollX || 0;
+        const prevScrollY = window.scrollY || 0;
+        const mainContentEl = document.querySelector('.main-content');
+        const prevMainScrollTop = mainContentEl ? mainContentEl.scrollTop : 0;
+
+        requestAnimationFrame(() => setTimeout(async () => {
             try {
                 if (typeof window.ensureHtml2Pdf === 'function') {
                     await window.ensureHtml2Pdf();
@@ -1143,8 +1148,11 @@
                 if (typeof html2pdf === 'undefined') {
                     throw new Error('ไม่สามารถโหลดไลบรารีสร้าง PDF ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่');
                 }
+                window.scrollTo(0, 0);
+                if (mainContentEl) mainContentEl.scrollTop = 0;
+
                 const isPortrait = payload.orientation === 'portrait';
-                const containerWidth = isPortrait ? 800 : 1120;
+                const containerWidth = isPortrait ? 756 : 1046;
 
                 const container = document.createElement('div');
                 container.id = 'work-report-pdf-sandbox';
@@ -1161,15 +1169,16 @@
                     <style>
                         ${payload.stylesCss}
                         #work-report-pdf-target.report-page-container {
-                            max-width: ${containerWidth}px !important;
-                            width: ${containerWidth}px !important;
-                            padding: 12px 16px !important;
+                            max-width: 100% !important;
+                            width: 100% !important;
+                            padding: 8px 10px !important;
                             margin: 0 !important;
                             background: #ffffff !important;
                             color: #1e293b !important;
                             box-shadow: none !important;
                             opacity: 1 !important;
                             visibility: visible !important;
+                            box-sizing: border-box !important;
                         }
                     </style>
                     <div id="work-report-pdf-target" class="report-page-container">
@@ -1193,11 +1202,43 @@
                                 }
                                 resolve();
                             };
-                            setTimeout(resolve, 3000);
+                            setTimeout(resolve, 2500);
                         });
                     });
                     await Promise.all(imgPromises);
                 }
+
+                const fastIgnoreElements = (el) => {
+                    if (!el || !el.tagName) return false;
+                    if (el === document.documentElement || el === document.head || el === document.body) return false;
+                    if (el.closest && el.closest('.html2pdf__overlay')) return false;
+                    if (el.classList && el.classList.contains('html2pdf__overlay')) return false;
+                    const tag = el.tagName;
+                    if (tag === 'SCRIPT' || tag === 'NOSCRIPT' || tag === 'STYLE') return true;
+                    if (tag === 'LINK') {
+                        const rel = (el.getAttribute('rel') || '').toLowerCase();
+                        const href = el.getAttribute('href') || '';
+                        if (rel === 'stylesheet' && !href.includes('fonts.googleapis.com') && !href.includes('font-awesome')) return true;
+                        return false;
+                    }
+                    if (
+                        el.id === 'work-report-pdf-sandbox' ||
+                        el.id === 'pdfLoadingModal' ||
+                        el.id === 'aiFabBtn' ||
+                        (el.classList && (
+                            el.classList.contains('app-container') ||
+                            el.classList.contains('modal') ||
+                            el.classList.contains('modal-overlay') ||
+                            el.classList.contains('toast-container') ||
+                            el.classList.contains('sidebar-backdrop') ||
+                            el.classList.contains('mascot-widget') ||
+                            el.classList.contains('chatbox-container')
+                        ))
+                    ) {
+                        return true;
+                    }
+                    return false;
+                };
 
                 const cleanProjectName = (payload.project.name || 'Project').replace(/[\\/:*?"<>|]/g, '_').trim();
                 const dateTag = new Date().toISOString().split('T')[0];
@@ -1205,15 +1246,16 @@
                 const opt = {
                     margin: [8, 10, 8, 10],
                     filename: `รายงานผลการปฏิบัติงาน_${cleanProjectName}_${dateTag}.pdf`,
-                    image: { type: 'jpeg', quality: 0.95 },
+                    image: { type: 'jpeg', quality: 0.92 },
                     html2canvas: {
-                        scale: 2,
+                        scale: 1.65,
+                        logging: false,
                         useCORS: true,
                         allowTaint: true,
                         backgroundColor: '#ffffff',
                         scrollY: 0,
                         scrollX: 0,
-                        windowWidth: isPortrait ? 840 : 1160
+                        ignoreElements: fastIgnoreElements
                     },
                     jsPDF: {
                         unit: 'mm',
@@ -1237,9 +1279,11 @@
                 if (container && container.parentNode) {
                     container.parentNode.removeChild(container);
                 }
+                window.scrollTo(prevScrollX, prevScrollY);
+                if (mainContentEl) mainContentEl.scrollTop = prevMainScrollTop;
                 if (loadingModal) loadingModal.style.display = 'none';
             }
-        }, 150);
+        }, 30));
     };
 })();
 

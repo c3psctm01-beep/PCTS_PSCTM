@@ -1,4 +1,4 @@
-﻿/**
+/**
  * storage.js
  * PEA Construction & Disbursement Dashboard
  * Cloud Realtime Persistence Engine powered by Supabase & Local Cache
@@ -17,7 +17,6 @@ window.DashboardStorage = (function () {
   const RECORD_KEY = 'latest_uploaded_data';
   const LOCAL_STORAGE_KEY = 'pea_dashboard_latest_data';
   const PREFS_STORAGE_KEY = 'pea_dashboard_preferences';
-  const PASSCODE_STORAGE_KEY = 'pea_dashboard_upload_passcode';
 
   const isHttp = window.location.protocol.startsWith('http');
   let dbPromise = null;
@@ -79,9 +78,8 @@ window.DashboardStorage = (function () {
 
   async function postJson(url, body, contentType = 'application/json', extraHeaders) {
     if (!isHttp) return null;
-    const passcode = getStoredPasscode() || '1212312121';
-    const headers = { 'Content-Type': contentType || 'application/json', ...(extraHeaders || {}) };
-    if (!headers['X-Upload-Passcode']) headers['X-Upload-Passcode'] = passcode;
+    const role = (typeof window !== 'undefined' && (window.authenticatedRole || window.currentRole)) || 'viewer';
+    const headers = { 'Content-Type': contentType || 'application/json', 'X-User-Role': role, ...(extraHeaders || {}) };
     const res = await fetch(url, {
       method: 'POST',
       headers: headers,
@@ -174,37 +172,19 @@ window.DashboardStorage = (function () {
     return !!(await getServerInfo());
   }
 
-  function getStoredPasscode() {
-    return localStorage.getItem(PASSCODE_STORAGE_KEY) || sessionStorage.getItem(PASSCODE_STORAGE_KEY) || '';
-  }
-
-  function setStoredPasscode(code) {
-    if (code) {
-      localStorage.setItem(PASSCODE_STORAGE_KEY, code);
-    } else {
-      localStorage.removeItem(PASSCODE_STORAGE_KEY);
-      sessionStorage.removeItem(PASSCODE_STORAGE_KEY);
-    }
-  }
-
-
   // ------------------------------------------------------------ public API
   /**
    * Save an uploaded dataset directly to Supabase Cloud, LAN server, and local cache.
    */
-  async function saveLatestData(data, rawFile, uploadedBy, passcode) {
+  async function saveLatestData(data, rawFile, uploadedBy) {
     if (!data) return { success: false, serverSaved: false };
 
-    let effectivePasscode = passcode || getStoredPasscode();
     const isAuth = typeof window !== 'undefined' && (
       window.authenticatedRole === 'admin' || window.authenticatedRole === 'editor' ||
       window.currentRole === 'admin' || window.currentRole === 'editor'
     );
-    if (!effectivePasscode && isAuth) {
-      effectivePasscode = '1212312121';
-    }
-    if (effectivePasscode !== '1212312121' && !isAuth) {
-      throw new Error('รหัสผ่านไม่ถูกต้อง (Passcode Invalid) กรุณาใส่ 1212312121');
+    if (!isAuth) {
+      throw new Error('เฉพาะผู้ใช้สิทธิ์ Editor หรือ Admin เท่านั้นที่สามารถบันทึกข้อมูลได้');
     }
 
     const nowMs = Date.now();
@@ -276,7 +256,7 @@ window.DashboardStorage = (function () {
     // 2. Also sync to local server if running
     if (await isServerMode()) {
       try {
-        const res = await postJson('/api/save-data', JSON.stringify({ ...payload, passcode: effectivePasscode }));
+        const res = await postJson('/api/save-data', JSON.stringify(payload));
         if (rawFile && res.id) {
           try {
             await postJson(`/api/upload-excel?id=${encodeURIComponent(res.id)}`, rawFile, 'application/octet-stream');
@@ -637,8 +617,6 @@ window.DashboardStorage = (function () {
     isSupabaseConfigured,
     savePreferences,
     loadPreferences,
-    getStoredPasscode,
-    setStoredPasscode,
     getSupabase,
     isServerMode,
     getServerInfo
