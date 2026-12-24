@@ -2051,22 +2051,22 @@ window.downloadSelectedReportPDF = function () {
             container.style.overflow = 'visible';
 
             container.innerHTML = `
-                <style>
-                    ${report.stylesCss}
-                    #pdf-render-target.report-page-container {
-                        max-width: 100% !important;
-                        width: 100% !important;
-                        padding: 8px 10px !important;
-                        margin: 0 !important;
-                        background: #ffffff !important;
-                        color: #1e293b !important;
-                        box-shadow: none !important;
-                        opacity: 1 !important;
-                        visibility: visible !important;
-                        box-sizing: border-box !important;
-                    }
-                </style>
                 <div id="pdf-render-target" class="report-page-container">
+                    <style data-report-style="true">
+                        ${report.stylesCss}
+                        #pdf-render-target.report-page-container {
+                            max-width: 100% !important;
+                            width: 100% !important;
+                            padding: 8px 10px !important;
+                            margin: 0 !important;
+                            background: #ffffff !important;
+                            color: #1e293b !important;
+                            box-shadow: none !important;
+                            opacity: 1 !important;
+                            visibility: visible !important;
+                            box-sizing: border-box !important;
+                        }
+                    </style>
                     ${report.bodyContainerHtml}
                 </div>
             `;
@@ -2098,6 +2098,7 @@ window.downloadSelectedReportPDF = function () {
                 if (el === document.documentElement || el === document.head || el === document.body) return false;
                 if (el.closest && el.closest('.html2pdf__overlay')) return false;
                 if (el.classList && el.classList.contains('html2pdf__overlay')) return false;
+                if (el.hasAttribute && el.hasAttribute('data-report-style')) return false;
                 const tag = el.tagName;
                 if (tag === 'SCRIPT' || tag === 'NOSCRIPT' || tag === 'STYLE') return true;
                 if (tag === 'LINK') {
