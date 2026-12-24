@@ -1724,7 +1724,7 @@
 
                         <!-- Form Content -->
                         <div style="padding: 18px 20px;">
-                            <form id="editorForm" class="pea-form">
+                            <form id="editorForm" class="pea-form" novalidate>
                                 
                                 <!-- ข้อมูลผู้ตรวจงาน / ผู้อัปโหลดภาพ (แบบสรุปกระชับ พร้อมปุ่มแก้ไข) -->
                                 <div class="inspector-summary-pill" id="uploaderIdentityBox">
@@ -1756,19 +1756,19 @@
                                             <label style="font-size: 11.5px; font-weight: 600; color: var(--text-secondary); display: flex; align-items: center; gap: 5px; margin-bottom: 4px;">
                                                 <i class="fa-solid fa-hashtag" style="color: var(--pea-purple);"></i> รหัสพนักงาน *
                                             </label>
-                                            <input type="text" id="uploaderEmpId" name="uploaderEmpId" placeholder="เช่น 500xxx หรือ 515xxx" required style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12.5px; background: var(--bg-card); color: var(--text-primary); font-weight: 600;">
+                                            <input type="text" id="uploaderEmpId" name="uploaderEmpId" placeholder="เช่น 500xxx หรือ 515xxx" style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12.5px; background: var(--bg-card); color: var(--text-primary); font-weight: 600;">
                                         </div>
                                         <div>
                                             <label style="font-size: 11.5px; font-weight: 600; color: var(--text-secondary); display: flex; align-items: center; gap: 5px; margin-bottom: 4px;">
                                                 <i class="fa-solid fa-user" style="color: var(--pea-purple);"></i> ชื่อ - นามสกุล *
                                             </label>
-                                            <input type="text" id="uploaderFullName" name="uploaderFullName" placeholder="ชื่อ-นามสกุล ผู้ตรวจงาน" required style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12.5px; background: var(--bg-card); color: var(--text-primary); font-weight: 600;">
+                                            <input type="text" id="uploaderFullName" name="uploaderFullName" placeholder="ชื่อ-นามสกุล ผู้ตรวจงาน" style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12.5px; background: var(--bg-card); color: var(--text-primary); font-weight: 600;">
                                         </div>
                                         <div>
                                             <label style="font-size: 11.5px; font-weight: 600; color: var(--text-secondary); display: flex; align-items: center; gap: 5px; margin-bottom: 4px;">
                                                 <i class="fa-solid fa-briefcase" style="color: #F39C12;"></i> ตำแหน่ง / หน้าที่ *
                                             </label>
-                                            <input type="text" id="uploaderPosition" name="uploaderPosition" placeholder="เช่น วิศวกรควบคุมงาน (กฟภ.)" required style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12.5px; background: var(--bg-card); color: var(--text-primary); font-weight: 600;">
+                                            <input type="text" id="uploaderPosition" name="uploaderPosition" placeholder="เช่น วิศวกรควบคุมงาน (กฟภ.)" style="width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-color); font-size: 12.5px; background: var(--bg-card); color: var(--text-primary); font-weight: 600;">
                                         </div>
                                     </div>
                                     <div style="margin-top: 8px; font-size: 11px; color: #64748b; display: flex; align-items: center; gap: 6px;">
@@ -5640,7 +5640,7 @@
     <script src="psctm-dashboard.js?v=21"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=35"></script>
+    <script src="app.js?v=36"></script>
     <script src="pdf-report.js?v=3"></script>
     <script src="admin-users.js?v=2"></script>
     <script src="disbursement.js?v=2"></script>

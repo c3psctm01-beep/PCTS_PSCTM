@@ -4947,37 +4947,57 @@ document.getElementById('editorProjectSelect')?.addEventListener('change', funct
     }
 
     if (p && p.tasks) {
+        taskSelect._allTasks = p.tasks.map(t => ({
+            id: t.id,
+            name: t.name || '',
+            actual: (t.actual !== undefined && t.actual !== null && t.actual !== '') ? parseFloat(t.actual) : 0
+        }));
         if (countBadge) countBadge.textContent = `${p.tasks.length} รายการ`;
-        p.tasks.forEach(t => {
+        taskSelect._allTasks.forEach(t => {
             const opt = document.createElement('option');
             opt.value = t.id;
-            const curAct = (t.actual !== undefined && t.actual !== null && t.actual !== '') ? parseFloat(t.actual) : 0;
-            opt.text = `${t.name} (ปัจจุบัน: ${curAct.toFixed(2)}%)`;
-            opt.dataset.actual = curAct;
+            opt.text = `${t.name} (ปัจจุบัน: ${t.actual.toFixed(2)}%)`;
+            opt.dataset.actual = t.actual;
             opt.dataset.taskName = t.name;
             taskSelect.appendChild(opt);
         });
     } else {
+        taskSelect._allTasks = [];
         if (countBadge) countBadge.textContent = '0 รายการ';
     }
 });
 
-// Mobile task search / filter function
+// Mobile-compatible task search / filter (rebuilds <option> nodes so iOS Safari & Android Chrome filter properly)
 window.filterEditorTasks = function (query) {
     const taskSelect = document.getElementById('editorTaskSelect');
     if (!taskSelect) return;
+    const allTasks = Array.isArray(taskSelect._allTasks) ? taskSelect._allTasks : [];
     const q = (query || '').trim().toLowerCase();
-    let visibleCount = 0;
-    Array.from(taskSelect.options).forEach((opt, idx) => {
-        if (idx === 0) return; // Keep placeholder
-        const text = (opt.dataset.taskName || opt.text || '').toLowerCase();
-        const match = !q || text.includes(q);
-        opt.style.display = match ? '' : 'none';
-        if (match) visibleCount++;
+    const prevVal = taskSelect.value;
+
+    const matched = allTasks.filter(t => !q || t.name.toLowerCase().includes(q));
+    taskSelect.innerHTML = '<option value="" disabled selected>-- เลือกแผนงานย่อย --</option>';
+
+    matched.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t.id;
+        opt.text = `${t.name} (ปัจจุบัน: ${t.actual.toFixed(2)}%)`;
+        opt.dataset.actual = t.actual;
+        opt.dataset.taskName = t.name;
+        taskSelect.appendChild(opt);
     });
+
+    // Auto-select if user searched and narrowed down to 1 exact/unique match (e.g. "cscs")
+    if (q && matched.length === 1) {
+        taskSelect.value = String(matched[0].id);
+        taskSelect.dispatchEvent(new Event('change'));
+    } else if (prevVal && matched.some(t => String(t.id) === String(prevVal))) {
+        taskSelect.value = prevVal;
+    }
+
     const countBadge = document.getElementById('editorTaskCountBadge');
     if (countBadge) {
-        countBadge.textContent = q ? `พบ ${visibleCount} รายการ` : `${taskSelect.options.length - 1} รายการ`;
+        countBadge.textContent = q ? `พบ ${matched.length} รายการ` : `${allTasks.length} รายการ`;
     }
 };
 
@@ -5438,6 +5458,7 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
         if (actualVal !== "") {
             t.actual = parseFloat(actualVal);
         }
+        t.updatedAt = new Date().toISOString();
 
         if (!p.gallery) p.gallery = [];
 
@@ -5470,36 +5491,55 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                 console.warn('localStorage save warning:', lsErr);
             }
 
-            // Keep currentProjectViewData synchronized if user is in details view
+            // Keep currentProjectViewData synchronized and refresh detail view if active
             if (window.currentProjectViewData && window.currentProjectViewData.id === p.id) {
                 window.currentProjectViewData.gallery = p.gallery;
                 window.currentProjectViewData.tasks = p.tasks;
-                if (typeof window.renderGalleryTab === 'function') {
-                    window.renderGalleryTab(p, window.currentGalleryFilterTaskId || 'all');
-                }
-                if (typeof window.initProjectCalendar === 'function') {
-                    window.initProjectCalendar();
+                window.currentProjectViewData.status = p.status;
+                if (typeof window.viewProjectDetails === 'function') {
+                    window.viewProjectDetails(p.id);
+                } else {
+                    if (typeof window.renderGalleryTab === 'function') {
+                        window.renderGalleryTab(p, window.currentGalleryFilterTaskId || 'all');
+                    }
+                    if (typeof window.initProjectCalendar === 'function') {
+                        window.initProjectCalendar();
+                    }
                 }
             }
 
+            if (submitBtn) {
+                submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังซิงค์ขึ้น Cloud...';
+            }
+
+            let cloudSavedOk = true;
             try {
                 await saveProjects(p.id);
             } catch (saveErr) {
+                cloudSavedOk = false;
                 console.warn('Cloud sync note in editor submit:', saveErr);
             }
 
             window.renderTables();
+            if (typeof window.syncPsctmWithLiveProjects === 'function') {
+                window.syncPsctmWithLiveProjects({ projects: projects, render: true, force: true });
+            }
 
             // แจ้งเตือนความสำเร็จด้วย Toastify สวยงาม ไม่ขัดจังหวะหน้าจอ (หรือ fallback เป็น alert)
+            const toastMsg = cloudSavedOk
+                ? `✅ บันทึกรายงาน "${t.name}" (${(parseFloat(t.actual) || 0).toFixed(2)}%) เรียบร้อยแล้ว!`
+                : `⚠️ บันทึกในเครื่องแล้ว แต่ซิงค์ Cloud ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่`;
             if (typeof Toastify === 'function') {
                 Toastify({
-                    text: `✅ บันทึกรายงานความก้าวหน้าแผนงาน "${t.name}" เรียบร้อยแล้ว!`,
-                    duration: 3500,
+                    text: toastMsg,
+                    duration: cloudSavedOk ? 3500 : 5500,
                     close: true,
                     gravity: 'top',
                     position: 'right',
                     style: {
-                        background: 'linear-gradient(135deg, #10B981, #059669)',
+                        background: cloudSavedOk
+                            ? 'linear-gradient(135deg, #10B981, #059669)'
+                            : 'linear-gradient(135deg, #F59E0B, #D97706)',
                         borderRadius: '8px',
                         fontFamily: "'Prompt', 'Sarabun', sans-serif",
                         fontSize: '13px',
@@ -5507,7 +5547,7 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                     }
                 }).showToast();
             } else {
-                alert(`บันทึกรายงานความก้าวหน้าแผนงาน "${t.name}" เรียบร้อยแล้ว!`);
+                alert(toastMsg);
             }
             addAppNotification(`🔔 มีการรายงานความก้าวหน้าโครงการ "${p.name}" แผนงาน "${t.name}" (Actual: ${t.actual}%)`, 'success', p.id);
 
@@ -5518,9 +5558,19 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                 if (prevArea) prevArea.innerHTML = '';
             }
 
+            const lastProjectId = projectId;
             document.getElementById('editorForm').reset();
+            if (typeof window.syncUploaderIdentityFields === 'function') {
+                window.syncUploaderIdentityFields(true);
+            }
             if (typeof window.setEditorDatePreset === 'function') {
                 window.setEditorDatePreset('today');
+            }
+            // Keep project selected and refresh task dropdown with updated % values
+            const projSelAfter = document.getElementById('editorProjectSelect');
+            if (projSelAfter && lastProjectId) {
+                projSelAfter.value = lastProjectId;
+                projSelAfter.dispatchEvent(new Event('change'));
             }
 
             const edInput = document.getElementById('taskActualInput');
@@ -5561,7 +5611,11 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
             // ตรวจสอบการเปิดใช้งานลายน้ำ (ไม่ระบุ GPS)
             const isWatermarkEnabled = document.getElementById('enableGpsWatermark') ? document.getElementById('enableGpsWatermark').checked : true;
 
-            for (const item of photosToProcess) {
+            for (let photoIdx = 0; photoIdx < photosToProcess.length; photoIdx++) {
+                const item = photosToProcess[photoIdx];
+                if (submitBtn) {
+                    submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> กำลังอัปโหลดรูปที่ ${photoIdx + 1}/${photosToProcess.length}...`;
+                }
                 try {
                     let sourceDataUrl = item.dataUrl;
                     if (!sourceDataUrl && item.file) {
@@ -5640,7 +5694,7 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                                 }
                             })();
 
-                            const timeoutPromise = new Promise(resolve => setTimeout(() => resolve(null), 3500));
+                            const timeoutPromise = new Promise(resolve => setTimeout(() => resolve(null), 12000));
                             const storageUrl = await Promise.race([uploadPromise, timeoutPromise]);
                             if (storageUrl) {
                                 finalPhotoUrl = storageUrl;
