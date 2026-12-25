@@ -569,7 +569,7 @@
                     </div>
                     <div style="text-align: right; font-size: 11px; color: #64748b;">
                         วันที่ออกรายงาน: ${new Date().toLocaleDateString('th-TH')}<br>
-                        ระบบ PCTS Version 4.0
+                        ระบบ PCTS Version 5.0
                     </div>
                 </div>
 
@@ -669,7 +669,7 @@
         if (!targetProj) return;
 
         const info = window.calculateProjectContractInfo(targetProj, 0);
-        const text = `[สรุปสถานะสัญญา & ค่าปรับ PCTS 4.0]
+        const text = `[สรุปสถานะสัญญา & ค่าปรับ PCTS 5.0]
 โครงการ: ${targetProj.name}
 ผู้รับจ้าง: ${targetProj.contractor || 'กฟภ.'}
 วงเงินสัญญา: ฿${info.contractValue.toLocaleString()} บาท

@@ -1,6 +1,6 @@
 {
-  "name": "PEA Construction Tracking System",
-  "short_name": "PCTS PEA",
+  "name": "PEA Construction Tracking System (Ver. 5.0)",
+  "short_name": "PCTS PEA 5.0",
   "description": "ระบบติดตามและบริหารโครงการก่อสร้างสถานีไฟฟ้า การไฟฟ้าส่วนภูมิภาค",
   "start_url": "./index.html",
   "display": "standalone",

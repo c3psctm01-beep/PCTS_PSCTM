@@ -295,4 +295,220 @@
             appendMessage('เกิดข้อผิดพลาดในการเชื่อมต่อเครือข่าย กรุณาลองใหม่อีกครั้งครับ', 'bot');
         }
     }
+
+    // =========================================================================
+    // Draggable & Hideable Mascot Controller (Mouse + Touch + Viewport Clamped)
+    // =========================================================================
+    const MASCOT_POS_KEY = 'pcts_mascot_pos_v1';
+    const MASCOT_HIDE_KEY = 'pcts_mascot_hidden_v1';
+
+    function getMascotSafeBounds(widget) {
+        const w = (widget && widget.offsetWidth) || 58;
+        const h = (widget && widget.offsetHeight) || 58;
+        const isMobile = window.innerWidth <= 768;
+        const minX = 8;
+        const maxX = Math.max(minX, window.innerWidth - w - 8);
+        const minY = isMobile ? 62 : 12;
+        const bottomReserve = isMobile ? 84 : 14;
+        const maxY = Math.max(minY, window.innerHeight - h - bottomReserve);
+        return { minX, maxX, minY, maxY, w, h };
+    }
+
+    function applyMascotPosition(widget, leftPx, topPx, save = false) {
+        if (!widget) return;
+        const b = getMascotSafeBounds(widget);
+        const clampedX = Math.min(b.maxX, Math.max(b.minX, Math.round(leftPx)));
+        const clampedY = Math.min(b.maxY, Math.max(b.minY, Math.round(topPx)));
+
+        widget.classList.add('has-custom-pos');
+        widget.style.left = `${clampedX}px`;
+        widget.style.top = `${clampedY}px`;
+
+        if (save && window.innerWidth > 0 && window.innerHeight > 0) {
+            try {
+                localStorage.setItem(MASCOT_POS_KEY, JSON.stringify({
+                    xRatio: clampedX / window.innerWidth,
+                    yRatio: clampedY / window.innerHeight
+                }));
+            } catch (_) { }
+        }
+        syncChatboxNearMascot(widget);
+    }
+
+    function syncChatboxNearMascot(widget) {
+        const chatbox = document.getElementById('chatboxPanel');
+        if (!chatbox || !widget || !widget.classList.contains('has-custom-pos')) return;
+        const rect = widget.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) return;
+
+        const isMobile = window.innerWidth <= 768;
+        if (isMobile) {
+            chatbox.style.left = '';
+            chatbox.style.right = '16px';
+            chatbox.style.top = '';
+            chatbox.style.bottom = '86px';
+            return;
+        }
+
+        const panelW = 365;
+        const panelH = 490;
+        let left = rect.right - panelW;
+        if (rect.left < window.innerWidth / 2) {
+            left = rect.left;
+        }
+        left = Math.max(12, Math.min(window.innerWidth - panelW - 12, left));
+
+        let top = rect.top - panelH - 12;
+        if (top < 16) {
+            top = Math.min(window.innerHeight - panelH - 12, rect.bottom + 12);
+        }
+        top = Math.max(12, top);
+
+        chatbox.style.right = 'auto';
+        chatbox.style.bottom = 'auto';
+        chatbox.style.left = `${Math.round(left)}px`;
+        chatbox.style.top = `${Math.round(top)}px`;
+    }
+
+    window.hideMascotWidget = function (e) {
+        if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        document.body.classList.add('mascot-user-hidden');
+        const chatbox = document.getElementById('chatboxPanel');
+        if (chatbox) chatbox.style.display = 'none';
+        const restoreTab = document.getElementById('mascotRestoreTab');
+        if (restoreTab) restoreTab.style.display = 'inline-flex';
+        try {
+            localStorage.setItem(MASCOT_HIDE_KEY, '1');
+        } catch (_) { }
+    };
+
+    window.showMascotWidget = function (e) {
+        if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        document.body.classList.remove('mascot-user-hidden');
+        const restoreTab = document.getElementById('mascotRestoreTab');
+        if (restoreTab) restoreTab.style.display = 'none';
+        try {
+            localStorage.removeItem(MASCOT_HIDE_KEY);
+        } catch (_) { }
+    };
+
+    function initMascotDragAndVisibility() {
+        const widget = document.getElementById('mascotWidget') || document.querySelector('.mascot-widget');
+        const restoreTab = document.getElementById('mascotRestoreTab');
+        if (!widget || widget.dataset.dragBound === '1') return;
+        widget.dataset.dragBound = '1';
+
+        // 1. Restore saved hidden state
+        try {
+            if (localStorage.getItem(MASCOT_HIDE_KEY) === '1') {
+                document.body.classList.add('mascot-user-hidden');
+                if (restoreTab) restoreTab.style.display = 'inline-flex';
+            }
+        } catch (_) { }
+
+        // 2. Restore saved position
+        try {
+            const rawPos = localStorage.getItem(MASCOT_POS_KEY);
+            if (rawPos) {
+                const parsed = JSON.parse(rawPos);
+                if (typeof parsed.xRatio === 'number' && typeof parsed.yRatio === 'number') {
+                    applyMascotPosition(widget, parsed.xRatio * window.innerWidth, parsed.yRatio * window.innerHeight, false);
+                }
+            }
+        } catch (_) { }
+
+        // 3. Pointer drag + tap detection
+        let activePointerId = null;
+        let startX = 0, startY = 0;
+        let originLeft = 0, originTop = 0;
+        let dragged = false;
+
+        widget.addEventListener('pointerdown', (e) => {
+            if (e.target && e.target.closest && e.target.closest('.mascot-hide-btn')) return;
+            if (e.button !== undefined && e.button !== 0) return;
+
+            const rect = widget.getBoundingClientRect();
+            activePointerId = e.pointerId;
+            startX = e.clientX;
+            startY = e.clientY;
+            originLeft = rect.left;
+            originTop = rect.top;
+            dragged = false;
+
+            try { widget.setPointerCapture(e.pointerId); } catch (_) { }
+        });
+
+        widget.addEventListener('pointermove', (e) => {
+            if (activePointerId === null || e.pointerId !== activePointerId) return;
+            const dx = e.clientX - startX;
+            const dy = e.clientY - startY;
+
+            if (!dragged && Math.hypot(dx, dy) > 6) {
+                dragged = true;
+                widget.classList.add('is-dragging');
+            }
+            if (dragged) {
+                e.preventDefault();
+                applyMascotPosition(widget, originLeft + dx, originTop + dy, false);
+            }
+        });
+
+        const finishPointer = (e) => {
+            if (activePointerId === null || (e && e.pointerId !== undefined && e.pointerId !== activePointerId)) return;
+            try { widget.releasePointerCapture(activePointerId); } catch (_) { }
+            activePointerId = null;
+            widget.classList.remove('is-dragging');
+
+            if (dragged) {
+                const rect = widget.getBoundingClientRect();
+                // Magnetic edge snap on mobile so it stays neat along left/right screen edge
+                let finalLeft = rect.left;
+                if (window.innerWidth <= 768) {
+                    const mid = window.innerWidth / 2;
+                    finalLeft = (rect.left + rect.width / 2 < mid) ? 10 : (window.innerWidth - rect.width - 10);
+                }
+                applyMascotPosition(widget, finalLeft, rect.top, true);
+            } else {
+                // Normal tap/click -> toggle AI chatbox
+                if (!(e.target && e.target.closest && e.target.closest('.mascot-hide-btn'))) {
+                    window.toggleChatbox();
+                    syncChatboxNearMascot(widget);
+                }
+            }
+        };
+
+        widget.addEventListener('pointerup', finishPointer);
+        widget.addEventListener('pointercancel', () => {
+            activePointerId = null;
+            dragged = false;
+            widget.classList.remove('is-dragging');
+        });
+
+        // Re-clamp inside viewport on window resize / phone rotation
+        window.addEventListener('resize', () => {
+            if (!widget.classList.contains('has-custom-pos')) return;
+            try {
+                const rawPos = localStorage.getItem(MASCOT_POS_KEY);
+                if (rawPos) {
+                    const parsed = JSON.parse(rawPos);
+                    applyMascotPosition(widget, parsed.xRatio * window.innerWidth, parsed.yRatio * window.innerHeight, false);
+                    return;
+                }
+            } catch (_) { }
+            const rect = widget.getBoundingClientRect();
+            applyMascotPosition(widget, rect.left, rect.top, false);
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initMascotDragAndVisibility);
+    } else {
+        initMascotDragAndVisibility();
+    }
 })();
