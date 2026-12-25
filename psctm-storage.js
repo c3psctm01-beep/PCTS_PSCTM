@@ -188,10 +188,9 @@ window.DashboardStorage = (function () {
     }
 
     const nowMs = Date.now();
-    const nowText = new Date().toLocaleDateString('th-TH', {
-      year: 'numeric', month: 'long', day: 'numeric',
-      hour: '2-digit', minute: '2-digit'
-    });
+    const nowText = typeof window.formatDateTimeBE === 'function'
+      ? window.formatDateTimeBE(new Date())
+      : new Date().toLocaleDateString('th-TH', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
     const uploadId = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 15);
 
     const payload = {
@@ -507,10 +506,9 @@ window.DashboardStorage = (function () {
       if (sb) {
         try {
           const nowMs = Date.now();
-          const nowText = new Date().toLocaleDateString('th-TH', {
-            year: 'numeric', month: 'long', day: 'numeric',
-            hour: '2-digit', minute: '2-digit'
-          });
+          const nowText = typeof window.formatDateTimeBE === 'function'
+            ? window.formatDateTimeBE(new Date())
+            : new Date().toLocaleDateString('th-TH', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
           await sb
             .from(getTableName())
             .upsert({

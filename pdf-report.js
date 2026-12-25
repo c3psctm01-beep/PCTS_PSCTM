@@ -56,8 +56,12 @@ window.buildReportPayload = function (selected) {
     const actualVal = parseFloat(progress.actual) || 0;
     const varianceVal = (actualVal - planVal).toFixed(2);
     const isAhead = parseFloat(varianceVal) >= 0;
-    const today = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
-    const printTimestamp = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const today = typeof window.formatDateBE === 'function'
+        ? window.formatDateBE(new Date())
+        : new Date().toLocaleDateString('th-TH', { year: 'numeric', month: '2-digit', day: '2-digit' });
+    const printTimestamp = typeof window.formatDateTimeBE === 'function'
+        ? window.formatDateTimeBE(new Date())
+        : new Date().toLocaleDateString('th-TH', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 
     // --- TEMPORARY RENDER TRICK FOR HIDDEN TABS ---
     const tabSCurve = document.getElementById('tabSCurve');
@@ -514,7 +518,7 @@ window.buildReportPayload = function (selected) {
                 </tr>
                 <tr>
                     <td class="label-cell">ระยะเวลาโครงการ</td>
-                    <td class="value-cell">${p.duration || '-'} (${p.startDate || '-'} ถึง ${p.endDate || '-'})</td>
+                    <td class="value-cell">${typeof window.formatTextDatesBE === 'function' ? window.formatTextDatesBE(p.duration || '-') : (p.duration || '-')} (${typeof window.formatDateBE === 'function' ? window.formatDateBE(p.startDate) : (p.startDate || '-')} ถึง ${typeof window.formatDateBE === 'function' ? window.formatDateBE(p.endDate) : (p.endDate || '-')})</td>
                     <td class="label-cell">สถานะปัจจุบัน</td>
                     <td class="value-cell"><span class="badge-status">${p.status}</span></td>
                 </tr>
@@ -546,8 +550,8 @@ window.buildReportPayload = function (selected) {
                         <strong>${t.name}</strong>
                         ${t.description ? `<div class="task-desc-sub">${t.description}</div>` : ''}
                     </td>
-                    <td class="text-center">${t.startDate || '-'}</td>
-                    <td class="text-center">${t.endDate || '-'}</td>
+                    <td class="text-center">${typeof window.formatDateBE === 'function' ? window.formatDateBE(t.startDate) : (t.startDate || '-')}</td>
+                    <td class="text-center">${typeof window.formatDateBE === 'function' ? window.formatDateBE(t.endDate) : (t.endDate || '-')}</td>
                     <td class="text-center font-bold">${w.toFixed(2)}%</td>
                     <td>
                         <div class="prog-cell-content">
@@ -822,7 +826,7 @@ window.buildReportPayload = function (selected) {
                             <div class="gallery-print-card">
                                 <div class="gallery-print-img-wrapper">
                                     <img src="${item.url}" onerror="this.src='mascot.jpg'" alt="${item.desc || 'ภาพความก้าวหน้า'}">
-                                    <span class="gallery-print-date-badge">${item.date || '-'}</span>
+                                    <span class="gallery-print-date-badge">${typeof window.formatDateBE === 'function' ? window.formatDateBE(item.date) : (item.date || '-')}</span>
                                 </div>
                                 <div class="gallery-print-caption">
                                     <strong>${item.desc || group.name}</strong>
@@ -856,7 +860,7 @@ window.buildReportPayload = function (selected) {
                         <div class="gallery-print-card">
                             <div class="gallery-print-img-wrapper">
                                 <img src="${item.url}" onerror="this.src='mascot.jpg'" alt="${item.desc || 'ภาพความก้าวหน้า'}">
-                                <span class="gallery-print-date-badge">${item.date || '-'}</span>
+                                <span class="gallery-print-date-badge">${typeof window.formatDateBE === 'function' ? window.formatDateBE(item.date) : (item.date || '-')}</span>
                             </div>
                             <div class="gallery-print-caption">
                                 <strong>${item.desc || 'ภาพหน้างานทั่วไป'}</strong>

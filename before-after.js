@@ -132,12 +132,12 @@
                         <div class="ba-split-container" id="baSplitContainer">
                             <!-- After Image (Background Base) -->
                             <img src="${escHtml(currentPair.afterUrl)}" alt="After" class="ba-img ba-img-after">
-                            <span class="ba-label ba-label-after"><i class="fa-solid fa-circle-check"></i> ปัจจุบัน/แล้วเสร็จ (${escHtml(currentPair.afterDate || 'ปัจจุบัน')})</span>
+                            <span class="ba-label ba-label-after"><i class="fa-solid fa-circle-check"></i> ปัจจุบัน/แล้วเสร็จ (${escHtml(currentPair.afterDate && typeof window.formatDateBE === 'function' ? window.formatDateBE(currentPair.afterDate) : (currentPair.afterDate || 'ปัจจุบัน'))})</span>
 
                             <!-- Before Image (Clipped Overlay) -->
                             <div class="ba-before-overlay" id="baBeforeOverlay" style="width: 50%;">
                                 <img src="${escHtml(currentPair.beforeUrl)}" alt="Before" class="ba-img ba-img-before" id="baBeforeImg">
-                                <span class="ba-label ba-label-before"><i class="fa-regular fa-clock"></i> ก่อนเริ่มงาน (${escHtml(currentPair.beforeDate || 'เดิม')})</span>
+                                <span class="ba-label ba-label-before"><i class="fa-regular fa-clock"></i> ก่อนเริ่มงาน (${escHtml(currentPair.beforeDate && typeof window.formatDateBE === 'function' ? window.formatDateBE(currentPair.beforeDate) : (currentPair.beforeDate || 'เดิม'))})</span>
                             </div>
 
                             <!-- Draggable Split Handle -->
@@ -155,13 +155,13 @@
                         <div class="ba-side-container">
                             <div class="ba-side-item">
                                 <div class="ba-side-header before">
-                                    <i class="fa-regular fa-clock"></i> สภาพพื้นที่ก่อนเริ่มงาน (${escHtml(currentPair.beforeDate || 'เดิม')})
+                                    <i class="fa-regular fa-clock"></i> สภาพพื้นที่ก่อนเริ่มงาน (${escHtml(currentPair.beforeDate && typeof window.formatDateBE === 'function' ? window.formatDateBE(currentPair.beforeDate) : (currentPair.beforeDate || 'เดิม'))})
                                 </div>
                                 <img src="${escHtml(currentPair.beforeUrl)}" alt="Before" class="ba-side-img" onclick="window.viewPunchImage('${escJsArg(currentPair.beforeUrl)}', 'ก่อนเริ่มงาน')">
                             </div>
                             <div class="ba-side-item">
                                 <div class="ba-side-header after">
-                                    <i class="fa-solid fa-circle-check"></i> ความก้าวหน้าปัจจุบัน/แล้วเสร็จ (${escHtml(currentPair.afterDate || 'ปัจจุบัน')})
+                                    <i class="fa-solid fa-circle-check"></i> ความก้าวหน้าปัจจุบัน/แล้วเสร็จ (${escHtml(currentPair.afterDate && typeof window.formatDateBE === 'function' ? window.formatDateBE(currentPair.afterDate) : (currentPair.afterDate || 'ปัจจุบัน'))})
                                 </div>
                                 <img src="${escHtml(currentPair.afterUrl)}" alt="After" class="ba-side-img" onclick="window.viewPunchImage('${escJsArg(currentPair.afterUrl)}', 'ปัจจุบัน/แล้วเสร็จ')">
                             </div>

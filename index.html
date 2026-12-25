@@ -46,7 +46,7 @@
     <!-- PSCTM Transmission & Substations Dashboard CSS -->
     <link rel="stylesheet" href="psctm-dashboard.css?v=7">
     <!-- PEA Aurora & Executive Bento Glass UI System -->
-    <link rel="stylesheet" href="ui-modern.css?v=6">
+    <link rel="stylesheet" href="ui-modern.css?v=7">
     <!-- SAP ZPSR018 Construction Closing Inspector CSS -->
     <link rel="stylesheet" href="clsd-closing.css?v=1">
     <!-- Employee Work Performance CSS (Admin & Editor Only) -->
@@ -2481,7 +2481,7 @@
                                 </p>
                                 <ul class="manual-bullet-list">
                                     <li><strong>ตราสัญลักษณ์และสังกัด กฟภ.:</strong> ป้าย Badge ตราสัญลักษณ์ กฟภ. สีม่วง-ทอง และชื่อสถานีไฟฟ้า/โครงการที่รับผิดชอบ (ตัดคำว่า 'ลายน้ำมาตรฐาน กฟภ.' ออก เพื่อความกระชับ สวยงาม และเป็นทางการ)</li>
-                                    <li><strong>วัน-เวลาทางการไทย:</strong> ประทับวัน เดือน ปี พ.ศ. และเวลาถึงระดับวินาที (เช่น <code>19 ต.ค. 2569 เวลา 21:00:15 น.</code>)</li>
+                                    <li><strong>วัน-เวลาทางการไทย:</strong> ประทับวัน/เดือน/ปี พ.ศ. และเวลาถึงระดับวินาที (เช่น <code>19/10/2569 เวลา 21:00:15 น.</code>)</li>
                                     <li><strong>ชื่อ-รหัสพนักงานและตำแหน่ง:</strong> ประทับรหัสพนักงาน ชื่อ-นามสกุล และตำแหน่งทางราชการของผู้ตรวจงานที่ดึงมาจากวงเล็บท้ายชื่อโดยอัตโนมัติ</li>
                                     <li><strong>ความยืดหยุ่นในการปฏิบัติงาน (Non-GPS Flexibility):</strong> แสดงสังกัดและข้อมูลทางการ กฟภ. โดยไม่ระบุพิกัด GPS เพื่อความคล่องตัวสูงสุด ช่วยให้วิศวกรและผู้ควบคุมงานสามารถนำภาพถ่ายมาบันทึกรายงานได้ทั้งจากในไซต์งานก่อสร้าง นอกสถานที่ หรือจากสำนักงาน</li>
                                     <li><strong>การบีบอัดภาพอัจฉริยะ (Smart Canvas Compression):</strong> ย่อภาพขนาดมาตรฐาน 900x900 px คุณภาพสูง คมชัด ขนาดไฟล์เพียง 35–45 KB ช่วยประหยัดพื้นที่คลังข้อมูลและส่งข้อมูลหน้างานได้รวดเร็วแม้สัญญาณอินเทอร์เน็ตจำกัด</li>
@@ -3816,7 +3816,7 @@
                 <div class="form-row">
                     <div class="form-group" style="flex: 2;">
                         <label>ระยะเวลาตามสัญญาจ้าง</label>
-                        <input type="text" id="projectDurationInput" placeholder="เช่น 300 วัน หรือ 1 ม.ค. - 31 ธ.ค. 69" required>
+                        <input type="text" id="projectDurationInput" placeholder="เช่น 300 วัน หรือ 01/01/2569 ถึง 31/12/2569" required>
                     </div>
                     <div class="form-group" style="flex: 1;">
                         <label><i class="fa-solid fa-calendar-days" style="color: var(--pea-purple);"></i> ปี พ.ศ. โครงการ</label>
@@ -5984,41 +5984,44 @@
     <!-- Non-Blocking On-Demand Loader for SheetJS (XLSX), html2pdf, and JSZip -->
     <script src="lazy-libs.js?v=3"></script>
 
+    <!-- Global Thai B.E. Date Formatter & Date Picker Enhancer (วัน/เดือน/ปี พ.ศ.) -->
+    <script src="thai-date.js?v=1"></script>
+
     <!-- PCTS Modular Engines -->
-    <script src="watermark.js?v=1"></script>
+    <script src="watermark.js?v=2"></script>
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=5"></script>
     <script src="realtime-sync.js?v=4"></script>
     <script src="pwa-setup.js?v=1"></script>
-    <script src="contract-eot.js?v=6"></script>
-    <script src="photo-zip-downloader.js?v=3"></script>
-    <script src="tower-matrix.js?v=3"></script>
-    <script src="scurve-export.js?v=2"></script>
-    <script src="punch-list.js?v=5"></script>
-    <script src="before-after.js?v=3"></script>
+    <script src="contract-eot.js?v=7"></script>
+    <script src="photo-zip-downloader.js?v=4"></script>
+    <script src="tower-matrix.js?v=4"></script>
+    <script src="scurve-export.js?v=3"></script>
+    <script src="punch-list.js?v=6"></script>
+    <script src="before-after.js?v=4"></script>
     <script src="weather-widget.js?v=1"></script>
-    <script src="calendar-manager.js?v=2"></script>
+    <script src="calendar-manager.js?v=3"></script>
 
     <!-- Lucide Icons for PSCTM Dashboard -->
     <script src="assets/lucide.min.js"></script>
 
     <!-- PSCTM Transmission & Substations Dashboard Engine -->
     <script src="psctm-supabase-config.js?v=4"></script>
-    <script src="psctm-storage.js?v=7"></script>
+    <script src="psctm-storage.js?v=8"></script>
     <script src="psctm-validator.js?v=3"></script>
-    <script src="psctm-parser.js?v=3"></script>
+    <script src="psctm-parser.js?v=4"></script>
     <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
-    <script src="psctm-dashboard.js?v=23"></script>
+    <script src="psctm-dashboard.js?v=24"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=37"></script>
-    <script src="pdf-report.js?v=5"></script>
-    <script src="admin-users.js?v=2"></script>
-    <script src="disbursement.js?v=2"></script>
+    <script src="app.js?v=38"></script>
+    <script src="pdf-report.js?v=6"></script>
+    <script src="admin-users.js?v=3"></script>
+    <script src="disbursement.js?v=3"></script>
     <script src="ai-chat.js?v=3"></script>
-    <script src="work-report.js?v=7"></script>
-    <script src="clsd-closing.js?v=7"></script>
-    <script src="employee-work.js?v=3"></script>
+    <script src="work-report.js?v=8"></script>
+    <script src="clsd-closing.js?v=8"></script>
+    <script src="employee-work.js?v=4"></script>
     <script src="mobile-nav.js?v=3"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {

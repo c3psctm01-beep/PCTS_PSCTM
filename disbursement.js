@@ -364,7 +364,7 @@
 
     function updateActualFromMonthly(disb) {
         if (!disb.plan || disb.plan.length === 0) {
-            const displayMonths = ['ต.ค.', 'พ.ย.', 'ธ.ค.', 'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.'];
+            const displayMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
             disb.plan = displayMonths.map(m => ({ month: m, year: '', amount: 0 }));
         }
 

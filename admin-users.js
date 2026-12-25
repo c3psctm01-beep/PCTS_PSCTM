@@ -381,7 +381,7 @@
                 <td><code class="emp-code-pill">${u.employee_id || '-'}</code></td>
                 <td>${currentRoleBadge}</td>
                 <td>${permChipsHtml}</td>
-                <td><span class="user-last-login">${u.last_login || '-'}</span></td>
+                <td><span class="user-last-login">${u.last_login && u.last_login !== '-' && typeof window.formatDateTimeBE === 'function' ? window.formatDateTimeBE(u.last_login) : (u.last_login || '-')}</span></td>
                 <td>${statusHtml}</td>
                 <td>${actionsHtml}</td>
             `;
@@ -432,7 +432,10 @@
         if (passEl) passEl.value = '';
         document.getElementById('permUserRole').value = user.role || 'viewer';
         document.getElementById('permUserStatus').value = user.status || 'active';
-        document.getElementById('permModalSubtitle').textContent = `รหัสระบบ: ${user.id} | เข้าสู่ระบบล่าสุด: ${user.last_login || '-'}`;
+        const lastLoginFmt = user.last_login && user.last_login !== '-' && typeof window.formatDateTimeBE === 'function'
+            ? window.formatDateTimeBE(user.last_login)
+            : (user.last_login || '-');
+        document.getElementById('permModalSubtitle').textContent = `รหัสระบบ: ${user.id} | เข้าสู่ระบบล่าสุด: ${lastLoginFmt}`;
 
         const p = user.permissions || {};
         document.getElementById('chkPermUploadExcel').checked = !!p.can_upload_excel;

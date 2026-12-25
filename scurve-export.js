@@ -57,10 +57,12 @@
         ctx.font = '500 30px "Prompt", sans-serif';
         ctx.fillText(`กราฟ S-Curve ติดตามความก้าวหน้าโครงการ: ${projectName}`, 70, 125);
 
-        // วันที่จัดพิมพ์มุมขวา
+        // วันที่จัดพิมพ์มุมขวา (วัน/เดือน/ปี พ.ศ.)
         const now = new Date();
-        const thaiMonths = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
-        const printDateText = `ข้อมูล ณ วันที่ ${now.getDate()} ${thaiMonths[now.getMonth()]} พ.ศ. ${now.getFullYear() + 543}`;
+        const fmtNow = typeof window.formatDateBE === 'function'
+            ? window.formatDateBE(now)
+            : `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear() + 543}`;
+        const printDateText = `ข้อมูล ณ วันที่ ${fmtNow}`;
         ctx.font = '300 24px "Sarabun", sans-serif';
         ctx.textAlign = 'right';
         ctx.fillText(printDateText, exportCanvas.width - 70, 100);

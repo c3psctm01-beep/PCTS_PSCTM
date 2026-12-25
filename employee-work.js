@@ -453,7 +453,8 @@
 
     function getDateYearBeAndQuarter(dateStr) {
         if (!dateStr) return { yearBe: '2569', quarter: 'Q1' };
-        const parts = String(dateStr).split('-');
+        const iso = (typeof window.parseDateToISO === 'function' ? window.parseDateToISO(dateStr) : '') || String(dateStr);
+        const parts = String(iso).split('-');
         const y = parseInt(parts[0], 10);
         const m = parseInt(parts[1], 10) || 1;
         if (isNaN(y)) return { yearBe: '2569', quarter: 'Q1' };
@@ -464,6 +465,9 @@
 
     function formatThaiShortDate(dateStr) {
         if (!dateStr) return '-';
+        if (typeof window.formatDateBE === 'function') {
+            return window.formatDateBE(dateStr, '-');
+        }
         const parts = String(dateStr).slice(0, 10).split('-');
         if (parts.length < 3) return dateStr;
         const y = parseInt(parts[0], 10);
@@ -471,8 +475,16 @@
         const d = parseInt(parts[2], 10);
         if (isNaN(y) || isNaN(m) || isNaN(d)) return dateStr;
         const yearBe = y > 2400 ? y : (y + 543);
-        const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-        return `${d} ${months[m - 1] || ''} ${yearBe}`;
+        return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${yearBe}`;
+    }
+
+    function getSortableIsoDate(dateStr) {
+        if (!dateStr) return '';
+        if (typeof window.parseDateToISO === 'function') {
+            const iso = window.parseDateToISO(dateStr);
+            if (iso) return iso;
+        }
+        return String(dateStr).slice(0, 10);
     }
 
     function cleanDisplayNotes(notes) {
@@ -524,7 +536,9 @@
             customStaff = Array.from(staffById.values());
 
             const nowMs = Date.now();
-            const nowText = new Date().toLocaleString('th-TH');
+            const nowText = typeof window.formatDateTimeBE === 'function'
+                ? window.formatDateTimeBE(new Date(), '-', true)
+                : new Date().toLocaleString('th-TH');
             await sb.from(getMainTableName()).upsert({
                 id: META_ROW_ID,
                 file_name: `${META_ROW_ID}.json`,
@@ -575,9 +589,11 @@
                 }
             });
 
-            const mergedShard = Array.from(byId.values()).sort((a, b) => String(a.work_date || '').localeCompare(String(b.work_date || '')));
+            const mergedShard = Array.from(byId.values()).sort((a, b) => getSortableIsoDate(a.work_date).localeCompare(getSortableIsoDate(b.work_date)));
             const nowMs = Date.now();
-            const nowText = new Date().toLocaleString('th-TH');
+            const nowText = typeof window.formatDateTimeBE === 'function'
+                ? window.formatDateTimeBE(new Date(), '-', true)
+                : new Date().toLocaleString('th-TH');
 
             await sb.from(getMainTableName()).upsert({
                 id: shardId,
@@ -734,7 +750,7 @@
                 if (!hay.includes(q)) return false;
             }
             return true;
-        }).sort((a, b) => String(b.work_date || '').localeCompare(String(a.work_date || '')));
+        }).sort((a, b) => getSortableIsoDate(a.work_date).localeCompare(getSortableIsoDate(b.work_date)));
     }
 
     // --------------------------------------------------------------------------
@@ -1576,10 +1592,10 @@
             let importedCount = 0;
             for (const row of rows) {
                 const title = String(row['ชื่องาน / ภารกิจ'] || row['ชื่องาน'] || row['ภารกิจ'] || row['title'] || '').trim();
-                const rawDate = String(row['วันที่'] || row['วันที่ปฏิบัติงาน'] || row['work_date'] || '').trim();
-                if (!title || !rawDate) continue;
+                const rawDate = row['วันที่'] ?? row['วันที่ (วว/ดด/ปปปป)'] ?? row['วันที่ปฏิบัติงาน'] ?? row['work_date'] ?? '';
+                if (!title || rawDate === '' || rawDate === null || rawDate === undefined) continue;
 
-                let isoDate = rawDate.slice(0, 10);
+                let isoDate = (typeof window.parseDateToISO === 'function' ? window.parseDateToISO(rawDate) : '') || String(rawDate).trim().slice(0, 10);
                 const mBe = isoDate.match(/^(25\d{2})-(\d{2}-\d{2})$/);
                 if (mBe) isoDate = `${parseInt(mBe[1], 10) - 543}-${mBe[2]}`;
 
@@ -1640,8 +1656,7 @@
                     'ลำดับ': i + 1,
                     'ปี พ.ศ.': yearBe,
                     'ไตรมาส': quarter,
-                    'วันที่': r.work_date || '',
-                    'วันที่ (ไทย)': formatThaiShortDate(r.work_date),
+                    'วันที่': formatThaiShortDate(r.work_date),
                     'รหัสพนักงาน': emp?.empCode || '',
                     'ผู้ปฏิบัติงาน': emp?.name || '',
                     'ตำแหน่ง': emp?.position || '',
@@ -1657,7 +1672,7 @@
 
             const wb = window.XLSX.utils.book_new();
             const ws = window.XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'หมายเหตุ': 'ไม่มีข้อมูล' }]);
-            ws['!cols'] = [{ wch: 7 }, { wch: 9 }, { wch: 8 }, { wch: 12 }, { wch: 15 }, { wch: 12 }, { wch: 24 }, { wch: 18 }, { wch: 38 }, { wch: 30 }, { wch: 24 }, { wch: 48 }, { wch: 15 }, { wch: 28 }, { wch: 14 }];
+            ws['!cols'] = [{ wch: 7 }, { wch: 9 }, { wch: 8 }, { wch: 14 }, { wch: 12 }, { wch: 24 }, { wch: 18 }, { wch: 38 }, { wch: 30 }, { wch: 24 }, { wch: 48 }, { wch: 15 }, { wch: 28 }, { wch: 14 }];
             window.XLSX.utils.book_append_sheet(wb, ws, 'ผลงานพนักงาน');
             window.XLSX.writeFile(wb, `รายงานผลการปฏิบัติงานพนักงาน_ผจส_${state.selectedYear}.xlsx`);
             notify('ส่งออกไฟล์ Excel ผลงานพนักงานเรียบร้อยแล้ว');
@@ -1677,7 +1692,9 @@
 
         const scoped = getScopedReports();
         const curUser = getCurrentLoggedEmployee();
-        const todayThai = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
+        const todayThai = typeof window.formatDateBE === 'function'
+            ? window.formatDateBE(new Date())
+            : formatThaiShortDate(new Date().toISOString().slice(0, 10));
         const periodLabel = state.selectedYear === 'all'
             ? 'รวมทุกปี พ.ศ.'
             : `ประจำปี พ.ศ. ${state.selectedYear} (${state.selectedQuarter === 'all' ? 'ไตรมาส 1, ไตรมาส 2, ไตรมาส 3, ไตรมาส 4' : state.selectedQuarter})`;
@@ -1688,7 +1705,7 @@
                     const res = resolveEmployee(r.employee_id, r.notes);
                     return res && res.id === emp.id;
                 })
-                .sort((a, b) => String(a.work_date || '').localeCompare(String(b.work_date || '')));
+                .sort((a, b) => getSortableIsoDate(a.work_date).localeCompare(getSortableIsoDate(b.work_date)));
             const photos = logs.reduce((acc, r) => acc + countPhotosInReport(r), 0);
             return {
                 idx: idx + 1,

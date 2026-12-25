@@ -714,7 +714,9 @@ window.ExcelParser = (function () {
   function parseWorkbook(workbook, matchedSheets, filename) {
     return {
       fileName: filename || 'ข้อมูลนำเข้า.xlsx',
-      lastUpdated: new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+      lastUpdated: typeof window.formatDateTimeBE === 'function'
+        ? window.formatDateTimeBE(new Date())
+        : new Date().toLocaleDateString('th-TH', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }),
       transmissionLines: parseTransmissionLines(workbook.Sheets[matchedSheets.transmission]),
       substationsSummary: parseSubstationsSummary(workbook.Sheets[matchedSheets.substationSummary]),
       substationsDetail: parseSubstationsDetail(workbook.Sheets[matchedSheets.substationDetail]),

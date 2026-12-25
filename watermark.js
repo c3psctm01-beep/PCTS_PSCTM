@@ -22,15 +22,11 @@
      * @param {Date} date
      */
     function formatThaiTimestamp(date = new Date()) {
-        const thaiMonths = [
-            'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
-            'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'
-        ];
-        const day = date.getDate();
-        const month = thaiMonths[date.getMonth()];
+        const day = String(date.getDate()).padStart(2, '0');
+        const month = String(date.getMonth() + 1).padStart(2, '0');
         const year = date.getFullYear() + 543;
         const timeStr = date.toTimeString().split(' ')[0]; // HH:MM:SS
-        return `${day} ${month} ${year} เวลา ${timeStr} น.`;
+        return `${day}/${month}/${year} เวลา ${timeStr} น.`;
     }
 
     /**

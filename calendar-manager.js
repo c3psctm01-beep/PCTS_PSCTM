@@ -19,14 +19,14 @@
      */
     function formatThaiDate(dateStr) {
         if (!dateStr) return '-';
+        if (typeof window.formatDateBE === 'function') return window.formatDateBE(dateStr, '-');
         try {
             const d = new Date(dateStr);
             if (isNaN(d.getTime())) return dateStr;
-            const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-            const day = d.getDate();
-            const month = months[d.getMonth()];
+            const day = String(d.getDate()).padStart(2, '0');
+            const month = String(d.getMonth() + 1).padStart(2, '0');
             const year = d.getFullYear() + 543;
-            return `${day} ${month} ${year}`;
+            return `${day}/${month}/${year}`;
         } catch (_) {
             return dateStr;
         }
@@ -155,7 +155,7 @@
             if (window.calFilters.contract) {
                 events.push({
                     id: 'contract_start',
-                    title: `🚀 เริ่มสัญญาตามแบบ (${proj.startDate})`,
+                    title: `🚀 เริ่มสัญญาตามแบบ (${formatThaiDate(proj.startDate)})`,
                     start: proj.startDate,
                     allDay: true,
                     backgroundColor: '#2563eb',
@@ -193,7 +193,7 @@
                 // Original end date
                 events.push({
                     id: 'contract_orig_end',
-                    title: hasEot ? `🚩 สิ้นสุดสัญญาเดิม (${proj.endDate})` : `🏁 สิ้นสุดสัญญา (${proj.endDate})`,
+                    title: hasEot ? `🚩 สิ้นสุดสัญญาเดิม (${formatThaiDate(proj.endDate)})` : `🏁 สิ้นสุดสัญญา (${formatThaiDate(proj.endDate)})`,
                     start: proj.endDate,
                     allDay: true,
                     backgroundColor: hasEot ? '#94a3b8' : '#e11d48',

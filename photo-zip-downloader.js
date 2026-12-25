@@ -77,10 +77,11 @@
                     monthsSet.add(m);
                 }
             });
-            Array.from(monthsSet).sort().reverse().forEach(m => {
+            Array.from(monthsSet).sort().forEach(m => {
                 const opt = document.createElement('option');
                 opt.value = m;
-                opt.textContent = `งวดเดือน ${m}`;
+                const fmtM = typeof window.formatMonthYearBE === 'function' ? window.formatMonthYearBE(m, m, true) : m;
+                opt.textContent = `งวดเดือน ${fmtM}`;
                 monthSelect.appendChild(opt);
             });
         }
@@ -335,7 +336,7 @@
 โครงการ: ${p.name}
 ผู้รับจ้าง: ${p.contractor || 'กฟภ.'}
 ผู้ควบคุมงาน: ${p.supervisor || '-'}
-วันที่ส่งออกไฟล์: ${new Date().toLocaleString('th-TH')}
+วันที่ส่งออกไฟล์: ${typeof window.formatDateTimeBE === 'function' ? window.formatDateTimeBE(new Date(), '-', true) : new Date().toLocaleString('th-TH')}
 จำนวนรูปภาพทั้งหมดในชุด: ${photoQueue.length} รูปภาพ
 การประทับลายน้ำ กฟภ.: ${stampWatermark ? 'ประทับลายน้ำมาตรฐาน กฟภ. (รหัสพนักงาน วันที่ เวลา) เรียบร้อย' : 'ภาพต้นฉบับ'}
 

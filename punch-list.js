@@ -153,8 +153,8 @@
 
                         <div class="punch-meta-row">
                             <span><i class="fa-solid fa-building"></i> <strong>ผู้รับผิดชอบ:</strong> ${escHtml(item.contractor || p.contractor || '-')}</span>
-                            <span><i class="fa-regular fa-calendar"></i> <strong>กำหนดเสร็จ:</strong> ${escHtml(item.dueDate || '-')}</span>
-                            ${item.resolvedDate ? `<span style="color: #10b981;"><i class="fa-solid fa-check"></i> แก้ไขเมื่อ: ${escHtml(item.resolvedDate)}</span>` : ''}
+                            <span><i class="fa-regular fa-calendar"></i> <strong>กำหนดเสร็จ:</strong> ${escHtml(typeof window.formatDateBE === 'function' ? window.formatDateBE(item.dueDate) : (item.dueDate || '-'))}</span>
+                            ${item.resolvedDate ? `<span style="color: #10b981;"><i class="fa-solid fa-check"></i> แก้ไขเมื่อ: ${escHtml(typeof window.formatDateBE === 'function' ? window.formatDateBE(item.resolvedDate) : item.resolvedDate)}</span>` : ''}
                         </div>
                     </div>
 

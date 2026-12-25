@@ -785,10 +785,13 @@
             blocked: 'ติดปัญหา (Blocked)'
         };
 
+        const exportDateTxt = typeof window.formatDateBE === 'function'
+            ? window.formatDateBE(new Date())
+            : new Date().toLocaleDateString('th-TH');
         const rows = [
             ['รายงานความคืบหน้ารายต้นเสา สายส่ง 115 kV (Pole-by-Pole Matrix)'],
             [`โครงการ: ${p.name}`],
-            [`ผู้รับจ้าง: ${p.contractor || 'กฟภ.'} | วันที่ส่งออก: ${new Date().toLocaleDateString('th-TH')}`],
+            [`ผู้รับจ้าง: ${p.contractor || 'กฟภ.'} | วันที่ส่งออก: ${exportDateTxt}`],
             [],
             ['ลำดับ', 'เบอร์ต้นเสา (Pole No.)', 'ประเภทเสา (Pole Type)', 'ช่วงสแปน', 'ละติจูด (Lat)', 'ลองจิจูด (Lng)', '1. ฐานราก (Foundation)', '2. ตั้งเสา (Erection)', '3. พาดสาย (Stringing)', '4. ตรวจรับ (Testing)', 'ข้อสังเกต / คอขวด (ROW)']
         ];

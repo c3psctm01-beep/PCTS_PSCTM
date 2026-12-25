@@ -1575,6 +1575,96 @@
             bottom: calc(90px + env(safe-area-inset-bottom));
         }
     }
+
+    /* ---------------- 13. Thai B.E. Date Input Enhancer (วัน/เดือน/ปี พ.ศ.) ---------------- */
+    .thai-date-wrap {
+        position: relative;
+        display: block;
+        width: 100%;
+    }
+
+    .thai-date-wrap > input[type="date"].thai-date-enhanced {
+        width: 100% !important;
+        box-sizing: border-box !important;
+        color: transparent !important;
+        caret-color: transparent !important;
+        border-color: var(--border-color, #cbd5e1);
+        cursor: pointer;
+    }
+
+    .thai-date-wrap > input[type="date"].thai-date-enhanced::-webkit-datetime-edit,
+    .thai-date-wrap > input[type="date"].thai-date-enhanced::-webkit-datetime-edit-fields-wrapper,
+    .thai-date-wrap > input[type="date"].thai-date-enhanced::-webkit-datetime-edit-text,
+    .thai-date-wrap > input[type="date"].thai-date-enhanced::-webkit-datetime-edit-day-field,
+    .thai-date-wrap > input[type="date"].thai-date-enhanced::-webkit-datetime-edit-month-field,
+    .thai-date-wrap > input[type="date"].thai-date-enhanced::-webkit-datetime-edit-year-field {
+        color: transparent !important;
+        opacity: 0 !important;
+        -webkit-text-fill-color: transparent !important;
+    }
+
+    .thai-date-wrap > input[type="date"].thai-date-enhanced::-webkit-calendar-picker-indicator {
+        opacity: 0.72;
+        cursor: pointer;
+        position: relative;
+        z-index: 2;
+    }
+
+    [data-theme="dark"] .thai-date-wrap > input[type="date"].thai-date-enhanced::-webkit-calendar-picker-indicator {
+        filter: invert(0.85);
+    }
+
+    .thai-date-overlay-text {
+        position: absolute;
+        left: 12px;
+        right: 36px;
+        top: 50%;
+        transform: translateY(-50%);
+        pointer-events: none;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text-main, #0f172a);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        letter-spacing: 0.01em;
+        z-index: 1;
+    }
+
+    [data-theme="dark"] .thai-date-overlay-text {
+        color: #f8fafc;
+    }
+
+    .thai-date-overlay-text.is-placeholder {
+        color: #94a3b8 !important;
+        font-weight: 400;
+    }
+
+    .thai-date-clear-btn {
+        position: absolute;
+        right: 30px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        border: none;
+        background: rgba(148, 163, 184, 0.25);
+        color: #475569;
+        font-size: 13px;
+        line-height: 1;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        z-index: 3;
+    }
+
+    .thai-date-clear-btn:hover {
+        background: rgba(239, 68, 68, 0.18);
+        color: #dc2626;
+    }
 }
 
 @media print {

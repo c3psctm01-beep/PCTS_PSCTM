@@ -2407,7 +2407,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
 
                 // Update last_login timestamp locally & sync to server
-                const nowText = new Date().toLocaleString('sv-SE');
+                const nowText = typeof window.formatDateTimeBE === 'function'
+                    ? window.formatDateTimeBE(new Date(), '-', true)
+                    : new Date().toLocaleString('th-TH');
                 try {
                     await fetchWithTimeout('/api/users/save', {
                         method: 'POST',
@@ -3127,7 +3129,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             const taskCount = p.tasks ? p.tasks.length : 0;
             const photoCount = p.gallery ? p.gallery.length : 0;
-            const durationText = p.duration || (p.startDate && p.endDate ? `${p.startDate} ถึง ${p.endDate}` : '-');
+            const rawDuration = p.duration && p.duration !== '-' ? p.duration : (p.startDate && p.endDate ? `${p.startDate} ถึง ${p.endDate}` : '-');
+            const durationText = typeof window.formatTextDatesBE === 'function' ? window.formatTextDatesBE(rawDuration) : rawDuration;
 
             // Multi-Year Badge Calculation
             const pYears = window.getProjectActiveYears(p);
@@ -3896,7 +3899,8 @@ window.viewProjectDetails = function (projectId) {
     const metaGridEl = document.getElementById('detailProjectMetaGrid');
     if (metaGridEl) {
         const committeeFormatted = p.committee ? p.committee.replace(/,/g, ', ') : '-';
-        const durationFormatted = p.duration || (p.startDate && p.endDate ? `${p.startDate} ถึง ${p.endDate}` : '-');
+        const rawDurationDetail = p.duration && p.duration !== '-' ? p.duration : (p.startDate && p.endDate ? `${p.startDate} ถึง ${p.endDate}` : '-');
+        const durationFormatted = typeof window.formatTextDatesBE === 'function' ? window.formatTextDatesBE(rawDurationDetail) : rawDurationDetail;
 
         metaGridEl.innerHTML = `
             <div class="meta-card">
@@ -3968,11 +3972,14 @@ window.viewProjectDetails = function (projectId) {
     if (tbody) {
         tbody.innerHTML = '';
         if (p.tasks && p.tasks.length > 0) {
-            p.tasks.forEach(t => {
+            const sortedTasks = [...p.tasks].sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')));
+            sortedTasks.forEach(t => {
+                const startTxt = typeof window.formatDateBE === 'function' ? window.formatDateBE(t.startDate) : (t.startDate || '-');
+                const endTxt = typeof window.formatDateBE === 'function' ? window.formatDateBE(t.endDate) : (t.endDate || '-');
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
                     <td><strong>${t.name}</strong>${t.description ? `<br><span style="font-size: 12px; color: #7f8c8d;">${t.description}</span>` : ''}</td>
-                    <td>${t.startDate} ถึง ${t.endDate}</td>
+                    <td>${startTxt} ถึง ${endTxt}</td>
                     <td>${t.weight}%</td>
                     <td>
                         <div style="font-size: 12px; margin-bottom: 3px;">${t.actual}%</div>
@@ -4042,8 +4049,8 @@ window.viewProjectDetails = function (projectId) {
                                     </div>
                                     <strong style="display: block; font-size: 13px; color: #1e293b; margin-bottom: 8px; line-height: 1.35;">${task.name}</strong>
                                     <div style="font-size: 11.5px; color: #64748b; margin-bottom: 8px;">
-                                        <div><i class="fa-regular fa-calendar-check" style="color: #3b82f6;"></i> <strong>เริ่ม:</strong> ${task.start}</div>
-                                        <div><i class="fa-regular fa-calendar-xmark" style="color: #ef4444;"></i> <strong>สิ้นสุด:</strong> ${task.end}</div>
+                                        <div><i class="fa-regular fa-calendar-check" style="color: #3b82f6;"></i> <strong>เริ่ม:</strong> ${typeof window.formatDateBE === 'function' ? window.formatDateBE(task.start) : task.start}</div>
+                                        <div><i class="fa-regular fa-calendar-xmark" style="color: #ef4444;"></i> <strong>สิ้นสุด:</strong> ${typeof window.formatDateBE === 'function' ? window.formatDateBE(task.end) : task.end}</div>
                                     </div>
                                     <div style="background: #e2e8f0; height: 6px; border-radius: 4px; overflow: hidden;">
                                         <div style="width: ${task.progress}%; height: 100%; background: ${progressColor}; border-radius: 4px;"></div>
@@ -4304,7 +4311,8 @@ window.renderGalleryTab = function (p, selectedTaskId = 'all') {
         }
 
         let photosHTML = '';
-        grp.photos.forEach((item) => {
+        const sortedPhotos = [...grp.photos].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+        sortedPhotos.forEach((item) => {
             const realIndex = (p.gallery || []).indexOf(item);
             const deleteBtnHTML = (window.currentRole === 'admin') ? `
                 <div style="position: absolute; top: 8px; right: 8px; display: flex; gap: 5px; z-index: 10;">
@@ -4332,7 +4340,7 @@ window.renderGalleryTab = function (p, selectedTaskId = 'all') {
                     <div class="gallery-card-img-wrapper" onclick="openImageModal('${item.url}', '${captionAttr}')">
                         <img src="${item.url}" alt="${item.desc || 'progress photo'}" loading="lazy" onerror="this.src='mascot.jpg'">
                         <div class="gallery-card-date-badge">
-                            <i class="fa-regular fa-calendar"></i> ${item.date || '-'}
+                            <i class="fa-regular fa-calendar"></i> ${typeof window.formatDateBE === 'function' ? window.formatDateBE(item.date) : (item.date || '-')}
                         </div>
                     </div>
                     <div class="gallery-card-body">
@@ -5161,12 +5169,13 @@ function renderAdminWbsTable(projectId) {
         return;
     }
     tbody.innerHTML = '';
-    p.tasks.forEach(t => {
+    const sortedAdminTasks = [...p.tasks].sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')));
+    sortedAdminTasks.forEach(t => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
             <td>${t.name}</td>
-            <td>${t.startDate}</td>
-            <td>${t.endDate}</td>
+            <td>${typeof window.formatDateBE === 'function' ? window.formatDateBE(t.startDate) : (t.startDate || '-')}</td>
+            <td>${typeof window.formatDateBE === 'function' ? window.formatDateBE(t.endDate) : (t.endDate || '-')}</td>
             <td>${t.weight}%</td>
             <td>${t.actual || 0}%</td>
             <td style="display:flex; gap:5px;">
@@ -6054,7 +6063,7 @@ window.renderAppNotifications = function () {
             item.style.cursor = 'pointer';
             item.innerHTML = `
                 <div style="color: ${n.type === 'danger' ? '#e74c3c' : '#27ae60'}">${n.msg}</div>
-                <div style="font-size: 11px; color: #999; margin-top: 5px;">${new Date(n.date).toLocaleString('th-TH')}</div>
+                <div style="font-size: 11px; color: #999; margin-top: 5px;">${typeof window.formatDateTimeBE === 'function' ? window.formatDateTimeBE(n.date) : new Date(n.date).toLocaleString('th-TH')}</div>
             `;
             item.onclick = (e) => {
                 e.stopPropagation();

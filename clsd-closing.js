@@ -888,8 +888,9 @@ window.CLSDClosing = (function () {
       officerName = cleanOff.startsWith('นาย') ? cleanOff : ('นาย' + cleanOff);
       officerId = offMatch[2].trim();
     }
-    const dateMatch = fullText.match(/วันที[่É]?พิมพ์\s*([\d.]+)/);
-    const printDate = dateMatch ? dateMatch[1].trim() : new Date().toLocaleDateString('th-TH');
+    const dateMatch = fullText.match(/วันที[่É]?พิมพ์\s*([\d./-]+)/);
+    const rawPrintDate = dateMatch ? dateMatch[1].trim() : new Date();
+    const printDate = typeof window.formatDateBE === 'function' ? window.formatDateBE(rawPrintDate) : new Date().toLocaleDateString('th-TH');
 
     // Helper: Extract 11 numbers across a horizontal band [yMin, yMax]
     const extract11ColsInBand = (words, yMin, yMax) => {
@@ -1625,7 +1626,11 @@ window.CLSDClosing = (function () {
     if (el('clsdHeroProjectName')) el('clsdHeroProjectName').textContent = p.name || 'โครงการไม่มีชื่อ';
     if (el('clsdHeroOfficer')) el('clsdHeroOfficer').textContent = p.officer || '-';
     if (el('clsdHeroOfficerId')) el('clsdHeroOfficerId').textContent = p.officer_id || '-';
-    if (el('clsdHeroPrintDate')) el('clsdHeroPrintDate').textContent = p.print_date || '-';
+    if (el('clsdHeroPrintDate')) {
+      el('clsdHeroPrintDate').textContent = (typeof window.formatDateBE === 'function' && p.print_date)
+        ? window.formatDateBE(p.print_date)
+        : (p.print_date || '-');
+    }
     if (el('clsdTemplateBadge')) el('clsdTemplateBadge').innerHTML = `<i class="fa-solid fa-file-invoice"></i> TEMPLATE ${escapeHtml(p.template || 'ZPSR018')}`;
 
     if (p.target_month) {
@@ -2560,7 +2565,7 @@ window.CLSDClosing = (function () {
     });
     const text = `บันทึกข้อความ
 ส่วนงาน: กรย.(ก3) แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า การไฟฟ้าส่วนภูมิภาค
-ที่: ก.3 กรย.(จส)          /2569                  วันที่: ${p.print_date || new Date().toLocaleDateString('th-TH')}
+ที่: ก.3 กรย.(จส)          /2569                  วันที่: ${typeof window.formatDateBE === 'function' ? window.formatDateBE(p.print_date || new Date()) : (p.print_date || new Date().toLocaleDateString('th-TH'))}
 เรื่อง: ขออนุมัติโอนงบประมาณค่าใช้จ่ายหน้างานเพื่อปิดงานก่อสร้าง ${p.name}
 
 เรียน  ผชก.(ก3) ผ่าน อฝ.วบ.(ก3)
@@ -2632,7 +2637,7 @@ ${lines || '    - ไม่มีรายการโอนงบประม�
         <div style="text-align:center;border-bottom:2.5px solid #1e1b4b;padding-bottom:8px;margin-bottom:14px;">
           <div style="font-size:9pt;font-weight:bold;color:#581c87;">การไฟฟ้าส่วนภูมิภาค • PROVINCIAL ELECTRICITY AUTHORITY</div>
           <h2 style="margin:3px 0;font-size:14pt;color:#0f172a;">รายงานผลการตรวจสอบการปิดงานก่อสร้างระบบไฟฟ้า และแผนการโอนงบประมาณ (กส.3)</h2>
-          <div style="font-size:8.5pt;color:#475569;">อ้างอิง SAP ${escapeHtml(p.template || 'ZPSR018')} | วันที่พิมพ์รายงาน: ${escapeHtml(p.print_date || '-')}</div>
+          <div style="font-size:8.5pt;color:#475569;">อ้างอิง SAP ${escapeHtml(p.template || 'ZPSR018')} | วันที่พิมพ์รายงาน: ${escapeHtml(typeof window.formatDateBE === 'function' && p.print_date ? window.formatDateBE(p.print_date) : (p.print_date || '-'))}</div>
         </div>
         <table style="width:100%;border-collapse:collapse;margin-bottom:14px;font-size:9pt;background:#f8fafc;border:1px solid #cbd5e1;">
           <tr>

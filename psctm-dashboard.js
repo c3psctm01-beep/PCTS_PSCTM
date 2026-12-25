@@ -361,15 +361,15 @@
 
     function preparePsctmPrintState(isAll) {
       const d = appState.data || {};
+      const fmtLastUpd = typeof window.formatDateTimeBE === 'function' && d.lastUpdated ? window.formatDateTimeBE(d.lastUpdated) : (d.lastUpdated || '-');
       const fileDateEl = document.getElementById('printReportFileDate');
-      if (fileDateEl) fileDateEl.textContent = `ข้อมูล: ${d.fileName || '-'} (${d.lastUpdated || '-'})`;
+      if (fileDateEl) fileDateEl.textContent = `ข้อมูล: ${d.fileName || '-'} (${fmtLastUpd})`;
 
       const printDateEl = document.getElementById('printReportPrintDate');
       if (printDateEl) {
-        const nowStr = new Date().toLocaleString('th-TH', {
-          year: 'numeric', month: 'short', day: 'numeric',
-          hour: '2-digit', minute: '2-digit'
-        });
+        const nowStr = typeof window.formatDateTimeBE === 'function'
+          ? window.formatDateTimeBE(new Date())
+          : new Date().toLocaleString('th-TH', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
         printDateEl.textContent = `พิมพ์รายงานเมื่อ: ${nowStr}`;
       }
 
@@ -493,9 +493,9 @@
             const subList = activeData.activeSubs || d.substationsDetail || [];
             const permitList = activeData.activePermits || d.permits || [];
             const yrText = (appState.selectedYear && appState.selectedYear !== 'all') ? `ปี ${appState.selectedYear}` : 'รวมทุกปี';
-            const nowStr = new Date().toLocaleString('th-TH', {
-              year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
-            });
+            const nowStr = typeof window.formatDateTimeBE === 'function'
+              ? window.formatDateTimeBE(new Date())
+              : new Date().toLocaleString('th-TH', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
             const wantSection = (tabId) => isAll || appState.activeTab === tabId;
 
             // Capture only the Chart.js canvases needed for the selected scope
@@ -1124,7 +1124,7 @@
                         </div>
                       </div>
                       <div class="pdf-doc-meta">
-                        <div style="font-weight:700; color:#7c3aed;">ข้อมูล: ${escapeHtml(d.fileName || '-')} (${escapeHtml(d.lastUpdated || '-')})</div>
+                        <div style="font-weight:700; color:#7c3aed;">ข้อมูล: ${escapeHtml(d.fileName || '-')} (${escapeHtml(typeof window.formatDateTimeBE === 'function' && d.lastUpdated ? window.formatDateTimeBE(d.lastUpdated) : (d.lastUpdated || '-'))})</div>
                         <div>ออกรายงานเมื่อ: ${escapeHtml(nowStr)}</div>
                       </div>
                     </div>
@@ -1886,9 +1886,9 @@
     if (d.toDateString() === now.toDateString()) {
       return `${hh}:${mm}`;
     }
-    const day = d.getDate();
-    const mo = d.getMonth() + 1;
-    const yr = (d.getFullYear() + 543) % 100;
+    const day = String(d.getDate()).padStart(2, '0');
+    const mo = String(d.getMonth() + 1).padStart(2, '0');
+    const yr = d.getFullYear() + 543;
     return `${day}/${mo}/${yr} ${hh}:${mm}`;
   }
 
@@ -2380,7 +2380,8 @@
     const permitList = activeData.activePermits || d.permits || [];
 
     // Header info
-    document.getElementById('activeFileName').textContent = `${d.fileName} (${d.lastUpdated})`;
+    const fmtHeaderUpd = typeof window.formatDateTimeBE === 'function' && d.lastUpdated ? window.formatDateTimeBE(d.lastUpdated) : (d.lastUpdated || '-');
+    document.getElementById('activeFileName').textContent = `${d.fileName} (${fmtHeaderUpd})`;
 
     const sourceBadge = document.getElementById('fileDataSourceBadge');
     if (sourceBadge) {
@@ -5745,7 +5746,9 @@
       const clsdSummary = getClsdSummarySafe();
       const now = new Date();
       const dateStr = now.toISOString().slice(0, 10);
-      const thaiNow = now.toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
+      const thaiNow = typeof window.formatDateTimeBE === 'function'
+        ? window.formatDateTimeBE(now)
+        : now.toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' });
       const yrText = (appState.selectedYear && appState.selectedYear !== 'all') ? `ปี ${appState.selectedYear}` : 'รวมทุกปี';
 
       const wb = XLSX.utils.book_new();

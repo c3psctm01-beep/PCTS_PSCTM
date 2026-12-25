@@ -105,8 +105,8 @@
 
         const formatThaiDate = (d) => {
             if (!d || isNaN(d.getTime())) return '-';
-            const thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-            return `${d.getDate()} ${thaiMonths[d.getMonth()]} ${d.getFullYear() + 543}`;
+            if (typeof window.formatDateBE === 'function') return window.formatDateBE(d);
+            return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear() + 543}`;
         };
 
         const origThai = formatThaiDate(origDate);
@@ -297,7 +297,7 @@
                 <td style="color: var(--pea-purple); font-weight: 700; text-align: center;">+${item.days} วัน</td>
                 <td><strong>${item.reason || '-'}</strong></td>
                 <td><span style="font-size: 11.5px; color: #64748b;">${item.docNo || '-'}</span></td>
-                <td>${item.approvedDate || '-'}</td>
+                <td>${typeof window.formatDateBE === 'function' ? window.formatDateBE(item.approvedDate) : (item.approvedDate || '-')}</td>
                 <td style="text-align: center;">
                     <button type="button" class="btn-icon-danger role-editor" onclick="window.deleteEotRecord(${idx})" title="ลบรายการนี้">
                         <i class="fa-solid fa-trash-can"></i>
@@ -550,7 +550,7 @@
                     <td style="text-align: center; font-weight: 700; color: #742C81;">+${item.days} วัน</td>
                     <td>${item.reason || '-'}</td>
                     <td>${item.docNo || '-'}</td>
-                    <td>${item.approvedDate || '-'}</td>
+                    <td>${typeof window.formatDateBE === 'function' ? window.formatDateBE(item.approvedDate) : (item.approvedDate || '-')}</td>
                 </tr>
             `).join('');
         } else {
@@ -568,7 +568,7 @@
                         </div>
                     </div>
                     <div style="text-align: right; font-size: 11px; color: #64748b;">
-                        วันที่ออกรายงาน: ${new Date().toLocaleDateString('th-TH')}<br>
+                        วันที่ออกรายงาน: ${typeof window.formatDateBE === 'function' ? window.formatDateBE(new Date()) : new Date().toLocaleDateString('th-TH')}<br>
                         ระบบ PCTS Version 5.0
                     </div>
                 </div>
@@ -587,7 +587,7 @@
                         </tr>
                         <tr>
                             <td class="col-head">วันเริ่มสัญญา:</td>
-                            <td>${project.startDate || '-'}</td>
+                            <td>${typeof window.formatDateBE === 'function' ? window.formatDateBE(project.startDate) : (project.startDate || '-')}</td>
                             <td class="col-head">วันสิ้นสุดสัญญาเดิม:</td>
                             <td><strong>${info.originalEndDate}</strong></td>
                         </tr>

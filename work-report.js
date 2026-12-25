@@ -11,17 +11,18 @@
     // Store currently filtered report items for preview & export
     window.currentWorkReportItems = [];
 
-    // Helper: Format Thai Date
-    function formatThaiDateString(dateStr, isShort = false) {
+    // Helper: Format Thai Date (วัน/เดือน/ปี พ.ศ.)
+    function formatThaiDateString(dateStr) {
         if (!dateStr) return '-';
+        if (typeof window.formatDateBE === 'function') {
+            return window.formatDateBE(dateStr, '-');
+        }
         try {
             const d = new Date(dateStr + (dateStr.length === 10 ? 'T00:00:00' : ''));
             if (isNaN(d.getTime())) return dateStr;
-            return d.toLocaleDateString('th-TH', {
-                year: 'numeric',
-                month: isShort ? 'short' : 'long',
-                day: 'numeric'
-            });
+            const dd = String(d.getDate()).padStart(2, '0');
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            return `${dd}/${mm}/${d.getFullYear() + 543}`;
         } catch (e) {
             return dateStr;
         }
@@ -245,8 +246,8 @@
             return true;
         });
 
-        // Sort by date descending (newest first)
-        filtered.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+        // Sort chronologically ascending (วัน -> เดือน -> ปี พ.ศ.)
+        filtered.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
 
         // Store in global window for printing
         window.currentWorkReportItems = filtered;
@@ -395,8 +396,12 @@
             return window.currentWorkReportItems[idx];
         }).filter(Boolean);
 
-        const todayThai = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
-        const printTimestamp = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+        const todayThai = typeof window.formatDateBE === 'function'
+            ? window.formatDateBE(new Date())
+            : formatThaiDateString(new Date().toISOString().slice(0, 10));
+        const printTimestamp = typeof window.formatDateTimeBE === 'function'
+            ? window.formatDateTimeBE(new Date())
+            : new Date().toLocaleDateString('th-TH', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 
         const startDateVal = startInput ? startInput.value : '';
         const endDateVal = endInput ? endInput.value : '';
