@@ -196,7 +196,9 @@
                             const currentTarget = updatedProject || window.projects.find(p => String(p.id) === String(newRecord.id)) || window.currentProjectViewData;
                             if (typeof window.renderPunchListTab === 'function') window.renderPunchListTab(currentTarget);
                             if (typeof window.renderBeforeAfterTab === 'function') window.renderBeforeAfterTab(currentTarget);
-                            if (typeof window.renderTowerMatrixTab === 'function') window.renderTowerMatrixTab(currentTarget);
+                            if (typeof window.renderTowerMatrixTab === 'function' && (typeof window.isTransmissionLineProject !== 'function' || window.isTransmissionLineProject(currentTarget))) {
+                                window.renderTowerMatrixTab(currentTarget);
+                            }
                             if (typeof window.renderGalleryTab === 'function') {
                                 window.renderGalleryTab(currentTarget, window.currentGalleryFilterTaskId || 'all');
                             }

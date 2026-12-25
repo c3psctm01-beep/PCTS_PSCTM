@@ -38,6 +38,9 @@
      */
     window.initProjectTowers = function (project, forceCreateDefaults = false) {
         if (!project) return [];
+        if (typeof window.isTransmissionLineProject === 'function' && !window.isTransmissionLineProject(project)) {
+            return [];
+        }
         if (Array.isArray(project.towers) && !forceCreateDefaults) {
             // ปรับปรุงหมายเลขเสาเดิมที่เคยใช้ T นำหน้า ให้เป็น P นำหน้าทั้งหมดอัตโนมัติ
             project.towers.forEach(t => {
@@ -105,8 +108,13 @@
         const p = project || window.currentProjectViewData;
         if (!p) return;
 
-        const towers = window.initProjectTowers(p);
         const container = document.getElementById('towerMatrixContainer');
+        if (typeof window.isTransmissionLineProject === 'function' && !window.isTransmissionLineProject(p)) {
+            if (container) container.innerHTML = '';
+            return;
+        }
+
+        const towers = window.initProjectTowers(p);
         if (!container) return;
 
         // คำนวณสถิติความคืบหน้ารายเฟส
@@ -589,6 +597,18 @@
             }
             window.closeEditTowerModal();
             window.renderTowerMatrixTab(p);
+
+            if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyConstructionProgress === 'function') {
+                const phTxt = { pending: 'รอทำ', in_progress: 'กำลังทำ', done: 'เสร็จ', blocked: 'ติดปัญหา' };
+                window.PEALineNotifier.notifyConstructionProgress({
+                    kind: 'pole_matrix',
+                    projectName: p.name,
+                    towerNo: towerNo,
+                    towerType: type,
+                    phaseSummary: `ฐานราก:${phTxt[foundation] || foundation} | ตั้งเสา:${phTxt[erection] || erection} | พาดสาย:${phTxt[stringing] || stringing} | ตรวจรับ:${phTxt[testing] || testing}`,
+                    obstacle: obstacle
+                });
+            }
         } catch (err) {
             alert('เกิดข้อผิดพลาดในการบันทึก: ' + err.message);
         }

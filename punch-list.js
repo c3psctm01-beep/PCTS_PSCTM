@@ -361,6 +361,20 @@
                 });
             }
 
+            if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyConstructionProgress === 'function') {
+                window.PEALineNotifier.notifyConstructionProgress({
+                    kind: 'punch_list',
+                    action: 'create',
+                    projectName: p.name,
+                    itemTitle: title,
+                    location: newItem.location || '',
+                    details: newItem.description || '',
+                    statusLabel: 'รอดำเนินการแก้ไข',
+                    workDate: newItem.createdDate,
+                    photoUrl: (beforePhotoUrl && String(beforePhotoUrl).startsWith('http')) ? beforePhotoUrl : ''
+                });
+            }
+
             if (typeof Toastify === 'function') {
                 Toastify({
                     text: `บันทึกรายการตรวจรับข้อบกพร่อง "${title}" เรียบร้อยแล้ว`,
@@ -545,6 +559,20 @@
                 });
             }
 
+            if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyConstructionProgress === 'function') {
+                window.PEALineNotifier.notifyConstructionProgress({
+                    kind: 'punch_list',
+                    action: 'resolve',
+                    projectName: p.name,
+                    itemTitle: item.title,
+                    location: item.location || '',
+                    details: note || 'ดำเนินการแก้ไขเรียบร้อยแล้ว',
+                    statusLabel: 'แก้ไขแล้ว (รอตรวจรับซ้ำ)',
+                    workDate: item.resolvedDate,
+                    photoUrl: (item.afterPhoto && String(item.afterPhoto).startsWith('http')) ? item.afterPhoto : ''
+                });
+            }
+
             if (typeof Toastify === 'function') {
                 Toastify({
                     text: `บันทึกงานแก้ไข "${item.title}" เรียบร้อยแล้ว (สถานะ: แก้ไขแล้ว รอตรวจซ้ำ)`,
@@ -581,6 +609,20 @@
             await window.saveProjects(p.id);
             window.renderPunchListTab(p);
 
+            if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyConstructionProgress === 'function') {
+                window.PEALineNotifier.notifyConstructionProgress({
+                    kind: 'punch_list',
+                    action: 'close',
+                    projectName: p.name,
+                    itemTitle: item.title,
+                    location: item.location || '',
+                    details: item.resolveNote || '',
+                    statusLabel: 'ตรวจรับผ่านและปิดรายการแล้ว',
+                    workDate: item.closedDate,
+                    photoUrl: (item.afterPhoto && String(item.afterPhoto).startsWith('http')) ? item.afterPhoto : ''
+                });
+            }
+
             if (typeof Toastify === 'function') {
                 Toastify({
                     text: `✅ กรรมการตรวจรับอนุมัติปิดรายการข้อบกพร่อง "${item.title}" เรียบร้อยแล้ว`,
@@ -607,6 +649,19 @@
         try {
             await window.saveProjects(p.id);
             window.renderPunchListTab(p);
+
+            if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyConstructionProgress === 'function') {
+                window.PEALineNotifier.notifyConstructionProgress({
+                    kind: 'punch_list',
+                    action: 'reopen',
+                    projectName: p.name,
+                    itemTitle: item.title,
+                    location: item.location || '',
+                    details: 'กรรมการตรวจรับให้เปิดรายการเพื่อแก้ไขซ้ำ',
+                    statusLabel: 'เปิดรายการตรวจซ้ำ (รอแก้ไขใหม่)',
+                    workDate: new Date().toISOString().split('T')[0]
+                });
+            }
         } catch (err) {
             console.error('Error reopening punch item:', err);
         }

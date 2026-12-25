@@ -1021,7 +1021,7 @@
                         <button class="tablinks" onclick="openProjectTab(event, 'tabGantt')"><i class="fa-solid fa-stream"></i> Gantt Chart</button>
                         <button class="tablinks" onclick="openProjectTab(event, 'tabSCurve')"><i class="fa-solid fa-chart-line"></i> S-Curve</button>
                         <button class="tablinks" onclick="openProjectTab(event, 'tabGallery')"><i class="fa-solid fa-images"></i> รูปภาพความก้าวหน้า</button>
-                        <button class="tablinks" onclick="openProjectTab(event, 'tabTowerMatrix')"><i class="fa-solid fa-tower-broadcast"></i> สายส่ง 115 kV (Pole Matrix)</button>
+                        <button id="tabBtnTowerMatrix" class="tablinks" style="display: none;" onclick="openProjectTab(event, 'tabTowerMatrix')"><i class="fa-solid fa-tower-broadcast"></i> สายส่ง 115 kV (Pole Matrix)</button>
                         <button class="tablinks" onclick="openProjectTab(event, 'tabCalendar')"><i class="fa-regular fa-calendar-days"></i> ปฏิทินปฏิบัติงาน</button>
                         <button class="tablinks" onclick="openProjectTab(event, 'tabDisbursement')"><i class="fa-solid fa-money-bill-transfer"></i> เบิกจ่ายงบประมาณ</button>
                         <button class="tablinks" onclick="openProjectTab(event, 'tabMap')"><i class="fa-solid fa-map-location-dot"></i> ตำแหน่งสถานี</button>
@@ -1708,6 +1708,9 @@
                         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                             <button type="button" class="btn btn-primary" onclick="openWorkReportModal()" style="background: linear-gradient(135deg, #742C81 0%, #5a1e66 100%); font-size: 12px; padding: 7px 12px;">
                                 <i class="fa-solid fa-print"></i> พิมพ์รายงานผลงาน
+                            </button>
+                            <button class="btn btn-secondary" onclick="if(window.PEALineNotifier) window.PEALineNotifier.openSettingsModal()" style="background-color: #06C755; color: white; font-size: 12px; padding: 7px 12px; border: none;" title="ตั้งค่าและทดสอบแจ้งเตือน LINE อัตโนมัติ">
+                                <i class="fa-brands fa-line"></i> แจ้งเตือน LINE
                             </button>
                             <button class="btn btn-secondary" onclick="document.getElementById('aiModal').style.display='flex'" style="background-color: var(--pea-purple); color: white; font-size: 12px; padding: 7px 12px;">
                                 <i class="fa-solid fa-robot"></i> AI ประเมิน CCTV
@@ -3559,6 +3562,9 @@
                                 <span id="empwSyncText">Supabase Sync</span>
                             </div>
 
+                            <button type="button" class="empw-btn empw-btn-light" onclick="if(window.PEALineNotifier) window.PEALineNotifier.openSettingsModal()" title="ตั้งค่าและทดสอบแจ้งเตือน LINE อัตโนมัติ" style="background:rgba(6,199,85,0.22);border-color:rgba(110,231,183,0.45);color:#ffffff;">
+                                <i class="fa-brands fa-line"></i> แจ้งเตือน LINE
+                            </button>
                             <button type="button" class="empw-btn empw-btn-gold" onclick="window.EmployeeWork.openAddWorkModal()">
                                 <i class="fa-solid fa-camera"></i> บันทึกผลงาน / อัปโหลดรูป
                             </button>
@@ -5986,18 +5992,20 @@
 
     <!-- Global Thai B.E. Date Formatter & Date Picker Enhancer (วัน/เดือน/ปี พ.ศ.) -->
     <script src="thai-date.js?v=1"></script>
+    <!-- PEA LINE Broadcast & Group Notification Engine (ผจส.กรย.(ก3)) -->
+    <script src="line-notifier.js?v=1"></script>
 
     <!-- PCTS Modular Engines -->
     <script src="watermark.js?v=2"></script>
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=5"></script>
-    <script src="realtime-sync.js?v=4"></script>
+    <script src="realtime-sync.js?v=5"></script>
     <script src="pwa-setup.js?v=1"></script>
     <script src="contract-eot.js?v=7"></script>
     <script src="photo-zip-downloader.js?v=4"></script>
-    <script src="tower-matrix.js?v=4"></script>
+    <script src="tower-matrix.js?v=6"></script>
     <script src="scurve-export.js?v=3"></script>
-    <script src="punch-list.js?v=6"></script>
+    <script src="punch-list.js?v=7"></script>
     <script src="before-after.js?v=4"></script>
     <script src="weather-widget.js?v=1"></script>
     <script src="calendar-manager.js?v=3"></script>
@@ -6014,14 +6022,14 @@
     <script src="psctm-dashboard.js?v=24"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=38"></script>
+    <script src="app.js?v=40"></script>
     <script src="pdf-report.js?v=6"></script>
     <script src="admin-users.js?v=3"></script>
     <script src="disbursement.js?v=3"></script>
     <script src="ai-chat.js?v=3"></script>
     <script src="work-report.js?v=8"></script>
     <script src="clsd-closing.js?v=8"></script>
-    <script src="employee-work.js?v=4"></script>
+    <script src="employee-work.js?v=5"></script>
     <script src="mobile-nav.js?v=3"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {

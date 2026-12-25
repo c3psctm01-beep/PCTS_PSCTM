@@ -1296,6 +1296,15 @@
             renderAll();
             updateSyncBadge(true);
             notify(editId ? 'แก้ไขข้อมูลผลงานและรูปภาพเรียบร้อยแล้ว' : `บันทึกผลงานของ "${emp.name}" เรียบร้อยแล้ว`);
+
+            if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyEmployeeWorkReport === 'function') {
+                window.PEALineNotifier.notifyEmployeeWorkReport(payload, {
+                    action: editId ? 'update' : 'create',
+                    employeeName: emp.name,
+                    employeeCode: emp.empCode || '',
+                    categoryLabel: getCategoryMeta(payload.category).label
+                });
+            }
         } finally {
             if (submitBtn) {
                 submitBtn.disabled = false;
@@ -1329,6 +1338,16 @@
         await upsertReportRecord(r);
         renderAll();
         notify('อนุมัติรายการผลงานเรียบร้อยแล้ว');
+
+        if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyEmployeeWorkReport === 'function') {
+            const rEmp = resolveEmployee(r.employee_id, r.notes);
+            window.PEALineNotifier.notifyEmployeeWorkReport(r, {
+                action: 'approve',
+                employeeName: rEmp ? rEmp.name : 'พนักงาน ผจส.กรย.(ก3)',
+                employeeCode: rEmp ? (rEmp.empCode || '') : '',
+                categoryLabel: getCategoryMeta(r.category).label
+            });
+        }
     }
 
     async function deleteReport(reportId) {

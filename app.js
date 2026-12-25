@@ -254,6 +254,12 @@ window.inferProjectWorkType = function (p) {
     return 'งานสถานีไฟฟ้าถาวร';
 };
 
+window.isTransmissionLineProject = function (p) {
+    if (!p) return false;
+    const wt = String(p.workType || (typeof window.inferProjectWorkType === 'function' ? window.inferProjectWorkType(p) : '') || '').trim();
+    return wt === 'งานก่อสร้างระบบสายส่ง 115 kV' || wt === 'ก่อสร้างระบบสายส่ง 115 kV';
+};
+
 window.getWorkTypeBadgeInfo = function (workType) {
     const wt = (workType || '').trim();
     switch (wt) {
@@ -3844,6 +3850,24 @@ window.viewProjectDetails = function (projectId) {
     }
     window.currentProjectViewData = p;
 
+    // Show Pole Matrix tab ONLY for 115 kV Transmission Line Construction projects
+    const isTransLineProject = window.isTransmissionLineProject(p);
+    const towerTabBtn = document.getElementById('tabBtnTowerMatrix') || document.querySelector(`.project-tabs .tablinks[onclick*="tabTowerMatrix"]`);
+    const towerTabPane = document.getElementById('tabTowerMatrix');
+    const towerContainer = document.getElementById('towerMatrixContainer');
+    if (towerTabBtn) {
+        towerTabBtn.style.display = isTransLineProject ? '' : 'none';
+    }
+    if (!isTransLineProject) {
+        if (towerTabPane) {
+            towerTabPane.style.display = 'none';
+            towerTabPane.classList.remove('active');
+        }
+        if (towerContainer) {
+            towerContainer.innerHTML = '';
+        }
+    }
+
     // Set title safely
     const titleEl = document.getElementById('detailProjectTitle');
     if (titleEl) titleEl.innerText = p.name;
@@ -4123,10 +4147,12 @@ window.viewProjectDetails = function (projectId) {
         console.warn('Disbursement render error:', e);
     }
 
-    // Render Phase 2: Punch List, Weather, Towers
+    // Render Phase 2: Punch List, Weather, Towers (Pole Matrix only for 115 kV Transmission Line)
     try { if (typeof window.renderPunchListTab === 'function') window.renderPunchListTab(p); } catch (e) { }
     try { if (typeof window.renderSubstationWeatherWidget === 'function') window.renderSubstationWeatherWidget(p); } catch (e) { }
-    try { if (typeof window.initProjectTowers === 'function') window.initProjectTowers(p); } catch (e) { }
+    if (isTransLineProject) {
+        try { if (typeof window.initProjectTowers === 'function') window.initProjectTowers(p); } catch (e) { }
+    }
 
     // Safely update calendar if function exists
     try {
@@ -5477,6 +5503,7 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
     }
 
     try {
+        const prevTaskActual = parseFloat(t.actual) || 0;
         if (actualVal !== "") {
             t.actual = parseFloat(actualVal);
         }
@@ -5573,22 +5600,35 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
             }
             addAppNotification(`🔔 มีการรายงานความก้าวหน้าโครงการ "${p.name}" แผนงาน "${t.name}" (Actual: ${t.actual}%)`, 'success', p.id);
 
+            const curUserObj = (typeof window.getCurrentUserInfo === 'function') ? window.getCurrentUserInfo() : {};
+            const repEmpId = document.getElementById('uploaderEmpId')?.value.trim() || curUserObj.employee_id || window.currentUserEmpId || '';
+            const repName = document.getElementById('uploaderFullName')?.value.trim() || curUserObj.name || window.currentUserName || '';
+            const repPos = document.getElementById('uploaderPosition')?.value.trim() || curUserObj.position || window.currentUserPosition || '';
+            const todayPhotos = (p.gallery || [])
+                .filter(g => g && g.date === reportDate && String(g.taskId) === String(t.id) && g.url && String(g.url).startsWith('http'))
+                .slice(0, 12)
+                .map((g, idx) => ({
+                    id: `pcts_att_${Date.now()}_${idx}`,
+                    url: g.url,
+                    name: `ภาพหน้างาน_${t.name}_${idx + 1}.jpg`,
+                    type: 'image/jpeg',
+                    fileCategory: 'image'
+                }));
+
+            // Calculate latest overall weighted progress of the project
+            let overallProgressPct = 0;
+            if (Array.isArray(p.tasks) && p.tasks.length > 0) {
+                let tw = 0, ta = 0;
+                p.tasks.forEach(tk => {
+                    const w = parseFloat(tk.weight) || 0;
+                    tw += w;
+                    ta += ((parseFloat(tk.actual) || 0) * w) / 100;
+                });
+                overallProgressPct = tw > 0 ? (ta / tw) * 100 : 0;
+            }
+
             // Auto-record work performance for the reporting employee in Employee Work Performance module
             if (window.EmployeeWork && typeof window.EmployeeWork.recordActivityFromSystem === 'function') {
-                const curUserObj = (typeof window.getCurrentUserInfo === 'function') ? window.getCurrentUserInfo() : {};
-                const repEmpId = document.getElementById('uploaderEmpId')?.value.trim() || curUserObj.employee_id || window.currentUserEmpId || '';
-                const repName = document.getElementById('uploaderFullName')?.value.trim() || curUserObj.name || window.currentUserName || '';
-                const repPos = document.getElementById('uploaderPosition')?.value.trim() || curUserObj.position || window.currentUserPosition || '';
-                const todayPhotos = (p.gallery || [])
-                    .filter(g => g && g.date === reportDate && String(g.taskId) === String(t.id) && g.url && String(g.url).startsWith('http'))
-                    .slice(0, 12)
-                    .map((g, idx) => ({
-                        id: `pcts_att_${Date.now()}_${idx}`,
-                        url: g.url,
-                        name: `ภาพหน้างาน_${t.name}_${idx + 1}.jpg`,
-                        type: 'image/jpeg',
-                        fileCategory: 'image'
-                    }));
                 window.EmployeeWork.recordActivityFromSystem({
                     source: 'progress_report',
                     projectId: p.id,
@@ -5605,6 +5645,26 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                     location: p.name,
                     description: `${desc ? desc + ' • ' : ''}ความก้าวหน้าสะสมแผนงาน "${t.name}": ${(parseFloat(t.actual) || 0).toFixed(2)}%${todayPhotos.length ? ` (แนบภาพถ่าย ${todayPhotos.length} ภาพ)` : ''}`,
                     attachments: todayPhotos
+                });
+            }
+
+            // Dispatch LINE notification for Construction Progress recording
+            if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyConstructionProgress === 'function') {
+                window.PEALineNotifier.notifyConstructionProgress({
+                    kind: 'wbs_progress',
+                    projectName: p.name,
+                    workType: p.workType || (typeof window.inferProjectWorkType === 'function' ? window.inferProjectWorkType(p) : ''),
+                    taskName: t.name,
+                    prevTaskActual: prevTaskActual,
+                    newTaskActual: parseFloat(t.actual) || 0,
+                    overallProgress: overallProgressPct,
+                    projectStatus: p.status,
+                    description: desc,
+                    photoCount: todayPhotos.length,
+                    photoUrl: todayPhotos.length > 0 ? todayPhotos[0].url : '',
+                    reporterName: repName,
+                    empId: repEmpId,
+                    workDate: reportDate
                 });
             }
 
@@ -6107,6 +6167,11 @@ document.addEventListener('click', (e) => {
 
 // --- Project Tabs ---
 window.openProjectTab = function (evt, tabName) {
+    if (tabName === 'tabTowerMatrix' && typeof window.isTransmissionLineProject === 'function' && !window.isTransmissionLineProject(window.currentProjectViewData)) {
+        tabName = 'tabWBS';
+        const wbsBtn = document.querySelector('.project-tabs .tablinks[onclick*="tabWBS"]');
+        if (wbsBtn) evt = { currentTarget: wbsBtn };
+    }
     let i, tabcontent, tablinks;
 
     // Hide all tab content
