@@ -565,8 +565,9 @@ window.DashboardStorage = (function () {
         .channel('dashboard_realtime_channel')
         .on(
           'postgres_changes',
-          { event: '*', schema: 'public', table: getTableName() },
+          { event: '*', schema: 'public', table: getTableName(), filter: 'id=eq.latest' },
           (payload) => {
+            if (payload.new && payload.new.id && payload.new.id !== 'latest') return;
             console.log('⚡ [Supabase Realtime] Event:', payload);
             if (payload.new && payload.new.data) {
               if (onUpdateCallback) onUpdateCallback(payload.new);

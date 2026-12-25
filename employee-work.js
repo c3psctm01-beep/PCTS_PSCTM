@@ -1,33 +1,30 @@
 /**
  * ==============================================================================
- * PCTS VER 5.0 — Employee Work Performance & Assigned Tasks Module
+ * PCTS VER 5.0 — Employee Work Performance & Photo Reporting Module
  * Module: employee-work.js
  * ==============================================================================
  * - Strictly visible to & operable by Admin & Editor roles ONLY (hidden from Viewer).
- * - Connects live to PEA ผจส.กรย.(ก3) Work Performance Supabase Cloud (416+ 2569
- *   baseline records & assigned tasks across department staff, ready for 2570 rollout)
- *   with local cache fallback.
- * - Automatically records/updates employee work performance whenever staff report
- *   construction progress (#editorForm), Punch List inspections, or CLSD SAP updates!
- * - Supports manual entry/edit, PDF/Excel import, Excel export, and Official 3-Part
- *   PEA A4 Print Report (matching the standard executive & individual report format).
+ * - Unified on the primary PCTS Supabase database & Storage (`project-images` bucket
+ *   on maefwoecoortrvgbpmyp.supabase.co — same DB & Storage as field photo uploads!).
+ * - All works are grouped cleanly by the 5 standard PEA Work Categories
+ *   (no separate Assigned Tasks tracking — all works fold directly into categories).
+ * - Displays migrated 2569 photos & newly uploaded photos as clickable thumbnails
+ *   (with fullscreen Lightbox preview + embedded thumbnails in A4 Print Reports).
+ * - Supports Camera + Multi-Photo upload with client-side image compression,
+ *   plus automatic work performance recording from PCTS field reports, Punch List,
+ *   and CLSD SAP updates!
  */
 
 (function () {
     'use strict';
 
-    const EMPW_SUPABASE_CONFIG = {
-        url: 'https://lwxnhbkagrmkcmpbaczy.supabase.co',
-        anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx3eG5oYmthZ3Jta2NtcGJhY3p5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAyOTU5NDEsImV4cCI6MjEwNTg3MTk0MX0.u2DnXF1k57HX_QDG6Jq7sOtMjhG8T3CyBhUKtbOzvks'
-    };
+    const CACHE_REPORTS_KEY = 'pcts_empw_reports_cache_v3';
+    const CACHE_STAFF_KEY = 'pcts_empw_custom_staff_v3';
+    const META_ROW_ID = 'empw_meta_v1';
+    const SHARD_PREFIX = 'empw_rep_';
+    const STORAGE_BUCKET = 'project-images';
 
-    const CACHE_REPORTS_KEY = 'pcts_empw_reports_cache_v1';
-    const CACHE_ASSIGN_KEY = 'pcts_empw_assignments_cache_v1';
-    const CACHE_STAFF_KEY = 'pcts_empw_custom_staff_v1';
-    const SYS_STAFF_ROW_ID = '__sys_pcts_employees__';
-    const SYS_TOMBSTONES_ID = '__sys_tombstones__';
-
-    // Core Department Staff Directory (ผจส.กรย.(ก3)) mapped across legacy IDs, Supabase Auth UUIDs, and PCTS Employee Codes
+    // Core Department Staff Directory (ผจส.กรย.(ก3))
     const CORE_EMPLOYEES = [
         {
             id: 'emp1',
@@ -103,12 +100,16 @@
     ];
 
     let empwSb = null;
+    let empwRealtimeCh = null;
     let initialized = false;
     let loadingPromise = null;
     let customStaff = [];
     let allReports = [];
-    let allAssignments = [];
-    let tombstones = {};
+    let deletedReportIds = new Set();
+
+    // Modal attachment staging state (existing saved attachments + newly queued files)
+    let modalExistingAtts = [];
+    let modalQueuedFiles = []; // [{ id, file, previewUrl, isImage, name }]
 
     const state = {
         selectedYear: '2569',
@@ -166,22 +167,138 @@
         }
     }
 
-    // Read real anon key from Work_Performance or use direct Supabase REST/SDK
+    // Unified PCTS Supabase Client (same database & project-images Storage bucket as field photo uploads)
+    function getMainTableName() {
+        return (window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.tableName) || 'dashboard_data';
+    }
+
     function initSupabase() {
+        if (window.db && typeof window.db.from === 'function') {
+            return window.db;
+        }
         if (empwSb) return empwSb;
-        if (window.supabase && typeof window.supabase.createClient === 'function') {
+        const cfg = window.SUPABASE_CONFIG;
+        if (window.supabase && typeof window.supabase.createClient === 'function' && cfg && cfg.url && cfg.anonKey) {
             try {
-                empwSb = window.supabase.createClient(EMPW_SUPABASE_CONFIG.url, EMPW_SUPABASE_CONFIG.anonKey, {
+                empwSb = window.supabase.createClient(cfg.url, cfg.anonKey, {
                     auth: { persistSession: false }
                 });
             } catch (err) {
-                console.warn('[EmployeeWork] Supabase client init error:', err);
+                console.warn('[EmployeeWork] Main Supabase client init error:', err);
             }
         }
         return empwSb;
     }
 
+    function buildShardId(workDate, canonicalEmpId) {
+        const { yearBe } = getDateYearBeAndQuarter(workDate);
+        const safeEmp = String(canonicalEmpId || 'emp1').replace(/[^a-zA-Z0-9_-]/g, '_');
+        return `${SHARD_PREFIX}${yearBe}_${safeEmp}`;
+    }
+
+    function isImageAttachment(att) {
+        if (!att) return false;
+        if (att.fileCategory === 'image') return true;
+        const t = String(att.type || '').toLowerCase();
+        if (t.startsWith('image/')) return true;
+        const u = String(att.url || '').toLowerCase().split('?')[0];
+        const n = String(att.name || '').toLowerCase();
+        return /\.(jpe?g|png|webp|gif|bmp)$/i.test(u) || /\.(jpe?g|png|webp|gif|bmp)$/i.test(n);
+    }
+
+    function countPhotosInReport(r) {
+        if (!r || !Array.isArray(r.attachments)) return 0;
+        return r.attachments.filter(a => a && a.url && isImageAttachment(a)).length;
+    }
+
+    // Compress large mobile camera images to crisp max 1280px JPEG before uploading to project-images
+    async function compressImageFileIfNeeded(file) {
+        const isImg = (file.type && file.type.startsWith('image/')) || /\.(jpe?g|png|webp|bmp)$/i.test(file.name || '');
+        if (!isImg || file.size < 280 * 1024) return { blob: file, contentType: file.type || 'image/jpeg', ext: null };
+        try {
+            const dataUrl = await new Promise((res) => {
+                const reader = new FileReader();
+                reader.onload = e => res(e.target?.result || '');
+                reader.onerror = () => res('');
+                reader.readAsDataURL(file);
+            });
+            if (!dataUrl) return { blob: file, contentType: file.type || 'image/jpeg', ext: null };
+            const img = await new Promise((res) => {
+                const im = new Image();
+                im.onload = () => res(im);
+                im.onerror = () => res(null);
+                im.src = dataUrl;
+            });
+            if (!img) return { blob: file, contentType: file.type || 'image/jpeg', ext: null };
+
+            const MAX_DIM = 1280;
+            let w = img.width || 1000;
+            let h = img.height || 750;
+            if (w > h && w > MAX_DIM) { h = Math.round((h * MAX_DIM) / w); w = MAX_DIM; }
+            else if (h >= w && h > MAX_DIM) { w = Math.round((w * MAX_DIM) / h); h = MAX_DIM; }
+
+            const cvs = document.createElement('canvas');
+            cvs.width = w;
+            cvs.height = h;
+            const ctx = cvs.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+
+            const blob = await new Promise(res => cvs.toBlob(res, 'image/jpeg', 0.8));
+            if (blob && blob.size > 0) {
+                return { blob, contentType: 'image/jpeg', ext: '.jpg' };
+            }
+        } catch (_) { }
+        return { blob: file, contentType: file.type || 'image/jpeg', ext: null };
+    }
+
+    async function uploadQueuedAttachments(queuedList, workDate) {
+        if (!Array.isArray(queuedList) || !queuedList.length) return [];
+        const sb = initSupabase();
+        if (!sb || !sb.storage) return [];
+        const { yearBe } = getDateYearBeAndQuarter(workDate);
+        const uploaded = [];
+
+        for (let i = 0; i < queuedList.length; i++) {
+            const item = queuedList[i];
+            const f = item?.file;
+            if (!f) continue;
+
+            const prepared = await compressImageFileIfNeeded(f);
+            const rawExt = prepared.ext || (f.name.includes('.') ? '.' + f.name.split('.').pop() : '.jpg');
+            const safeExt = rawExt.toLowerCase().replace(/[^.a-z0-9]/g, '') || '.jpg';
+            const storagePath = `employee-work/${yearBe}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}${safeExt}`;
+
+            try {
+                const { error } = await sb.storage.from(STORAGE_BUCKET).upload(storagePath, prepared.blob, {
+                    contentType: prepared.contentType || 'application/octet-stream',
+                    upsert: true
+                });
+                if (!error) {
+                    const { data: pub } = sb.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
+                    if (pub && pub.publicUrl) {
+                        const isImg = (prepared.contentType || '').startsWith('image/') || item.isImage;
+                        uploaded.push({
+                            id: `att_${Date.now()}_${i}`,
+                            url: pub.publicUrl,
+                            name: f.name,
+                            size: prepared.blob.size || f.size || 0,
+                            type: prepared.contentType || f.type || 'application/octet-stream',
+                            storagePath,
+                            fileCategory: isImg ? 'image' : 'document',
+                            uploadedAt: new Date().toISOString()
+                        });
+                    }
+                }
+            } catch (err) {
+                console.warn('[EmployeeWork] Upload attachment warning:', err);
+            }
+        }
+        return uploaded;
+    }
+
+    // --------------------------------------------------------------------------
     // Employee Directory Management
+    // --------------------------------------------------------------------------
     function getEmployeesDirectory() {
         const list = CORE_EMPLOYEES.map(e => ({ ...e }));
         customStaff.forEach(cs => {
@@ -224,9 +341,7 @@
         const clean = String(name || '').replace(/^(นาย|นางสาว|นาง|น\.ส\.)\s*/, '').trim();
         if (!clean) return 'กฟ';
         const parts = clean.split(/\s+/);
-        if (parts.length >= 2) {
-            return (parts[0].charAt(0) + parts[1].charAt(0)).toUpperCase();
-        }
+        if (parts.length >= 2) return (parts[0].charAt(0) + parts[1].charAt(0)).toUpperCase();
         return clean.slice(0, 2).toUpperCase();
     }
 
@@ -246,7 +361,6 @@
             if (direct) return direct;
         }
 
-        // Check embedded tag in notes e.g. [EMP_CODE:500744] or [EMP_NAME:...]
         if (notesHint) {
             const mCode = String(notesHint).match(/\[EMP_CODE:([^\]]+)\]/);
             if (mCode && mCode[1]) {
@@ -305,7 +419,6 @@
         const email = String(reporter?.email || '').trim().toLowerCase();
         const pos = String(reporter?.position || 'ผจส.กรย.(ก3)').trim();
 
-        // Do not create bogus placeholder staff for generic role labels
         if (!cleanName || /ผู้ตรวจงาน|วิศวกรควบคุมงาน|Admin|Editor|Viewer/i.test(cleanName)) {
             return getCurrentLoggedEmployee();
         }
@@ -323,12 +436,19 @@
             isCustom: true
         };
         customStaff.push(newEmp);
-        await persistCustomStaff();
+        await persistMetaRow();
         return newEmp;
     }
 
+    function normalizeCategoryValue(catVal) {
+        if (catVal === 'construction') return 'transmission_line';
+        if (WORK_CATEGORIES.some(c => c.value === catVal)) return catVal;
+        return 'other';
+    }
+
     function getCategoryMeta(catVal) {
-        return WORK_CATEGORIES.find(c => c.value === catVal) || WORK_CATEGORIES[4];
+        const norm = normalizeCategoryValue(catVal);
+        return WORK_CATEGORIES.find(c => c.value === norm) || WORK_CATEGORIES[4];
     }
 
     function getDateYearBeAndQuarter(dateStr) {
@@ -342,12 +462,11 @@
         return { yearBe, quarter };
     }
 
-    // Normalize DB work_date (Notice imported 2569 baseline records store CE 2026-MM-DD -> BE 2569)
     function formatThaiShortDate(dateStr) {
         if (!dateStr) return '-';
         const parts = String(dateStr).slice(0, 10).split('-');
         if (parts.length < 3) return dateStr;
-        let y = parseInt(parts[0], 10);
+        const y = parseInt(parts[0], 10);
         const m = parseInt(parts[1], 10);
         const d = parseInt(parts[2], 10);
         if (isNaN(y) || isNaN(m) || isNaN(d)) return dateStr;
@@ -361,6 +480,7 @@
             .replace(/\[EMP_CODE:[^\]]+\]/g, '')
             .replace(/\[EMP_NAME:[^\]]+\]/g, '')
             .replace(/\[PCTS_SYNC:[^\]]+\]/g, '')
+            .replace(/รายงานอ้างอิงจากงานมอบหมาย:[^\[]*/g, '')
             .trim();
     }
 
@@ -369,7 +489,7 @@
     }
 
     // --------------------------------------------------------------------------
-    // Cloud Sync (Supabase REST / JS SDK + LocalStorage Cache)
+    // Unified Main Supabase Cloud Persistence
     // --------------------------------------------------------------------------
     function loadFromLocalCache() {
         try {
@@ -380,37 +500,121 @@
             const cRep = JSON.parse(localStorage.getItem(CACHE_REPORTS_KEY) || '[]');
             if (Array.isArray(cRep) && cRep.length > 0) allReports = cRep;
         } catch (_) { }
-        try {
-            const cAsg = JSON.parse(localStorage.getItem(CACHE_ASSIGN_KEY) || '[]');
-            if (Array.isArray(cAsg) && cAsg.length > 0) allAssignments = cAsg;
-        } catch (_) { }
     }
 
     function saveToLocalCache() {
         try { localStorage.setItem(CACHE_STAFF_KEY, JSON.stringify(customStaff)); } catch (_) { }
         try { localStorage.setItem(CACHE_REPORTS_KEY, JSON.stringify(allReports)); } catch (_) { }
-        try { localStorage.setItem(CACHE_ASSIGN_KEY, JSON.stringify(allAssignments)); } catch (_) { }
     }
 
-    async function persistCustomStaff() {
+    async function persistMetaRow() {
         saveToLocalCache();
         const sb = initSupabase();
         if (!sb) return;
         try {
-            await sb.from('assignments').upsert({
-                id: SYS_STAFF_ROW_ID,
-                assigned_to: 'SYSTEM',
-                assigned_by: 'SYSTEM',
-                title: 'PCTS Custom Employees Registry',
-                description: JSON.stringify(customStaff),
-                category: 'other',
-                priority: 'low',
-                status: 'completed',
-                updated_at: new Date().toISOString()
+            const { data: remRow } = await sb.from(getMainTableName()).select('data').eq('id', META_ROW_ID).maybeSingle();
+            const remData = (remRow && remRow.data && typeof remRow.data === 'object') ? remRow.data : {};
+
+            const mergedDelRep = new Set([...(remData.deletedReportIds || []), ...Array.from(deletedReportIds)]);
+            deletedReportIds = mergedDelRep;
+
+            const staffById = new Map();
+            (remData.customStaff || []).forEach(s => { if (s && s.id) staffById.set(s.id, s); });
+            customStaff.forEach(s => { if (s && s.id) staffById.set(s.id, s); });
+            customStaff = Array.from(staffById.values());
+
+            const nowMs = Date.now();
+            const nowText = new Date().toLocaleString('th-TH');
+            await sb.from(getMainTableName()).upsert({
+                id: META_ROW_ID,
+                file_name: `${META_ROW_ID}.json`,
+                last_updated: nowText,
+                saved_at: nowMs,
+                saved_at_text: nowText,
+                uploaded_by: getCurrentLoggedEmployee().name,
+                data: {
+                    version: 3,
+                    customStaff,
+                    assignments: [],
+                    deletedReportIds: Array.from(deletedReportIds)
+                }
+            });
+            saveToLocalCache();
+        } catch (err) {
+            console.warn('[EmployeeWork] Persist meta row warning:', err);
+        }
+    }
+
+    async function persistReportShard(shardId) {
+        saveToLocalCache();
+        const sb = initSupabase();
+        if (!sb || !shardId) return;
+        try {
+            const localShardReports = allReports.filter(r => {
+                const emp = resolveEmployee(r.employee_id, r.notes);
+                const canonId = emp ? emp.id : String(r.employee_id || 'emp1');
+                return buildShardId(r.work_date, canonId) === shardId && !deletedReportIds.has(r.id);
+            });
+
+            const { data: remRow } = await sb.from(getMainTableName()).select('data').eq('id', shardId).maybeSingle();
+            const remList = (remRow && remRow.data && Array.isArray(remRow.data.reports)) ? remRow.data.reports : [];
+
+            const byId = new Map();
+            remList.forEach(r => {
+                if (r && r.id && !deletedReportIds.has(r.id)) {
+                    r.category = normalizeCategoryValue(r.category);
+                    r.assignment_id = null;
+                    byId.set(r.id, r);
+                }
+            });
+            localShardReports.forEach(r => {
+                if (r && r.id && !deletedReportIds.has(r.id)) {
+                    r.category = normalizeCategoryValue(r.category);
+                    r.assignment_id = null;
+                    byId.set(r.id, r);
+                }
+            });
+
+            const mergedShard = Array.from(byId.values()).sort((a, b) => String(a.work_date || '').localeCompare(String(b.work_date || '')));
+            const nowMs = Date.now();
+            const nowText = new Date().toLocaleString('th-TH');
+
+            await sb.from(getMainTableName()).upsert({
+                id: shardId,
+                file_name: `${shardId}.json`,
+                last_updated: nowText,
+                saved_at: nowMs,
+                saved_at_text: nowText,
+                uploaded_by: getCurrentLoggedEmployee().name,
+                data: {
+                    shardId,
+                    reports: mergedShard
+                }
             });
         } catch (err) {
-            console.warn('[EmployeeWork] Persist custom staff warning:', err);
+            console.warn('[EmployeeWork] Persist shard warning:', err);
         }
+    }
+
+    function setupRealtimeSubscription() {
+        if (empwRealtimeCh) return;
+        const sb = initSupabase();
+        if (!sb || typeof sb.channel !== 'function') return;
+        try {
+            empwRealtimeCh = sb
+                .channel('pcts_empw_unified_v3')
+                .on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: getMainTableName() },
+                    (payload) => {
+                        const rowId = payload?.new?.id || payload?.old?.id || '';
+                        if (String(rowId).startsWith('empw_')) {
+                            fetchCloudData(true);
+                        }
+                    }
+                )
+                .subscribe();
+        } catch (_) { }
     }
 
     async function fetchCloudData(force = false) {
@@ -423,49 +627,47 @@
                 updateSidebarBadge();
                 return;
             }
+            setupRealtimeSubscription();
             try {
-                const [repRes, asgRes] = await Promise.all([
-                    sb.from('reports').select('*').order('work_date', { ascending: true }),
-                    sb.from('assignments').select('*').order('due_date', { ascending: true })
-                ]);
+                const { data: rows, error } = await sb
+                    .from(getMainTableName())
+                    .select('id, data, updated_at')
+                    .like('id', 'empw_%');
 
-                if (!asgRes.error && Array.isArray(asgRes.data)) {
-                    const tombRow = asgRes.data.find(a => a.id === SYS_TOMBSTONES_ID);
-                    if (tombRow && tombRow.description) {
-                        try { tombstones = JSON.parse(tombRow.description) || {}; } catch (_) { tombstones = {}; }
+                if (!error && Array.isArray(rows) && rows.length > 0) {
+                    const metaRow = rows.find(r => r.id === META_ROW_ID);
+                    if (metaRow && metaRow.data) {
+                        const md = metaRow.data;
+                        deletedReportIds = new Set(Array.isArray(md.deletedReportIds) ? md.deletedReportIds : []);
+                        if (Array.isArray(md.customStaff)) {
+                            md.customStaff.forEach(rs => {
+                                if (rs && rs.id && !customStaff.some(cs => cs.id === rs.id)) customStaff.push(rs);
+                            });
+                        }
                     }
-                    const staffRow = asgRes.data.find(a => a.id === SYS_STAFF_ROW_ID);
-                    if (staffRow && staffRow.description) {
-                        try {
-                            const remoteStaff = JSON.parse(staffRow.description);
-                            if (Array.isArray(remoteStaff)) {
-                                remoteStaff.forEach(rs => {
-                                    if (!customStaff.some(cs => cs.id === rs.id)) customStaff.push(rs);
-                                });
-                            }
-                        } catch (_) { }
-                    }
-                    allAssignments = asgRes.data.filter(a =>
-                        a.id !== SYS_TOMBSTONES_ID &&
-                        a.id !== SYS_STAFF_ROW_ID &&
-                        !String(a.id || '').startsWith('__sys_') &&
-                        String(a.assigned_to || '').toUpperCase() !== 'SYSTEM' &&
-                        !tombstones[a.id]
-                    );
+
+                    const loadedReports = [];
+                    const seenIds = new Set();
+                    rows.forEach(row => {
+                        if (!String(row.id || '').startsWith(SHARD_PREFIX)) return;
+                        const repArr = (row.data && Array.isArray(row.data.reports)) ? row.data.reports : [];
+                        repArr.forEach(r => {
+                            if (!r || !r.id || seenIds.has(r.id) || deletedReportIds.has(r.id)) return;
+                            if (EXCLUDED_IDS.has(String(r.employee_id || ''))) return;
+                            r.category = normalizeCategoryValue(r.category);
+                            r.assignment_id = null;
+                            seenIds.add(r.id);
+                            loadedReports.push(r);
+                        });
+                    });
+
+                    allReports = loadedReports;
+                    saveToLocalCache();
                 }
 
-                if (!repRes.error && Array.isArray(repRes.data)) {
-                    allReports = repRes.data.filter(r =>
-                        r && r.id &&
-                        !EXCLUDED_IDS.has(String(r.employee_id || '')) &&
-                        !tombstones[r.id]
-                    );
-                }
-
-                saveToLocalCache();
-                updateSyncBadge(!repRes.error);
+                updateSyncBadge(!error);
             } catch (err) {
-                console.warn('[EmployeeWork] Fetch cloud error:', err);
+                console.warn('[EmployeeWork] Fetch unified cloud error:', err);
                 updateSyncBadge(false);
             } finally {
                 updateSidebarBadge();
@@ -480,9 +682,10 @@
     function updateSyncBadge(online) {
         const pill = el('empwSyncText');
         if (!pill) return;
+        const totPhotos = allReports.reduce((acc, r) => acc + countPhotosInReport(r), 0);
         pill.textContent = online
-            ? `Supabase Sync (${allReports.length} ผลงาน)`
-            : `โหมดออฟไลน์ (${allReports.length} ผลงาน)`;
+            ? `Supabase หลัก (${allReports.length} งาน • ${totPhotos} รูป)`
+            : `โหมดออฟไลน์ (${allReports.length} งาน)`;
     }
 
     function updateSidebarBadge() {
@@ -514,14 +717,14 @@
         return base.filter(r => {
             const emp = resolveEmployee(r.employee_id, r.notes);
             const empCanonicalId = emp ? emp.id : String(r.employee_id || '');
+            const catNorm = normalizeCategoryValue(r.category);
 
             if (state.filterEmp !== 'all' && empCanonicalId !== state.filterEmp) return false;
-            if (state.filterCat !== 'all' && r.category !== state.filterCat) return false;
+            if (state.filterCat !== 'all' && catNorm !== state.filterCat) return false;
             if (state.filterStatus !== 'all' && (r.status || 'approved') !== state.filterStatus) return false;
 
-            if (state.filterOrigin === 'assigned' && !r.assignment_id) return false;
+            if (state.filterOrigin === 'has_photos' && countPhotosInReport(r) === 0) return false;
             if (state.filterOrigin === 'auto' && !isAutoSyncedReport(r)) return false;
-            if (state.filterOrigin === 'general' && (r.assignment_id || isAutoSyncedReport(r))) return false;
 
             if (q) {
                 const hay = [
@@ -532,16 +735,6 @@
             }
             return true;
         }).sort((a, b) => String(b.work_date || '').localeCompare(String(a.work_date || '')));
-    }
-
-    function getScopedAssignments() {
-        return allAssignments.filter(a => {
-            if (!a.due_date) return true;
-            const { yearBe, quarter } = getDateYearBeAndQuarter(a.due_date);
-            if (state.selectedYear !== 'all' && yearBe !== state.selectedYear) return false;
-            if (state.selectedQuarter !== 'all' && quarter !== state.selectedQuarter) return false;
-            return true;
-        });
     }
 
     // --------------------------------------------------------------------------
@@ -565,15 +758,6 @@
             ).join('');
             if (curVal && dir.some(e => e.id === curVal)) formEmpSel.value = curVal;
         }
-
-        const asgEmpSel = el('empwAssignToSelect');
-        if (asgEmpSel) {
-            const curVal = asgEmpSel.value;
-            asgEmpSel.innerHTML = dir.map(e =>
-                `<option value="${esc(e.id)}">${esc(e.name)} (${esc(e.position)})</option>`
-            ).join('');
-            if (curVal && dir.some(e => e.id === curVal)) asgEmpSel.value = curVal;
-        }
     }
 
     function populateYearOptions() {
@@ -593,58 +777,53 @@
 
     function renderKPIsAndBadges() {
         const scoped = getScopedReports();
-        const asgs = getScopedAssignments();
-        const approvedCnt = scoped.filter(r => (r.status || 'approved') === 'approved').length;
-        const pendingCnt = scoped.filter(r => r.status === 'pending' || r.status === 'draft').length;
+        const total = scoped.length;
+        const photoTotal = scoped.reduce((acc, r) => acc + countPhotosInReport(r), 0);
         const autoCnt = scoped.filter(isAutoSyncedReport).length;
 
-        const cTrans = scoped.filter(r => r.category === 'transmission_line').length;
-        const cSub = scoped.filter(r => r.category === 'substation').length;
-        const cPermit = scoped.filter(r => r.category === 'permit').length;
-        const cMeet = scoped.filter(r => r.category === 'meeting').length;
-        const cOther = scoped.filter(r => !['transmission_line', 'substation', 'permit', 'meeting'].includes(r.category)).length;
+        const cTrans = scoped.filter(r => normalizeCategoryValue(r.category) === 'transmission_line').length;
+        const cSub = scoped.filter(r => normalizeCategoryValue(r.category) === 'substation').length;
+        const cPermit = scoped.filter(r => normalizeCategoryValue(r.category) === 'permit').length;
+        const cMeet = scoped.filter(r => normalizeCategoryValue(r.category) === 'meeting').length;
+        const cOther = scoped.filter(r => normalizeCategoryValue(r.category) === 'other').length;
 
-        const asgDone = asgs.filter(a => a.status === 'completed').length;
-        const asgPct = asgs.length > 0 ? Math.round((asgDone / asgs.length) * 100) : 100;
+        const transPct = total > 0 ? Math.round((cTrans / total) * 100) : 0;
+        const subPct = total > 0 ? Math.round((cSub / total) * 100) : 0;
 
-        if (el('empwKpiTotal')) el('empwKpiTotal').textContent = `${scoped.length} รายการ`;
-        if (el('empwKpiTotalSub')) el('empwKpiTotalSub').textContent = `อนุมัติแล้ว ${approvedCnt}${pendingCnt > 0 ? ` • รอตรวจ ${pendingCnt}` : ''}${autoCnt > 0 ? ` • ซิงค์ PCTS ${autoCnt}` : ''}`;
+        if (el('empwKpiTotal')) el('empwKpiTotal').textContent = `${total} รายการ`;
+        if (el('empwKpiTotalSub')) {
+            el('empwKpiTotalSub').textContent = `รูปภาพแนบ ${photoTotal} รูป • พนักงาน ${getEmployeesDirectory().length} ท่าน${autoCnt > 0 ? ` • ซิงค์ PCTS ${autoCnt}` : ''}`;
+        }
 
-        if (el('empwKpiField')) el('empwKpiField').textContent = `${cTrans + cSub} รายการ`;
-        if (el('empwKpiFieldSub')) el('empwKpiFieldSub').textContent = `สายส่ง 115 kV ${cTrans} | สถานีไฟฟ้า ${cSub}`;
+        if (el('empwKpiField')) el('empwKpiField').textContent = `${cTrans} รายการ`;
+        if (el('empwKpiFieldSub')) el('empwKpiFieldSub').textContent = `คิดเป็น ${transPct}% ของผลงานทั้งหมด`;
+
+        if (el('empwKpiSubstation')) el('empwKpiSubstation').textContent = `${cSub} รายการ`;
+        if (el('empwKpiSubstationSub')) el('empwKpiSubstationSub').textContent = `คิดเป็น ${subPct}% ของผลงานทั้งหมด`;
 
         if (el('empwKpiSupport')) el('empwKpiSupport').textContent = `${cPermit + cMeet + cOther} รายการ`;
         if (el('empwKpiSupportSub')) el('empwKpiSupportSub').textContent = `ขออนุญาต ${cPermit} | ประชุม ${cMeet} | อื่นๆ ${cOther}`;
 
-        if (el('empwKpiAssign')) el('empwKpiAssign').textContent = `${asgDone} / ${asgs.length} งาน`;
-        if (el('empwKpiAssignSub')) el('empwKpiAssignSub').textContent = `อัตราสำเร็จ ${asgPct}% • พนักงาน ${getEmployeesDirectory().length} ท่าน`;
-
-        if (el('empwTabCountLogs')) el('empwTabCountLogs').textContent = scoped.length;
-        if (el('empwTabCountAssign')) el('empwTabCountAssign').textContent = asgs.length;
+        if (el('empwTabCountLogs')) el('empwTabCountLogs').textContent = total;
         updateSidebarBadge();
     }
 
     function renderSummaryTab() {
         const dir = getEmployeesDirectory();
         const scoped = getScopedReports();
-        const asgs = getScopedAssignments();
 
         const statsByEmp = dir.map((emp, idx) => {
             const mine = scoped.filter(r => {
                 const resolved = resolveEmployee(r.employee_id, r.notes);
                 return resolved && resolved.id === emp.id;
             });
-            const myAsgs = asgs.filter(a => {
-                const resolved = resolveEmployee(a.assigned_to);
-                return resolved && resolved.id === emp.id;
-            });
-            const myAsgDone = myAsgs.filter(a => a.status === 'completed').length;
 
-            const trans = mine.filter(r => r.category === 'transmission_line').length;
-            const sub = mine.filter(r => r.category === 'substation').length;
-            const permit = mine.filter(r => r.category === 'permit').length;
-            const meeting = mine.filter(r => r.category === 'meeting').length;
+            const trans = mine.filter(r => normalizeCategoryValue(r.category) === 'transmission_line').length;
+            const sub = mine.filter(r => normalizeCategoryValue(r.category) === 'substation').length;
+            const permit = mine.filter(r => normalizeCategoryValue(r.category) === 'permit').length;
+            const meeting = mine.filter(r => normalizeCategoryValue(r.category) === 'meeting').length;
             const other = mine.length - (trans + sub + permit + meeting);
+            const photos = mine.reduce((acc, r) => acc + countPhotosInReport(r), 0);
 
             return {
                 idx: idx + 1,
@@ -655,8 +834,7 @@
                 permit,
                 meeting,
                 other,
-                asgDone: myAsgDone,
-                asgTotal: myAsgs.length
+                photos
             };
         });
 
@@ -664,9 +842,9 @@
         const cardsBox = el('empwStaffCardsGrid');
         if (cardsBox) {
             cardsBox.innerHTML = statsByEmp.map(s => {
-                const asgLabel = s.asgTotal > 0
-                    ? `<span class="empw-badge ${s.asgDone === s.asgTotal ? 'empw-badge-approved' : 'empw-badge-pending'}">งานมอบหมาย ${s.asgDone}/${s.asgTotal}</span>`
-                    : `<span style="color:var(--text-secondary);">ไม่มีงานมอบหมายค้าง</span>`;
+                const photoBadge = s.photos > 0
+                    ? `<span class="empw-badge empw-badge-approved"><i class="fa-solid fa-camera"></i> รูปภาพ ${s.photos} ภาพ</span>`
+                    : `<span style="color:var(--text-secondary);font-size:11px;"><i class="fa-regular fa-image"></i> ยังไม่มีรูปภาพแนบ</span>`;
                 return `
                     <div class="empw-staff-card">
                         <div class="empw-staff-top">
@@ -688,10 +866,10 @@
                             <span class="empw-cat-chip">อื่นๆ: <strong>${s.other}</strong></span>
                         </div>
                         <div class="empw-staff-ftr">
-                            ${asgLabel}
+                            ${photoBadge}
                             <div style="display:inline-flex;gap:5px;">
                                 <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.viewEmployeeLogs('${esc(s.emp.id)}')">
-                                    <i class="fa-solid fa-list-ul"></i> ดูรายการ
+                                    <i class="fa-solid fa-images"></i> ดูผลงาน/รูป
                                 </button>
                                 <button type="button" class="empw-btn empw-btn-purple empw-btn-xs" onclick="window.EmployeeWork.printReport('${esc(s.emp.id)}')" title="พิมพ์รายงานสรุปผลงานรายบุคคล">
                                     <i class="fa-solid fa-print"></i> พิมพ์
@@ -703,10 +881,10 @@
             }).join('');
         }
 
-        // 2. Executive Summary Table (matching Section 1 of official PEA report)
+        // 2. Executive Summary Table (Grouped purely by the 5 Work Categories + Attached Photos)
         const tbody = el('empwExecSummaryBody');
         if (tbody) {
-            let sumTotal = 0, sumTrans = 0, sumSub = 0, sumPermit = 0, sumMeet = 0, sumOther = 0, sumAsgDone = 0, sumAsgTot = 0;
+            let sumTotal = 0, sumTrans = 0, sumSub = 0, sumPermit = 0, sumMeet = 0, sumOther = 0, sumPhotos = 0;
             const rowsHtml = statsByEmp.map(s => {
                 sumTotal += s.total;
                 sumTrans += s.trans;
@@ -714,11 +892,10 @@
                 sumPermit += s.permit;
                 sumMeet += s.meeting;
                 sumOther += s.other;
-                sumAsgDone += s.asgDone;
-                sumAsgTot += s.asgTotal;
+                sumPhotos += s.photos;
 
-                const asgCell = s.asgTotal > 0
-                    ? `<strong style="color:${s.asgDone === s.asgTotal ? '#059669' : '#d97706'};">${s.asgDone}/${s.asgTotal}</strong>`
+                const photoCell = s.photos > 0
+                    ? `<span class="empw-badge empw-badge-approved"><i class="fa-solid fa-image"></i> ${s.photos}</span>`
                     : '-';
 
                 return `
@@ -735,10 +912,10 @@
                         <td class="num-center">${s.permit}</td>
                         <td class="num-center">${s.meeting}</td>
                         <td class="num-center">${s.other}</td>
-                        <td class="num-center">${asgCell}</td>
-                        <td class="num-center">
-                            <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.openAddWorkModal(null, '${esc(s.emp.id)}')">
-                                <i class="fa-solid fa-plus"></i> เพิ่มงาน
+                        <td class="num-center">${photoCell}</td>
+                        <td class="num-center" style="white-space:nowrap;">
+                            <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.openAddWorkModal('${esc(s.emp.id)}')">
+                                <i class="fa-solid fa-camera"></i> เพิ่มงาน/รูป
                             </button>
                             <button type="button" class="empw-btn empw-btn-purple empw-btn-xs" onclick="window.EmployeeWork.printReport('${esc(s.emp.id)}')">
                                 <i class="fa-solid fa-print"></i> พิมพ์
@@ -748,7 +925,6 @@
                 `;
             }).join('');
 
-            const pctAll = sumAsgTot > 0 ? Math.round((sumAsgDone / sumAsgTot) * 100) : 100;
             const totalRow = `
                 <tr style="background:rgba(116,44,129,0.07);font-weight:700;">
                     <td colspan="3" style="text-align:right;">รวมทั้งสิ้น (${dir.length} ท่าน):</td>
@@ -758,11 +934,20 @@
                     <td class="num-center">${sumPermit}</td>
                     <td class="num-center">${sumMeet}</td>
                     <td class="num-center">${sumOther}</td>
-                    <td class="num-center" style="color:#059669;">${sumAsgDone}/${sumAsgTot} (${pctAll}%)</td>
+                    <td class="num-center" style="color:#059669;">${sumPhotos} รูป</td>
                     <td></td>
                 </tr>
             `;
             tbody.innerHTML = rowsHtml + totalRow;
+        }
+    }
+
+    function openLightboxSafe(url) {
+        if (!url) return;
+        if (typeof window.openImageModal === 'function') {
+            window.openImageModal(url);
+        } else {
+            window.open(url, '_blank', 'noopener');
         }
     }
 
@@ -772,7 +957,8 @@
         if (!tbody) return;
 
         const filtered = getFilteredDirectoryReports();
-        if (countEl) countEl.textContent = `พบ ${filtered.length} รายการ`;
+        const photoSum = filtered.reduce((acc, r) => acc + countPhotosInReport(r), 0);
+        if (countEl) countEl.textContent = `${filtered.length} รายการ • ${photoSum} รูป`;
 
         if (filtered.length === 0) {
             tbody.innerHTML = `
@@ -792,11 +978,9 @@
             const { quarter } = getDateYearBeAndQuarter(r.work_date);
             const cat = getCategoryMeta(r.category);
             const isAuto = isAutoSyncedReport(r);
-            const originBadge = isAuto
-                ? `<span class="empw-badge empw-badge-auto" title="ซิงค์อัตโนมัติจากการรายงานปฏิบัติงานในระบบ PCTS"><i class="fa-solid fa-bolt"></i> ซิงค์ PCTS</span>`
-                : (r.assignment_id
-                    ? `<span class="empw-badge empw-badge-assigned"><i class="fa-solid fa-bullseye"></i> มอบหมาย</span>`
-                    : `<span class="empw-badge empw-badge-general">ทั่วไป</span>`);
+            const autoTagHtml = isAuto
+                ? `<div style="margin-top:4px;"><span class="empw-badge empw-badge-auto" title="ซิงค์อัตโนมัติจากการรายงานปฏิบัติงานในระบบ PCTS"><i class="fa-solid fa-bolt"></i> ซิงค์อัตโนมัติ PCTS</span></div>`
+                : '';
 
             const st = r.status || 'approved';
             const statusBadge = st === 'approved'
@@ -805,15 +989,21 @@
                     ? `<span class="empw-badge empw-badge-rejected">ตีกลับ</span>`
                     : `<span class="empw-badge empw-badge-pending">รออนุมัติ</span>`);
 
-            const atts = Array.isArray(r.attachments) ? r.attachments : [];
-            const attHtml = atts.length > 0
-                ? `<div class="empw-att-list">${atts.slice(0, 4).map(a => {
-                    const nm = a.name || 'ไฟล์แนบ';
-                    const url = a.url || '#';
-                    return url && url.startsWith('http')
-                        ? `<a href="${esc(url)}" target="_blank" rel="noopener" class="empw-att-link" title="${esc(nm)}"><i class="fa-solid fa-paperclip"></i> ${esc(nm)}</a>`
-                        : `<span class="empw-att-link"><i class="fa-solid fa-paperclip"></i> ${esc(nm)}</span>`;
-                }).join('')}${atts.length > 4 ? `<span class="empw-att-link">+${atts.length - 4} ไฟล์</span>` : ''}</div>`
+            const atts = Array.isArray(r.attachments) ? r.attachments.filter(a => a && a.url) : [];
+            const imgAtts = atts.filter(isImageAttachment);
+            const docAtts = atts.filter(a => !isImageAttachment(a));
+
+            const photosHtml = imgAtts.length > 0
+                ? `<div class="empw-photo-strip">${imgAtts.slice(0, 6).map(img => {
+                    const safeUrl = esc(img.url).replace(/'/g, "\\'");
+                    return `<button type="button" class="empw-photo-thumb-btn" onclick="window.EmployeeWork.previewPhoto('${safeUrl}')" title="คลิกดูรูปขยาย (${esc(img.name || 'รูปภาพผลงาน')})"><img src="${esc(img.url)}" alt="${esc(img.name || 'photo')}" loading="lazy" onerror="this.src='mascot.jpg'"></button>`;
+                }).join('')}${imgAtts.length > 6 ? `<span class="empw-photo-more-badge" onclick="window.EmployeeWork.openEditWorkModal('${esc(r.id)}')" style="cursor:pointer;" title="คลิกเพื่อดูรูปทั้งหมด">+${imgAtts.length - 6} รูป</span>` : ''}</div>`
+                : '';
+
+            const docsHtml = docAtts.length > 0
+                ? `<div class="empw-att-list">${docAtts.map(d =>
+                    `<a href="${esc(d.url)}" target="_blank" rel="noopener" class="empw-att-link" title="${esc(d.name || 'เอกสารแนบ')}"><i class="fa-solid fa-file-pdf"></i> ${esc(d.name || 'เอกสารแนบ')}</a>`
+                ).join('')}</div>`
                 : '';
 
             const cleanNotes = cleanDisplayNotes(r.notes);
@@ -836,68 +1026,16 @@
                     </td>
                     <td style="min-width:190px;">
                         <div style="font-weight:700;">${esc(r.title || '-')}</div>
-                        ${originBadge}
+                        ${autoTagHtml}
                     </td>
                     <td><span class="empw-badge ${cat.badgeClass}">${esc(cat.shortLabel)}</span></td>
                     <td style="min-width:130px;">${esc(r.location || '-')}</td>
-                    <td style="min-width:230px;max-width:340px;white-space:pre-wrap;word-break:break-word;font-size:12px;">${esc(detailText || '-')}${attHtml}</td>
+                    <td style="min-width:250px;max-width:390px;white-space:pre-wrap;word-break:break-word;font-size:12px;">${esc(detailText || '-')}${photosHtml}${docsHtml}</td>
                     <td class="num-center">${statusBadge}</td>
                     <td class="num-center" style="white-space:nowrap;">
                         ${approveBtn}
-                        <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.openEditWorkModal('${esc(r.id)}')" title="แก้ไข"><i class="fa-solid fa-pen"></i></button>
+                        <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.openEditWorkModal('${esc(r.id)}')" title="แก้ไข / เพิ่มรูปภาพ"><i class="fa-solid fa-pen"></i></button>
                         <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" style="color:#dc2626;" onclick="window.EmployeeWork.deleteReport('${esc(r.id)}')" title="ลบ"><i class="fa-solid fa-trash-can"></i></button>
-                    </td>
-                </tr>
-            `;
-        }).join('');
-    }
-
-    function renderAssignmentsTab() {
-        const tbody = el('empwAssignTableBody');
-        if (!tbody) return;
-
-        const asgs = getScopedAssignments();
-        if (asgs.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--text-secondary);">ไม่มีรายการงานที่ได้รับมอบหมายในช่วงเวลาที่เลือก</td></tr>`;
-            return;
-        }
-
-        const todayIso = new Date().toISOString().slice(0, 10);
-        tbody.innerHTML = asgs.map((a, idx) => {
-            const toEmp = resolveEmployee(a.assigned_to);
-            const byEmp = resolveEmployee(a.assigned_by);
-            const isOverdue = a.due_date && a.due_date < todayIso && a.status !== 'completed';
-            const prioLabel = a.priority === 'high'
-                ? `<span class="empw-badge empw-badge-rejected">สูง</span>`
-                : (a.priority === 'low' ? `<span class="empw-badge empw-badge-general">ต่ำ</span>` : `<span class="empw-badge empw-badge-pending">ปานกลาง</span>`);
-            const stBadge = a.status === 'completed'
-                ? `<span class="empw-badge empw-badge-approved">เสร็จแล้ว</span>`
-                : (a.status === 'in_progress'
-                    ? `<span class="empw-badge empw-badge-assigned">กำลังดำเนินการ</span>`
-                    : `<span class="empw-badge empw-badge-general">ยังไม่เริ่ม</span>`);
-
-            return `
-                <tr>
-                    <td class="num-center">${idx + 1}</td>
-                    <td style="white-space:nowrap;">
-                        <strong>${formatThaiShortDate(a.due_date)}</strong>
-                        ${isOverdue ? `<div style="color:#dc2626;font-size:10.5px;font-weight:700;"><i class="fa-solid fa-triangle-exclamation"></i> เกินกำหนด</div>` : ''}
-                    </td>
-                    <td><strong>${esc(a.title || '-')}</strong></td>
-                    <td>${esc(toEmp ? toEmp.name : a.assigned_to)}</td>
-                    <td>${esc(byEmp ? byEmp.name : 'หัวหน้าแผนก')}</td>
-                    <td class="num-center">${prioLabel}</td>
-                    <td class="num-center">${stBadge}</td>
-                    <td class="num-center" style="white-space:nowrap;">
-                        <button type="button" class="empw-btn empw-btn-purple empw-btn-xs" onclick="window.EmployeeWork.openReportForAssignment('${esc(a.id)}')">
-                            <i class="fa-solid fa-file-pen"></i> ส่งรายงานผล
-                        </button>
-                        <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.toggleAssignmentComplete('${esc(a.id)}')" title="สลับสถานะเสร็จสิ้น">
-                            <i class="fa-solid fa-check"></i>
-                        </button>
-                        <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" style="color:#dc2626;" onclick="window.EmployeeWork.deleteAssignment('${esc(a.id)}')" title="ลบงานมอบหมาย">
-                            <i class="fa-solid fa-trash-can"></i>
-                        </button>
                     </td>
                 </tr>
             `;
@@ -911,19 +1049,106 @@
         renderKPIsAndBadges();
         renderSummaryTab();
         renderDirectoryTab();
-        renderAssignmentsTab();
     }
 
     // --------------------------------------------------------------------------
-    // Add / Edit / Delete Work Performance & Assignments
+    // Modal Photo / File Staging & Preview
     // --------------------------------------------------------------------------
-    function openAddWorkModal(assignmentId = null, preselectEmpId = null) {
+    function queueFilesForModal(fileList) {
+        if (!fileList || !fileList.length) return;
+        Array.from(fileList).forEach(file => {
+            const isImg = (file.type && file.type.startsWith('image/')) || /\.(jpe?g|png|webp|gif|bmp)$/i.test(file.name || '');
+            const qId = 'q_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+            const entry = {
+                id: qId,
+                file,
+                name: file.name,
+                isImage: isImg,
+                previewUrl: ''
+            };
+            modalQueuedFiles.push(entry);
+            if (isImg) {
+                const reader = new FileReader();
+                reader.onload = e => {
+                    entry.previewUrl = e.target?.result || '';
+                    renderModalPhotoPreviewGrid();
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+        renderModalPhotoPreviewGrid();
+    }
+
+    function removeExistingModalAtt(idx) {
+        if (idx >= 0 && idx < modalExistingAtts.length) {
+            modalExistingAtts.splice(idx, 1);
+            renderModalPhotoPreviewGrid();
+        }
+    }
+
+    function removeQueuedModalFile(qId) {
+        modalQueuedFiles = modalQueuedFiles.filter(x => x.id !== qId);
+        renderModalPhotoPreviewGrid();
+    }
+
+    function renderModalPhotoPreviewGrid() {
+        const grid = el('empwModalPhotoGrid');
+        if (!grid) return;
+
+        const existingHtml = modalExistingAtts.map((a, idx) => {
+            if (isImageAttachment(a) && a.url) {
+                const safeUrl = esc(a.url).replace(/'/g, "\\'");
+                return `
+                    <div class="empw-modal-photo-item" title="${esc(a.name || 'รูปภาพเดิม')}">
+                        <img src="${esc(a.url)}" alt="photo" onclick="window.EmployeeWork.previewPhoto('${safeUrl}')" style="cursor:zoom-in;" onerror="this.src='mascot.jpg'">
+                        <button type="button" class="empw-photo-del-btn" onclick="window.EmployeeWork.removeExistingAtt(${idx})" title="ลบรูปนี้"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                `;
+            }
+            return `
+                <div class="empw-modal-doc-chip" title="${esc(a.name || 'ไฟล์แนบ')}">
+                    <i class="fa-solid fa-file-pdf"></i>
+                    <span>${esc(a.name || 'ไฟล์แนบ')}</span>
+                    <button type="button" class="empw-photo-del-btn" onclick="window.EmployeeWork.removeExistingAtt(${idx})" title="ลบไฟล์นี้"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+            `;
+        }).join('');
+
+        const queuedHtml = modalQueuedFiles.map(q => {
+            if (q.isImage) {
+                return `
+                    <div class="empw-modal-photo-item" title="เตรียมอัปโหลด: ${esc(q.name)}">
+                        ${q.previewUrl ? `<img src="${esc(q.previewUrl)}" alt="new">` : `<div style="color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;height:100%;">กำลังอ่าน...</div>`}
+                        <button type="button" class="empw-photo-del-btn" onclick="window.EmployeeWork.removeQueuedFile('${esc(q.id)}')" title="เอาออก"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                `;
+            }
+            return `
+                <div class="empw-modal-doc-chip" title="เตรียมอัปโหลด: ${esc(q.name)}">
+                    <i class="fa-solid fa-file-arrow-up"></i>
+                    <span>${esc(q.name)}</span>
+                    <button type="button" class="empw-photo-del-btn" onclick="window.EmployeeWork.removeQueuedFile('${esc(q.id)}')" title="เอาออก"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+            `;
+        }).join('');
+
+        grid.innerHTML = existingHtml + queuedHtml;
+    }
+
+    // --------------------------------------------------------------------------
+    // Add / Edit / Delete Work Performance
+    // --------------------------------------------------------------------------
+    function openAddWorkModal(preselectEmpId = null) {
         if (!canAccessEmpWork()) return;
         populateEmployeeDropdowns();
 
+        modalExistingAtts = [];
+        modalQueuedFiles = [];
+        renderModalPhotoPreviewGrid();
+
         el('empwEditId').value = '';
-        el('empwFormAssignmentId').value = assignmentId || '';
-        el('empwWorkModalTitle').innerHTML = `<i class="fa-solid fa-circle-plus"></i> บันทึกผลการปฏิบัติงานพนักงาน`;
+        if (el('empwFormAssignmentId')) el('empwFormAssignmentId').value = '';
+        el('empwWorkModalTitle').innerHTML = `<i class="fa-solid fa-camera"></i> บันทึกผลการปฏิบัติงานและรูปภาพ`;
 
         const targetEmp = preselectEmpId
             ? (resolveEmployee(preselectEmpId) || getCurrentLoggedEmployee())
@@ -940,16 +1165,8 @@
         if (el('empwFormDescription')) el('empwFormDescription').value = '';
         if (el('empwFormVehicle')) el('empwFormVehicle').value = '';
         if (el('empwFormStatus')) el('empwFormStatus').value = 'approved';
-
-        if (assignmentId) {
-            const asg = allAssignments.find(a => a.id === assignmentId);
-            if (asg) {
-                const asgEmp = resolveEmployee(asg.assigned_to);
-                if (asgEmp && el('empwFormEmployee')) el('empwFormEmployee').value = asgEmp.id;
-                if (el('empwFormTitle')) el('empwFormTitle').value = asg.title || '';
-                if (el('empwFormCategory') && asg.category) el('empwFormCategory').value = asg.category;
-            }
-        }
+        if (el('empwFormAttachments')) el('empwFormAttachments').value = '';
+        if (el('empwCameraInput')) el('empwCameraInput').value = '';
 
         el('empwWorkModal')?.classList.add('show');
     }
@@ -960,19 +1177,25 @@
         if (!r) return;
         populateEmployeeDropdowns();
 
+        modalExistingAtts = Array.isArray(r.attachments) ? r.attachments.map(a => ({ ...a })) : [];
+        modalQueuedFiles = [];
+        renderModalPhotoPreviewGrid();
+
         el('empwEditId').value = r.id;
-        el('empwFormAssignmentId').value = r.assignment_id || '';
-        el('empwWorkModalTitle').innerHTML = `<i class="fa-solid fa-pen-to-square"></i> แก้ไขผลการปฏิบัติงาน`;
+        if (el('empwFormAssignmentId')) el('empwFormAssignmentId').value = '';
+        el('empwWorkModalTitle').innerHTML = `<i class="fa-solid fa-pen-to-square"></i> แก้ไขผลการปฏิบัติงาน / รูปภาพประกอบ`;
 
         const emp = resolveEmployee(r.employee_id, r.notes);
         if (emp && el('empwFormEmployee')) el('empwFormEmployee').value = emp.id;
         if (el('empwFormDate')) el('empwFormDate').value = (r.work_date || '').slice(0, 10);
-        if (el('empwFormCategory')) el('empwFormCategory').value = r.category || 'other';
+        if (el('empwFormCategory')) el('empwFormCategory').value = normalizeCategoryValue(r.category);
         if (el('empwFormTitle')) el('empwFormTitle').value = r.title || '';
         if (el('empwFormLocation')) el('empwFormLocation').value = r.location || '';
         if (el('empwFormDescription')) el('empwFormDescription').value = r.description || '';
         if (el('empwFormVehicle')) el('empwFormVehicle').value = cleanDisplayNotes(r.notes);
         if (el('empwFormStatus')) el('empwFormStatus').value = r.status || 'approved';
+        if (el('empwFormAttachments')) el('empwFormAttachments').value = '';
+        if (el('empwCameraInput')) el('empwCameraInput').value = '';
 
         el('empwWorkModal')?.classList.add('show');
     }
@@ -984,96 +1207,101 @@
         const editId = el('empwEditId')?.value.trim();
         const empIdSel = el('empwFormEmployee')?.value;
         const workDate = el('empwFormDate')?.value;
-        const category = el('empwFormCategory')?.value || 'other';
+        const category = normalizeCategoryValue(el('empwFormCategory')?.value || 'other');
         const title = el('empwFormTitle')?.value.trim();
         const location = el('empwFormLocation')?.value.trim() || '-';
         const description = el('empwFormDescription')?.value.trim();
         const extraNotes = el('empwFormVehicle')?.value.trim() || '';
         const status = el('empwFormStatus')?.value || 'approved';
-        const assignmentId = el('empwFormAssignmentId')?.value.trim() || null;
 
         if (!workDate || !title) {
             notify('กรุณาระบุวันที่ปฏิบัติงาน และชื่องาน/ภารกิจ', 'warning');
             return;
         }
 
-        const emp = resolveEmployee(empIdSel) || getCurrentLoggedEmployee();
-        const dbEmpId = emp.supabaseId || emp.id;
-        const metaTags = `[EMP_CODE:${emp.empCode || ''}][EMP_NAME:${emp.name}]`;
-        const nowIso = new Date().toISOString();
+        const submitBtn = document.querySelector('#empwWorkForm button[type="submit"]');
+        const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = modalQueuedFiles.length > 0
+                ? `<i class="fa-solid fa-spinner fa-spin"></i> กำลังอัปโหลดรูป (${modalQueuedFiles.length} ไฟล์)...`
+                : `<i class="fa-solid fa-spinner fa-spin"></i> กำลังบันทึก...`;
+        }
 
-        const existing = editId ? allReports.find(x => x.id === editId) : null;
-        const preservedSyncTag = (existing && /\[PCTS_SYNC:[^\]]+\]/.test(String(existing.notes || '')))
-            ? (String(existing.notes).match(/\[PCTS_SYNC:[^\]]+\]/)?.[0] || '')
-            : '';
+        try {
+            const emp = resolveEmployee(empIdSel) || getCurrentLoggedEmployee();
+            const dbEmpId = emp.id;
+            const metaTags = `[EMP_CODE:${emp.empCode || ''}][EMP_NAME:${emp.name}]`;
+            const nowIso = new Date().toISOString();
 
-        const payload = {
-            id: editId || ('pcts_rep_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
-            employee_id: existing ? existing.employee_id : dbEmpId,
-            assignment_id: assignmentId,
-            title,
-            description: description || title,
-            work_date: workDate,
-            category,
-            location,
-            notes: [extraNotes, metaTags, preservedSyncTag].filter(Boolean).join(' '),
-            status,
-            attachments: existing?.attachments || [],
-            approved_by: status === 'approved' ? (CORE_EMPLOYEES[0].supabaseId) : null,
-            approved_at: status === 'approved' ? nowIso : null,
-            updated_at: nowIso
-        };
-        if (!existing) payload.created_at = nowIso;
+            const existing = editId ? allReports.find(x => x.id === editId) : null;
+            const preservedSyncTag = (existing && /\[PCTS_SYNC:[^\]]+\]/.test(String(existing.notes || '')))
+                ? (String(existing.notes).match(/\[PCTS_SYNC:[^\]]+\]/)?.[0] || '')
+                : '';
 
-        await upsertReportRecord(payload);
+            const newUploadedAtts = modalQueuedFiles.length > 0
+                ? await uploadQueuedAttachments(modalQueuedFiles, workDate)
+                : [];
 
-        // If linked to an assignment, mark assignment completed
-        if (assignmentId) {
-            const asg = allAssignments.find(a => a.id === assignmentId);
-            if (asg) {
-                asg.status = 'completed';
-                asg.report_id = payload.id;
-                asg.updated_at = nowIso;
-                await upsertAssignmentRecord(asg);
+            const payload = {
+                id: editId || ('pcts_rep_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+                employee_id: dbEmpId,
+                assignment_id: null,
+                title,
+                description: description || title,
+                work_date: workDate,
+                category,
+                location,
+                notes: [extraNotes, metaTags, preservedSyncTag].filter(Boolean).join(' '),
+                status,
+                attachments: [...modalExistingAtts, ...newUploadedAtts],
+                approved_by: status === 'approved' ? CORE_EMPLOYEES[0].id : null,
+                approved_at: status === 'approved' ? nowIso : null,
+                updated_at: nowIso
+            };
+            if (!existing) payload.created_at = nowIso;
+
+            const oldShard = existing
+                ? buildShardId(existing.work_date, (resolveEmployee(existing.employee_id, existing.notes)?.id || existing.employee_id))
+                : null;
+            await upsertReportRecord(payload);
+            const newShard = buildShardId(payload.work_date, dbEmpId);
+            if (oldShard && oldShard !== newShard) {
+                await persistReportShard(oldShard);
+            }
+
+            const { yearBe } = getDateYearBeAndQuarter(workDate);
+            if (state.selectedYear !== 'all' && state.selectedYear !== yearBe) {
+                state.selectedYear = yearBe;
+            }
+
+            modalQueuedFiles = [];
+            el('empwWorkModal')?.classList.remove('show');
+            renderAll();
+            updateSyncBadge(true);
+            notify(editId ? 'แก้ไขข้อมูลผลงานและรูปภาพเรียบร้อยแล้ว' : `บันทึกผลงานของ "${emp.name}" เรียบร้อยแล้ว`);
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = origBtnHtml;
             }
         }
-
-        // Auto-switch view year to the saved entry's BE year so user sees it immediately
-        const { yearBe } = getDateYearBeAndQuarter(workDate);
-        if (state.selectedYear !== 'all' && state.selectedYear !== yearBe) {
-            state.selectedYear = yearBe;
-        }
-
-        el('empwWorkModal')?.classList.remove('show');
-        renderAll();
-        notify(editId ? 'แก้ไขข้อมูลผลงานเรียบร้อยแล้ว' : `บันทึกผลงานของ "${emp.name}" เรียบร้อยแล้ว`);
     }
 
     async function upsertReportRecord(record) {
+        const emp = resolveEmployee(record.employee_id, record.notes);
+        if (emp) record.employee_id = emp.id;
+        record.category = normalizeCategoryValue(record.category);
+        record.assignment_id = null;
+        deletedReportIds.delete(record.id);
+
         const idx = allReports.findIndex(x => x.id === record.id);
         if (idx !== -1) allReports[idx] = { ...allReports[idx], ...record };
         else allReports.push(record);
-        saveToLocalCache();
 
-        const sb = initSupabase();
-        if (sb) {
-            const { error } = await sb.from('reports').upsert(record);
-            if (error) console.warn('[EmployeeWork] Supabase report upsert note:', error);
-        }
+        const shardId = buildShardId(record.work_date, record.employee_id);
+        await persistReportShard(shardId);
         updateSidebarBadge();
-    }
-
-    async function upsertAssignmentRecord(record) {
-        const idx = allAssignments.findIndex(x => x.id === record.id);
-        if (idx !== -1) allAssignments[idx] = { ...allAssignments[idx], ...record };
-        else allAssignments.push(record);
-        saveToLocalCache();
-
-        const sb = initSupabase();
-        if (sb) {
-            const { error } = await sb.from('assignments').upsert(record);
-            if (error) console.warn('[EmployeeWork] Supabase assignment upsert note:', error);
-        }
     }
 
     async function approveReport(reportId) {
@@ -1093,17 +1321,21 @@
         if (!r) return;
         if (!confirm(`ต้องการลบรายการผลงาน "${r.title}" ใช่หรือไม่?`)) return;
 
+        const emp = resolveEmployee(r.employee_id, r.notes);
+        const shardId = buildShardId(r.work_date, emp ? emp.id : r.employee_id);
+        deletedReportIds.add(reportId);
         allReports = allReports.filter(x => x.id !== reportId);
-        saveToLocalCache();
-        const sb = initSupabase();
-        if (sb) {
-            try { await sb.from('reports').delete().eq('id', reportId); } catch (_) { }
-        }
+
+        await Promise.all([
+            persistMetaRow(),
+            persistReportShard(shardId)
+        ]);
         renderAll();
+        updateSyncBadge(true);
         notify('ลบรายการผลงานเรียบร้อยแล้ว');
     }
 
-    // Staff modal (add new staff for 2569 / 2570)
+    // Staff modal
     function openAddStaffModal() {
         if (!canAccessEmpWork()) return;
         if (el('empwStaffName')) el('empwStaffName').value = '';
@@ -1137,84 +1369,14 @@
             emails: email ? [email] : [],
             isCustom: true
         });
-        await persistCustomStaff();
+        await persistMetaRow();
         el('empwStaffModal')?.classList.remove('show');
         renderAll();
         notify(`เพิ่มรายชื่อ "${name}" เข้าสู่ระบบผลงานพนักงานเรียบร้อยแล้ว`);
     }
 
-    // Assignment Modal
-    function openAssignModal() {
-        if (!canAccessEmpWork()) return;
-        populateEmployeeDropdowns();
-        if (el('empwAssignTitle')) el('empwAssignTitle').value = '';
-        if (el('empwAssignDueDate')) el('empwAssignDueDate').value = new Date().toLocaleDateString('en-CA');
-        if (el('empwAssignCategory')) el('empwAssignCategory').value = 'transmission_line';
-        if (el('empwAssignPriority')) el('empwAssignPriority').value = 'high';
-        el('empwAssignModal')?.classList.add('show');
-    }
-
-    async function saveAssignmentFromModal(e) {
-        if (e) e.preventDefault();
-        const empId = el('empwAssignToSelect')?.value;
-        const title = el('empwAssignTitle')?.value.trim();
-        const dueDate = el('empwAssignDueDate')?.value || null;
-        const category = el('empwAssignCategory')?.value || 'transmission_line';
-        const priority = el('empwAssignPriority')?.value || 'medium';
-
-        if (!title) {
-            notify('กรุณาระบุชื่องานที่มอบหมาย', 'warning');
-            return;
-        }
-        const toEmp = resolveEmployee(empId) || CORE_EMPLOYEES[0];
-        const byEmp = getCurrentLoggedEmployee();
-        const nowIso = new Date().toISOString();
-
-        const record = {
-            id: 'pcts_asg_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-            assigned_to: toEmp.supabaseId || toEmp.id,
-            assigned_by: byEmp.supabaseId || byEmp.id,
-            title,
-            description: '',
-            category,
-            due_date: dueDate,
-            priority,
-            status: 'in_progress',
-            report_id: null,
-            created_at: nowIso,
-            updated_at: nowIso
-        };
-        await upsertAssignmentRecord(record);
-        el('empwAssignModal')?.classList.remove('show');
-        renderAll();
-        notify(`มอบหมายงานให้ "${toEmp.name}" เรียบร้อยแล้ว`);
-    }
-
-    async function toggleAssignmentComplete(asgId) {
-        const a = allAssignments.find(x => x.id === asgId);
-        if (!a) return;
-        a.status = a.status === 'completed' ? 'in_progress' : 'completed';
-        a.updated_at = new Date().toISOString();
-        await upsertAssignmentRecord(a);
-        renderAll();
-    }
-
-    async function deleteAssignment(asgId) {
-        const a = allAssignments.find(x => x.id === asgId);
-        if (!a) return;
-        if (!confirm(`ต้องการลบงานมอบหมาย "${a.title}" ใช่หรือไม่?`)) return;
-        allAssignments = allAssignments.filter(x => x.id !== asgId);
-        saveToLocalCache();
-        const sb = initSupabase();
-        if (sb) {
-            try { await sb.from('assignments').delete().eq('id', asgId); } catch (_) { }
-        }
-        renderAll();
-        notify('ลบงานมอบหมายเรียบร้อยแล้ว');
-    }
-
     // --------------------------------------------------------------------------
-    // AUTOMATIC CROSS-MODULE HOOK: Record Employee Work from PCTS Operations!
+    // AUTOMATIC CROSS-MODULE HOOK: Record Employee Work & Photos from PCTS!
     // --------------------------------------------------------------------------
     function inferWorkCategoryFromText(text, workTypeHint = '') {
         const combined = `${workTypeHint} ${text || ''}`;
@@ -1244,7 +1406,9 @@
             if (!emp) return;
 
             const workDate = (activity.workDate || new Date().toLocaleDateString('en-CA')).slice(0, 10);
-            const category = activity.category || inferWorkCategoryFromText(`${activity.projectName || ''} ${activity.taskName || ''} ${activity.title || ''}`, activity.workType || '');
+            const category = normalizeCategoryValue(
+                activity.category || inferWorkCategoryFromText(`${activity.projectName || ''} ${activity.taskName || ''} ${activity.title || ''}`, activity.workType || '')
+            );
             const syncKey = activity.syncKey || `${emp.id}_${workDate}_${activity.source || 'pcts'}_${activity.projectId || ''}_${activity.taskId || activity.title || ''}`;
             const syncTag = `[PCTS_SYNC:${syncKey}]`;
             const metaTags = `[EMP_CODE:${emp.empCode || ''}][EMP_NAME:${emp.name}]`;
@@ -1274,7 +1438,7 @@
             } else {
                 const record = {
                     id: 'pcts_auto_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-                    employee_id: emp.supabaseId || emp.id,
+                    employee_id: emp.id,
                     assignment_id: null,
                     title: activity.title || 'รายงานผลการปฏิบัติงานจากระบบ PCTS',
                     description: activity.description || activity.title || '-',
@@ -1284,7 +1448,7 @@
                     notes: `ซิงค์อัตโนมัติจากการรายงานปฏิบัติงานในระบบ PCTS ${metaTags} ${syncTag}`,
                     status: 'approved',
                     attachments: newAtts,
-                    approved_by: CORE_EMPLOYEES[0].supabaseId,
+                    approved_by: CORE_EMPLOYEES[0].id,
                     approved_at: nowIso,
                     created_at: nowIso,
                     updated_at: nowIso
@@ -1300,7 +1464,6 @@
         }
     }
 
-    // One-click retroactive sync from existing PCTS project field reports
     async function syncFromPctsProjectLogs() {
         if (!canAccessEmpWork()) return;
         await fetchCloudData(false);
@@ -1309,20 +1472,17 @@
 
         for (const p of projs) {
             const gal = Array.isArray(p.gallery) ? p.gallery : [];
-            // Group gallery items by (date + taskId + uploader)
             const groups = new Map();
             gal.forEach(g => {
                 if (!g || !g.date) return;
                 let empId = g.uploaderEmpId || '';
                 let empName = g.uploaderName || '';
-                let empPos = g.uploaderPosition || '';
                 let cleanDesc = String(g.desc || '').trim();
                 const m = cleanDesc.match(/\[\s*ผู้ตรวจ:\s*([^|\]]*?)(?:\|\s*รหัส:\s*([^|\]]*?))?(?:\|\s*ตำแหน่ง:\s*([^\]]*?))?\]\s*$/);
                 if (m) {
                     cleanDesc = cleanDesc.slice(0, m.index).trim();
                     empName = empName || (m[1] || '').trim();
                     empId = empId || (m[2] || '').trim();
-                    empPos = empPos || (m[3] || '').trim();
                 }
                 const emp = resolveEmployee({ empId, name: empName });
                 if (!emp) return;
@@ -1332,7 +1492,6 @@
                     groups.set(gKey, {
                         emp,
                         date: g.date,
-                        taskId: g.taskId || '',
                         taskName: g.taskName || 'งานก่อสร้าง',
                         descs: new Set(),
                         atts: []
@@ -1355,7 +1514,6 @@
                 const syncTag = `[PCTS_SYNC:${gKey}]`;
                 if (allReports.some(r => String(r.notes || '').includes(syncTag))) continue;
 
-                // Also avoid duplicating if employee already has a report on that exact date mentioning the same station
                 const normProj = String(p.name || '').replace(/สถานีไฟฟ้า|\(ชั่วคราว\)|\s+/g, '');
                 const alreadyManual = allReports.some(r => {
                     const rEmp = resolveEmployee(r.employee_id, r.notes);
@@ -1366,7 +1524,7 @@
                 const nowIso = new Date().toISOString();
                 await upsertReportRecord({
                     id: 'pcts_auto_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-                    employee_id: b.emp.supabaseId || b.emp.id,
+                    employee_id: b.emp.id,
                     assignment_id: null,
                     title: `ควบคุมและรายงานความก้าวหน้า ${p.name} (${b.taskName})`,
                     description: Array.from(b.descs).join(' / ') || `รายงานความก้าวหน้างาน ${b.taskName}`,
@@ -1376,7 +1534,7 @@
                     notes: `ซิงค์จากรายงานความก้าวหน้าโครงการ PCTS [EMP_CODE:${b.emp.empCode || ''}][EMP_NAME:${b.emp.name}] ${syncTag}`,
                     status: 'approved',
                     attachments: b.atts,
-                    approved_by: CORE_EMPLOYEES[0].supabaseId,
+                    approved_by: CORE_EMPLOYEES[0].id,
                     approved_at: nowIso,
                     created_at: nowIso,
                     updated_at: nowIso
@@ -1386,37 +1544,21 @@
         }
 
         renderAll();
+        updateSyncBadge(true);
         notify(added > 0
-            ? `ซิงค์ผลงานจากการรายงานในโครงการเพิ่ม ${added} รายการเรียบร้อยแล้ว`
-            : 'ข้อมูลผลงานซิงค์ครบถ้วนเป็นปัจจุบันอยู่แล้ว');
+            ? `ซิงค์ผลงานและรูปภาพจากโครงการเพิ่ม ${added} รายการเรียบร้อยแล้ว`
+            : 'ข้อมูลผลงานและรูปภาพซิงค์ครบถ้วนเป็นปัจจุบันอยู่แล้ว');
     }
 
     // --------------------------------------------------------------------------
-    // Import Excel/CSV/PDF & Export Excel + Official PEA 3-Part Print Report
+    // Import Excel & Export Excel + Official PEA Print Report (with Photo Previews!)
     // --------------------------------------------------------------------------
     async function handleImportFile(file) {
         if (!file || !canAccessEmpWork()) return;
         const ext = (file.name.split('.').pop() || '').toLowerCase();
 
         if (ext === 'pdf') {
-            try {
-                if (typeof window.ensurePdfJs === 'function') await window.ensurePdfJs();
-                const buf = await file.arrayBuffer();
-                const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
-                let extractedText = '';
-                for (let pNo = 1; pNo <= Math.min(pdf.numPages, 5); pNo++) {
-                    const pg = await pdf.getPage(pNo);
-                    const tc = await pg.getTextContent();
-                    extractedText += tc.items.map(it => it.str).join(' ');
-                }
-                if (extractedText.trim().length < 30) {
-                    notify('ไฟล์ PDF นี้เป็นไฟล์ภาพสแกน (ไม่มีชั้นข้อความ) แนะนำให้นำเข้าเป็นไฟล์ Excel (.xlsx) หรือส่งไฟล์ PDF ในแชทเพื่อให้ระบบแปลงเข้าฐานข้อมูลให้ทันทีครับ', 'warning');
-                    return;
-                }
-                notify('อ่านข้อความจาก PDF สำเร็จ กรุณาตรวจสอบหรือใช้ไฟล์ Excel มาตรฐานเพื่อนำเข้าหลายรายการพร้อมกัน', 'warning');
-            } catch (err) {
-                notify('ไม่สามารถอ่านไฟล์ PDF ได้: ' + (err.message || err), 'error');
-            }
+            notify('แนะนำให้นำเข้าเป็นไฟล์ Excel (.xlsx / .csv) หรือส่งไฟล์ PDF ในแชทเพื่อให้ระบบแปลงเข้าฐานข้อมูลหลักให้ทันทีครับ', 'warning');
             return;
         }
 
@@ -1438,7 +1580,6 @@
                 if (!title || !rawDate) continue;
 
                 let isoDate = rawDate.slice(0, 10);
-                // Convert BE YYYY-MM-DD (e.g. 2569-04-10) to CE 2026-04-10 for DB consistency
                 const mBe = isoDate.match(/^(25\d{2})-(\d{2}-\d{2})$/);
                 if (mBe) isoDate = `${parseInt(mBe[1], 10) - 543}-${mBe[2]}`;
 
@@ -1458,7 +1599,7 @@
 
                 await upsertReportRecord({
                     id: 'pcts_imp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-                    employee_id: emp.supabaseId || emp.id,
+                    employee_id: emp.id,
                     assignment_id: null,
                     title,
                     description: desc,
@@ -1468,7 +1609,7 @@
                     notes: `[EMP_CODE:${emp.empCode || ''}][EMP_NAME:${emp.name}]`,
                     status: 'approved',
                     attachments: [],
-                    approved_by: CORE_EMPLOYEES[0].supabaseId,
+                    approved_by: CORE_EMPLOYEES[0].id,
                     approved_at: nowIso,
                     created_at: nowIso,
                     updated_at: nowIso
@@ -1477,6 +1618,7 @@
             }
 
             renderAll();
+            updateSyncBadge(true);
             notify(`นำเข้าข้อมูลผลงานสำเร็จ ${importedCount} รายการ`);
         } catch (err) {
             console.error('[EmployeeWork] Excel import error:', err);
@@ -1493,6 +1635,7 @@
                 const emp = resolveEmployee(r.employee_id, r.notes);
                 const { yearBe, quarter } = getDateYearBeAndQuarter(r.work_date);
                 const cat = getCategoryMeta(r.category);
+                const photoCnt = countPhotosInReport(r);
                 return {
                     'ลำดับ': i + 1,
                     'ปี พ.ศ.': yearBe,
@@ -1503,10 +1646,10 @@
                     'ผู้ปฏิบัติงาน': emp?.name || '',
                     'ตำแหน่ง': emp?.position || '',
                     'ชื่องาน / ภารกิจ': r.title || '',
-                    'ที่มาของงาน': isAutoSyncedReport(r) ? 'ซิงค์อัตโนมัติ PCTS' : (r.assignment_id ? 'งานมอบหมาย' : 'ทั่วไป'),
                     'ประเภทงาน': cat.label,
                     'สถานที่ปฏิบัติงาน': r.location || '',
                     'รายละเอียดผลการปฏิบัติงาน': r.description || '',
+                    'จำนวนรูปภาพแนบ': photoCnt,
                     'หมายเหตุ': cleanDisplayNotes(r.notes),
                     'สถานะ': (r.status || 'approved') === 'approved' ? 'อนุมัติแล้ว' : 'รออนุมัติ'
                 };
@@ -1514,7 +1657,7 @@
 
             const wb = window.XLSX.utils.book_new();
             const ws = window.XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'หมายเหตุ': 'ไม่มีข้อมูล' }]);
-            ws['!cols'] = [{ wch: 7 }, { wch: 9 }, { wch: 8 }, { wch: 12 }, { wch: 15 }, { wch: 12 }, { wch: 24 }, { wch: 18 }, { wch: 38 }, { wch: 18 }, { wch: 30 }, { wch: 24 }, { wch: 48 }, { wch: 28 }, { wch: 14 }];
+            ws['!cols'] = [{ wch: 7 }, { wch: 9 }, { wch: 8 }, { wch: 12 }, { wch: 15 }, { wch: 12 }, { wch: 24 }, { wch: 18 }, { wch: 38 }, { wch: 30 }, { wch: 24 }, { wch: 48 }, { wch: 15 }, { wch: 28 }, { wch: 14 }];
             window.XLSX.utils.book_append_sheet(wb, ws, 'ผลงานพนักงาน');
             window.XLSX.writeFile(wb, `รายงานผลการปฏิบัติงานพนักงาน_ผจส_${state.selectedYear}.xlsx`);
             notify('ส่งออกไฟล์ Excel ผลงานพนักงานเรียบร้อยแล้ว');
@@ -1523,7 +1666,7 @@
         }
     }
 
-    // Official 3-Part PEA A4 Print Report (Executive Summary + Individual Performance + Assigned Tasks)
+    // Official PEA A4 Print Report (Grouped by 5 Work Categories + Embedded Field Photo Thumbnails!)
     function printReport(singleEmpId = null) {
         if (!canAccessEmpWork()) return;
         const dir = getEmployeesDirectory();
@@ -1533,7 +1676,6 @@
         if (!targetEmployees.length) return;
 
         const scoped = getScopedReports();
-        const asgs = getScopedAssignments();
         const curUser = getCurrentLoggedEmployee();
         const todayThai = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
         const periodLabel = state.selectedYear === 'all'
@@ -1547,21 +1689,17 @@
                     return res && res.id === emp.id;
                 })
                 .sort((a, b) => String(a.work_date || '').localeCompare(String(b.work_date || '')));
-            const myAsgs = asgs.filter(a => {
-                const res = resolveEmployee(a.assigned_to);
-                return res && res.id === emp.id;
-            });
+            const photos = logs.reduce((acc, r) => acc + countPhotosInReport(r), 0);
             return {
                 idx: idx + 1,
                 emp,
                 logs,
-                myAsgs,
-                asgDone: myAsgs.filter(a => a.status === 'completed').length,
-                trans: logs.filter(r => r.category === 'transmission_line').length,
-                sub: logs.filter(r => r.category === 'substation').length,
-                permit: logs.filter(r => r.category === 'permit').length,
-                meeting: logs.filter(r => r.category === 'meeting').length,
-                other: logs.filter(r => !['transmission_line', 'substation', 'permit', 'meeting'].includes(r.category)).length
+                photos,
+                trans: logs.filter(r => normalizeCategoryValue(r.category) === 'transmission_line').length,
+                sub: logs.filter(r => normalizeCategoryValue(r.category) === 'substation').length,
+                permit: logs.filter(r => normalizeCategoryValue(r.category) === 'permit').length,
+                meeting: logs.filter(r => normalizeCategoryValue(r.category) === 'meeting').length,
+                other: logs.filter(r => normalizeCategoryValue(r.category) === 'other').length
             };
         });
 
@@ -1571,9 +1709,7 @@
         const totPermit = empBlocks.reduce((s, b) => s + b.permit, 0);
         const totMeet = empBlocks.reduce((s, b) => s + b.meeting, 0);
         const totOther = empBlocks.reduce((s, b) => s + b.other, 0);
-        const totAsgAll = empBlocks.reduce((s, b) => s + b.myAsgs.length, 0);
-        const totAsgDone = empBlocks.reduce((s, b) => s + b.asgDone, 0);
-        const totAsgPct = totAsgAll > 0 ? Math.round((totAsgDone / totAsgAll) * 100) : 100;
+        const totPhotos = empBlocks.reduce((s, b) => s + b.photos, 0);
 
         const execRowsHtml = empBlocks.map(b => `
             <tr>
@@ -1586,7 +1722,7 @@
                 <td class="c">${b.permit}</td>
                 <td class="c">${b.meeting}</td>
                 <td class="c">${b.other}</td>
-                <td class="c">${b.myAsgs.length > 0 ? `${b.asgDone}/${b.myAsgs.length}` : '-'}</td>
+                <td class="c">${b.photos > 0 ? `${b.photos} รูป` : '-'}</td>
             </tr>
         `).join('');
 
@@ -1594,20 +1730,29 @@
             const logRows = b.logs.map((r, i) => {
                 const { quarter } = getDateYearBeAndQuarter(r.work_date);
                 const cat = getCategoryMeta(r.category);
-                const originTxt = isAutoSyncedReport(r) ? 'ซิงค์ PCTS' : (r.assignment_id ? 'มอบหมาย' : 'ทั่วไป');
+                const atts = Array.isArray(r.attachments) ? r.attachments.filter(a => a && a.url) : [];
+                const imgAtts = atts.filter(isImageAttachment);
+                const docAtts = atts.filter(a => !isImageAttachment(a));
+
+                const printPhotosHtml = imgAtts.length > 0
+                    ? `<div class="p-photos">${imgAtts.slice(0, 4).map(im => `<img src="${esc(im.url)}" alt="photo">`).join('')}${imgAtts.length > 4 ? `<span class="p-more">+${imgAtts.length - 4} รูป</span>` : ''}</div>`
+                    : '';
+                const printDocsHtml = docAtts.length > 0
+                    ? `<div class="p-docs">แนบเอกสาร: ${docAtts.map(d => esc(d.name || 'ไฟล์แนบ')).join(', ')}</div>`
+                    : '';
+
                 return `
                     <tr>
                         <td class="c">${i + 1}</td>
                         <td style="white-space:nowrap;"><span class="qpill">${quarter}</span> ${formatThaiShortDate(r.work_date)}</td>
                         <td><strong>${esc(r.title || '-')}</strong></td>
-                        <td class="c">${originTxt}</td>
                         <td class="c">${esc(cat.label)}</td>
                         <td>${esc(r.location || '-')}</td>
-                        <td style="white-space:pre-wrap;">${esc(r.description || '-')}</td>
+                        <td style="white-space:pre-wrap;">${esc(r.description || '-')}${printPhotosHtml}${printDocsHtml}</td>
                         <td class="c"><span class="okpill">${(r.status || 'approved') === 'approved' ? 'อนุมัติแล้ว' : 'รออนุมัติ'}</span></td>
                     </tr>
                 `;
-            }).join('') || `<tr><td colspan="8" class="c" style="padding:18px;color:#64748b;">ไม่มีรายการผลการปฏิบัติงานในช่วงเวลาที่เลือก</td></tr>`;
+            }).join('') || `<tr><td colspan="7" class="c" style="padding:18px;color:#64748b;">ไม่มีรายการผลการปฏิบัติงานในช่วงเวลาที่เลือก</td></tr>`;
 
             return `
                 <div class="indiv-block">
@@ -1616,18 +1761,17 @@
                             <strong>${b.idx}. ${esc(b.emp.name)}</strong>
                             <div style="font-size:10.5px;color:#475569;">${esc(b.emp.position)} • ${esc(b.emp.roleTitle)} • แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ผจส.กรย.(ก3))</div>
                         </div>
-                        <div style="font-weight:700;color:#742c81;">ผลงานรวม: ${b.logs.length} รายการ (สายส่ง ${b.trans} | สถานี ${b.sub} | ขออนุญาต ${b.permit} | ประชุม ${b.meeting} | อื่นๆ ${b.other})</div>
+                        <div style="font-weight:700;color:#742c81;">ผลงานรวม: ${b.logs.length} รายการ (สายส่ง ${b.trans} | สถานี ${b.sub} | ขออนุญาต ${b.permit} | ประชุม ${b.meeting} | อื่นๆ ${b.other}${b.photos ? ` | รูปภาพ ${b.photos} รูป` : ''})</div>
                     </div>
                     <table class="ptbl">
                         <thead>
                             <tr>
                                 <th style="width:36px;">ลำดับ</th>
                                 <th style="width:98px;">วันที่ / ไตรมาส</th>
-                                <th style="width:170px;">ชื่องาน / ภารกิจ</th>
-                                <th style="width:62px;">ที่มา</th>
-                                <th style="width:118px;">ประเภทงาน</th>
-                                <th style="width:105px;">สถานที่ปฏิบัติงาน</th>
-                                <th>รายละเอียดผลการปฏิบัติงาน</th>
+                                <th style="width:175px;">ชื่องาน / ภารกิจ</th>
+                                <th style="width:125px;">ประเภทงาน</th>
+                                <th style="width:110px;">สถานที่ปฏิบัติงาน</th>
+                                <th>รายละเอียดและภาพถ่ายผลการปฏิบัติงาน</th>
                                 <th style="width:64px;">สถานะ</th>
                             </tr>
                         </thead>
@@ -1669,6 +1813,10 @@
                     .indiv-hdr { background: #f5f3ff; border: 1px solid #c4b5fd; border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
                     .qpill { background: #ede9fe; color: #6b21a8; padding: 1px 5px; border-radius: 4px; font-weight: 700; font-size: 9px; }
                     .okpill { background: #dcfce7; color: #166534; padding: 1.5px 6px; border-radius: 999px; font-weight: 700; font-size: 9px; white-space: nowrap; }
+                    .p-photos { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; align-items: center; }
+                    .p-photos img { width: 54px; height: 54px; object-fit: cover; border-radius: 5px; border: 1px solid #cbd5e1; }
+                    .p-more { font-size: 9px; font-weight: 700; color: #742c81; background: #f3e8ff; padding: 2px 6px; border-radius: 4px; }
+                    .p-docs { font-size: 9px; color: #6b21a8; margin-top: 4px; }
                     .sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 28px; page-break-inside: avoid; break-inside: avoid; text-align: center; }
                     @media screen { body { background: #e2e8f0; padding: 62px 16px 32px 16px; } .wrap { padding: 24px; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.12); } }
                     @media print { .pbar { display: none !important; } body { background: #fff; padding: 0; } .wrap { max-width: 100%; } }
@@ -1695,16 +1843,16 @@
                     <div class="meta-strip">
                         <span>วันที่ออกรายงาน: <strong>${todayThai}</strong></span>
                         <span>ผู้จัดพิมพ์รายงาน: <strong>${esc(curUser.name)} (${esc(curUser.position)})</strong></span>
-                        <span>จำนวนพนักงานในรายงาน: <strong>${empBlocks.length} ท่าน</strong></span>
+                        <span>จำนวนพนักงานในรายงาน: <strong>${empBlocks.length} ท่าน</strong> (ภาพถ่ายประกอบรวม ${totPhotos} รูป)</span>
                     </div>
                     <div class="kpis">
-                        <div class="kpi"><span>ผลงานทั้งหมด</span><strong>${totLogs} รายการ</strong><small>ทุกประเภทงานที่บันทึก</small></div>
-                        <div class="kpi"><span>งานมอบหมายสำเร็จ</span><strong style="color:#059669;">${totAsgDone}/${totAsgAll} งาน</strong><small>อัตราสำเร็จ ${totAsgPct}%</small></div>
-                        <div class="kpi"><span>สายส่ง + สถานีไฟฟ้า</span><strong style="color:#0284c7;">${totTrans + totSub} รายการ</strong><small>สายส่ง ${totTrans} | สถานี ${totSub}</small></div>
-                        <div class="kpi"><span>พนักงานในรายงาน</span><strong style="color:#d97706;">${empBlocks.length} ท่าน</strong><small>สังกัด ผจส.กรย.(ก3)</small></div>
+                        <div class="kpi"><span>ผลงานทั้งหมด</span><strong>${totLogs} รายการ</strong><small>รูปภาพประกอบ ${totPhotos} รูป</small></div>
+                        <div class="kpi"><span>งานสายส่ง 115 kV</span><strong style="color:#0284c7;">${totTrans} รายการ</strong><small>ระบบสายส่ง (OH/UG)</small></div>
+                        <div class="kpi"><span>งานสถานีไฟฟ้า</span><strong style="color:#059669;">${totSub} รายการ</strong><small>ถาวร / ชั่วคราว</small></div>
+                        <div class="kpi"><span>ขออนุญาต / ประชุม / อื่นๆ</span><strong style="color:#d97706;">${totPermit + totMeet + totOther} รายการ</strong><small>อนุญาต ${totPermit} | ประชุม ${totMeet} | อื่นๆ ${totOther}</small></div>
                     </div>
 
-                    <div class="sec-title">ส่วนที่ 1: ตารางสรุปภาพรวมผลการปฏิบัติงาน (Executive Summary)</div>
+                    <div class="sec-title">ส่วนที่ 1: ตารางสรุปภาพรวมผลการปฏิบัติงานตามประเภทงาน (Executive Summary)</div>
                     <table class="ptbl">
                         <thead>
                             <tr>
@@ -1717,7 +1865,7 @@
                                 <th>ขออนุญาต</th>
                                 <th>ประชุม/อบรม</th>
                                 <th>อื่นๆ</th>
-                                <th>งานมอบหมาย</th>
+                                <th>รูปภาพแนบ</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -1730,7 +1878,7 @@
                                 <td class="c">${totPermit}</td>
                                 <td class="c">${totMeet}</td>
                                 <td class="c">${totOther}</td>
-                                <td class="c">${totAsgDone}/${totAsgAll} (${totAsgPct}%)</td>
+                                <td class="c">${totPhotos} รูป</td>
                             </tr>
                         </tbody>
                     </table>
@@ -1756,7 +1904,15 @@
                     </div>
                 </div>
                 <script>
-                    window.addEventListener('load', function() { setTimeout(function() { window.print(); }, 300); });
+                    (function() {
+                        var imgs = Array.prototype.slice.call(document.images || []);
+                        Promise.all(imgs.map(function(im) {
+                            if (im.complete && im.naturalWidth > 0) return Promise.resolve();
+                            return new Promise(function(res) { im.onload = res; im.onerror = res; setTimeout(res, 3500); });
+                        })).then(function() {
+                            setTimeout(function() { window.print(); }, 250);
+                        });
+                    })();
                 <\/script>
             </body>
             </html>`;
@@ -1819,7 +1975,15 @@
 
         el('empwWorkForm')?.addEventListener('submit', saveWorkFromModal);
         el('empwStaffForm')?.addEventListener('submit', saveStaffFromModal);
-        el('empwAssignForm')?.addEventListener('submit', saveAssignmentFromModal);
+
+        el('empwCameraInput')?.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length) queueFilesForModal(e.target.files);
+            e.target.value = '';
+        });
+        el('empwFormAttachments')?.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length) queueFilesForModal(e.target.files);
+            e.target.value = '';
+        });
 
         el('empwSearchInput')?.addEventListener('input', (e) => {
             state.searchQuery = e.target.value || '';
@@ -1889,12 +2053,11 @@
         openAddWorkModal,
         openEditWorkModal,
         openAddStaffModal,
-        openAssignModal,
-        openReportForAssignment: (asgId) => openAddWorkModal(asgId, null),
+        previewPhoto: openLightboxSafe,
+        removeExistingAtt: removeExistingModalAtt,
+        removeQueuedFile: removeQueuedModalFile,
         approveReport,
         deleteReport,
-        toggleAssignmentComplete,
-        deleteAssignment,
         recordActivityFromSystem,
         syncFromPctsProjectLogs,
         exportExcel,
