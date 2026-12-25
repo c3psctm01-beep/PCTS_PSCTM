@@ -91,7 +91,6 @@
         const warmup = () => {
             const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
             if (conn && conn.saveData) return;
-            window.ensureHtml2Pdf().catch(() => { });
             setTimeout(() => window.ensureXLSX().catch(() => { }), 1500);
             setTimeout(() => window.ensureJSZip().catch(() => { }), 3000);
         };

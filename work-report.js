@@ -1267,11 +1267,11 @@
 
             @media print {
                 .print-action-bar { display: none !important; }
-                body { padding: 0 !important; background: #FFFFFF !important; }
-                .report-page-container { padding: 0 !important; margin: 0 !important; background: transparent !important; }
+                body { padding: 0 !important; margin: 0 !important; background: #FFFFFF !important; }
+                .report-page-container { display: block !important; padding: 0 !important; margin: 0 !important; background: transparent !important; }
                 .wr-a4-sheet {
                     width: 100% !important;
-                    min-height: ${isLandscape ? '192mm' : '278mm'} !important;
+                    min-height: ${isLandscape ? '188mm' : '274mm'} !important;
                     padding: 2mm 2mm !important;
                     box-shadow: none !important;
                     margin: 0 !important;
@@ -1326,7 +1326,7 @@
                     </div>
                     <div class="print-action-buttons">
                         <button class="btn-print-action btn-print-primary" onclick="window.print()">
-                            <i class="fa-solid fa-print"></i> สั่งพิมพ์ / บันทึกเป็น PDF
+                            <i class="fa-solid fa-print"></i> พิมพ์ (Print)
                         </button>
                         <button class="btn-print-action btn-print-close" onclick="window.close()">
                             <i class="fa-solid fa-xmark"></i> ปิดหน้าต่าง
@@ -1337,6 +1337,27 @@
                 <div class="report-page-container" id="workReportMainContainer">
                     ${bodyContainerHtml}
                 </div>
+
+                <script>
+                    (function() {
+                        var imgs = Array.prototype.slice.call(document.images || []);
+                        var waitImgs = Promise.all(imgs.map(function(im) {
+                            if (im.complete && im.naturalWidth > 0) return Promise.resolve();
+                            return new Promise(function(res) {
+                                im.onload = res;
+                                im.onerror = function() {
+                                    if (im.src.indexOf('mascot.jpg') === -1) im.src = 'mascot.jpg';
+                                    res();
+                                };
+                                setTimeout(res, 3500);
+                            });
+                        }));
+                        var waitFonts = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+                        Promise.all([waitImgs, waitFonts]).then(function() {
+                            setTimeout(function() { window.print(); }, 250);
+                        });
+                    })();
+                <\/script>
             </body>
             </html>
         `;
@@ -1358,15 +1379,44 @@
         };
     };
 
+    function printHtmlViaHiddenIframe(fullDocHtml) {
+        let frame = document.getElementById('pctsWorkReportPrintFrame');
+        if (frame && frame.parentNode) frame.parentNode.removeChild(frame);
+        frame = document.createElement('iframe');
+        frame.id = 'pctsWorkReportPrintFrame';
+        frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+        document.body.appendChild(frame);
+        const doc = frame.contentWindow.document;
+        doc.open();
+        // Strip auto-print inside iframe so we control focus + print cleanly
+        doc.write(fullDocHtml.replace('window.print();', ''));
+        doc.close();
+        const imgs = Array.from(doc.images || []);
+        const waitImgs = Promise.all(imgs.map(im => {
+            if (im.complete && im.naturalWidth > 0) return Promise.resolve();
+            return new Promise(res => { im.onload = res; im.onerror = res; setTimeout(res, 3500); });
+        }));
+        waitImgs.then(() => {
+            setTimeout(() => {
+                try {
+                    frame.contentWindow.focus();
+                    frame.contentWindow.print();
+                } catch (e) {
+                    console.error('Iframe print error:', e);
+                }
+            }, 300);
+        });
+    }
+
     window.printWorkReport = function () {
         const payload = window.buildWorkReportPayload();
         if (!payload) return;
 
+        window.closeWorkReportModal();
+
         const printWindow = window.open('', '_blank', 'width=1120,height=880');
         if (!printWindow) {
-            if (confirm('เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป (Popup Blocker)\n\nต้องการให้ระบบดาวน์โหลดรายงานเป็นไฟล์ PDF ให้โดยตรงหรือไม่?')) {
-                window.downloadWorkReportPDF();
-            }
+            printHtmlViaHiddenIframe(payload.fullDocHtml);
             return;
         }
 
@@ -1374,7 +1424,9 @@
         printWindow.document.close();
     };
 
-    window.downloadWorkReportPDF = function () {
+    // Route legacy PDF call directly to native Print
+    window.downloadWorkReportPDF = window.printWorkReport;
+    window._legacyDownloadWorkReportPDF = function () {
         const payload = window.buildWorkReportPayload();
         if (!payload) return;
 

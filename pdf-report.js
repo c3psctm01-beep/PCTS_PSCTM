@@ -1865,7 +1865,6 @@ window.buildReportPayload = function (selected) {
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/frappe-gantt/0.6.1/frappe-gantt.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"><\/script>
     <style>
         ${reportStyles}
     </style>
@@ -1878,11 +1877,8 @@ window.buildReportPayload = function (selected) {
             <span>${p.name}</span>
         </div>
         <div class="print-action-buttons">
-            <button id="btnPopupDownloadPdf" class="btn-print-action btn-print-dl" onclick="downloadDirectPdfFromPopup()">
-                <i class="fa-solid fa-file-arrow-down"></i> ดาวน์โหลดไฟล์ PDF
-            </button>
             <button class="btn-print-action btn-print-confirm" onclick="window.print()">
-                <i class="fa-solid fa-print"></i> สั่งพิมพ์ / บันทึก PDF (Print)
+                <i class="fa-solid fa-print"></i> พิมพ์ (Print)
             </button>
             <button class="btn-print-action btn-print-close" onclick="window.close()">
                 <i class="fa-solid fa-xmark"></i> ปิดหน้านี้
@@ -1896,59 +1892,21 @@ window.buildReportPayload = function (selected) {
     </div>
 
     <script>
-        function downloadDirectPdfFromPopup() {
-            var btn = document.getElementById('btnPopupDownloadPdf');
-            var el = document.getElementById('reportMainContainer');
-            if (!el || typeof html2pdf === 'undefined') {
-                window.print();
-                return;
-            }
-            var origText = btn ? btn.innerHTML : '';
-            if (btn) {
-                btn.disabled = true;
-                btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> กำลังสร้าง PDF...';
-            }
-            window.scrollTo(0, 0);
-            var opt = {
-                margin: [10, 10, 10, 10],
-                filename: 'รายงาน_${cleanProjectNameForPopup}.pdf',
-                image: { type: 'jpeg', quality: 0.95 },
-                html2canvas: {
-                    scale: 2,
-                    useCORS: true,
-                    allowTaint: true,
-                    backgroundColor: '#ffffff',
-                    scrollY: 0,
-                    scrollX: 0,
-                    windowWidth: 1200
-                },
-                jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' },
-                pagebreak: {
-                    mode: ['css', 'legacy'],
-                    before: '.pdf-page-break-before',
-                    after: '.pdf-page-break-after',
-                    avoid: ['.print-kpi-ribbon', '.print-disb-kpi-grid', '.chart-box-print', '.gantt-box-print', '.info-table', '.signatures-section', '.gallery-print-card', '.signature-card']
-                }
-            };
-            html2pdf().set(opt).from(el).save().then(function() {
-                if (btn) {
-                    btn.disabled = false;
-                    btn.innerHTML = origText;
-                }
-            }).catch(function(err) {
-                console.error(err);
-                if (btn) {
-                    btn.disabled = false;
-                    btn.innerHTML = origText;
-                }
-                window.print();
+        (function() {
+            var imgs = Array.prototype.slice.call(document.images || []);
+            var waitImgs = Promise.all(imgs.map(function(im) {
+                if (im.complete && im.naturalWidth > 0) return Promise.resolve();
+                return new Promise(function(res) {
+                    im.onload = res;
+                    im.onerror = res;
+                    setTimeout(res, 3500);
+                });
+            }));
+            var waitFonts = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+            Promise.all([waitImgs, waitFonts]).then(function() {
+                setTimeout(function() { window.print(); }, 300);
             });
-        }
-        window.addEventListener('load', function() {
-            setTimeout(function() {
-                window.print();
-            }, 500);
-        });
+        })();
     <\/script>
 </body>
 </html>`;
@@ -1983,13 +1941,28 @@ window.printSelectedSections = function () {
     const report = window.buildReportPayload(selected);
     if (!report) return;
 
-    // Open popup print window
+    // Open popup print window (or fallback to hidden iframe print if popup blocker is active)
     const printWindow = window.open('', '_blank', 'width=1200,height=880');
     if (!printWindow) {
-        // Fallback for mobile popup blocker: offer immediate direct PDF download!
-        if (confirm('เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป (Popup Blocker)\n\nต้องการให้ระบบดาวน์โหลดรายงานเป็นไฟล์ PDF ให้โดยตรงหรือไม่?')) {
-            window.downloadSelectedReportPDF();
-        }
+        let frame = document.getElementById('pctsProjectReportPrintFrame');
+        if (frame && frame.parentNode) frame.parentNode.removeChild(frame);
+        frame = document.createElement('iframe');
+        frame.id = 'pctsProjectReportPrintFrame';
+        frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+        document.body.appendChild(frame);
+        const doc = frame.contentWindow.document;
+        doc.open();
+        doc.write(report.fullDocHtml.replace('window.print();', ''));
+        doc.close();
+        const imgs = Array.from(doc.images || []);
+        Promise.all(imgs.map(im => {
+            if (im.complete && im.naturalWidth > 0) return Promise.resolve();
+            return new Promise(res => { im.onload = res; im.onerror = res; setTimeout(res, 3500); });
+        })).then(() => {
+            setTimeout(() => {
+                try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (_) { }
+            }, 300);
+        });
         return;
     }
 
@@ -1997,7 +1970,8 @@ window.printSelectedSections = function () {
     printWindow.document.close();
 };
 
-window.downloadSelectedReportPDF = function () {
+window.downloadSelectedReportPDF = window.printSelectedSections;
+window._legacyDownloadSelectedReportPDF = function () {
     const selected = Array.from(document.querySelectorAll('input[name="printSection"]:checked')).map(cb => cb.value);
 
     if (selected.length === 0) {

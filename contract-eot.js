@@ -654,9 +654,6 @@
                 <button type="button" class="btn btn-secondary" onclick="window.copyEotPenaltySummary()" title="คัดลอกสรุปข้อความ">
                     <i class="fa-solid fa-copy"></i> คัดลอกสรุปข้อความ
                 </button>
-                <button type="button" class="btn" style="background: #10B981; color: white; font-weight: 600;" onclick="window.downloadEotPenaltyPDF()" title="ดาวน์โหลดเป็นไฟล์ PDF">
-                    <i class="fa-solid fa-file-pdf"></i> ดาวน์โหลดไฟล์ PDF
-                </button>
                 <button type="button" class="btn btn-primary" onclick="window.printEotPenaltyReport()" title="เปิดหน้าพิมพ์รายงาน">
                     <i class="fa-solid fa-print"></i> พิมพ์เอกสารสรุป (Print)
                 </button>
@@ -833,8 +830,7 @@
                     <div class="print-action-bar">
                         <div><strong><i class="fa-solid fa-file-contract"></i> รายงานสรุปสถานะสัญญา ขยายเวลา (EOT) และค่าปรับ</strong></div>
                         <div style="display: flex; gap: 8px;">
-                            <button class="btn-bar" style="background: #10B981; color: white;" onclick="dlPdf()"><i class="fa-solid fa-file-pdf"></i> ดาวน์โหลด PDF</button>
-                            <button class="btn-bar" style="background: #F59E0B; color: #1e293b;" onclick="window.print()"><i class="fa-solid fa-print"></i> สั่งพิมพ์ (Print)</button>
+                            <button class="btn-bar" style="background: #F59E0B; color: #1e293b;" onclick="window.print()"><i class="fa-solid fa-print"></i> พิมพ์ (Print)</button>
                             <button class="btn-bar" style="background: rgba(255,255,255,0.2); color: white;" onclick="window.close()"><i class="fa-solid fa-xmark"></i> ปิดหน้าต่าง</button>
                         </div>
                     </div>
