@@ -49,6 +49,8 @@
     <link rel="stylesheet" href="ui-modern.css?v=6">
     <!-- SAP ZPSR018 Construction Closing Inspector CSS -->
     <link rel="stylesheet" href="clsd-closing.css?v=1">
+    <!-- Employee Work Performance & Assigned Tasks CSS (Admin & Editor Only) -->
+    <link rel="stylesheet" href="employee-work.css?v=1">
 </head>
 
 <body>
@@ -115,6 +117,11 @@
                         <li data-target="editor-view" class="role-editor" onclick="toggleSidebar(false)" style="display: none;">
                             <i class="fa-solid fa-camera"></i>
                             <span>บันทึกความก้าวหน้า</span>
+                        </li>
+                        <li id="sidebarNavEmployeeWork" data-target="employee-work-view" class="role-editor" onclick="toggleSidebar(false)" style="display: none;">
+                            <i class="fa-solid fa-user-check"></i>
+                            <span>บันทึกผลงานพนักงาน</span>
+                            <span class="sidebar-badge" id="badgeEmpWorkCount">0</span>
                         </li>
                     </ul>
                 </nav>
@@ -3517,6 +3524,268 @@
                         </div>
                     </div>
                 </section>
+
+                <!-- =========================================================================
+                     Employee Work Performance View (Strictly Admin & Editor Only)
+                     ========================================================================= -->
+                <section id="employee-work-view" class="view-section">
+                    <div class="empw-hero">
+                        <div class="empw-brand">
+                            <div class="empw-brand-icon">
+                                <i class="fa-solid fa-user-tie"></i>
+                            </div>
+                            <div class="empw-brand-text">
+                                <h2>
+                                    บันทึกและติดตามผลการปฏิบัติงานพนักงาน
+                                    <span class="empw-role-lock-pill"><i class="fa-solid fa-lock"></i> เฉพาะ Admin &amp; Editor</span>
+                                </h2>
+                                <p>แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ผจส.กรย.(ก3)) • กองก่อสร้างระบบไฟฟ้าและงานโยธา ฝ่ายวิศวกรรมและบริการ กฟก.3</p>
+                            </div>
+                        </div>
+
+                        <div class="empw-hero-actions">
+                            <div class="empw-year-box">
+                                <i class="fa-regular fa-calendar"></i>
+                                <select id="empwYearSelect" aria-label="เลือกปีผลการปฏิบัติงาน" onchange="if(window.EmployeeWork) window.EmployeeWork.setYear(this.value)">
+                                    <option value="2570">ปี 2570 (ใช้งานจริง)</option>
+                                    <option value="2569" selected>ปี 2569 (ข้อมูลฐาน)</option>
+                                    <option value="2568">ปี 2568</option>
+                                    <option value="all">ทุกปี พ.ศ. (ทั้งหมด)</option>
+                                </select>
+                            </div>
+
+                            <div class="empw-sync-pill" title="ซิงค์ฐานข้อมูลผลงานพนักงานแบบเรียลไทม์ + ซิงค์อัตโนมัติจากการรายงานโครงการ">
+                                <span class="empw-sync-dot"></span>
+                                <span id="empwSyncText">Supabase Sync</span>
+                            </div>
+
+                            <button type="button" class="empw-btn empw-btn-gold" onclick="window.EmployeeWork.openAddWorkModal()">
+                                <i class="fa-solid fa-circle-plus"></i> บันทึกผลงานใหม่
+                            </button>
+                            <button type="button" class="empw-btn empw-btn-light" onclick="window.EmployeeWork.openAssignModal()">
+                                <i class="fa-solid fa-bullseye"></i> มอบหมายงาน
+                            </button>
+                            <button type="button" class="empw-btn empw-btn-light" onclick="window.EmployeeWork.printReport(null)" title="พิมพ์รายงานสรุปผลการดำเนินงานตามแบบมาตรฐาน กฟภ. A4">
+                                <i class="fa-solid fa-print"></i> พิมพ์รายงาน (Print)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 4 Executive KPI Cards -->
+                    <div class="empw-kpi-grid">
+                        <div class="empw-kpi-card purple">
+                            <div>
+                                <span class="empw-kpi-lbl">รายงานผลงานทั้งหมด</span>
+                                <span class="empw-kpi-val" id="empwKpiTotal">0 รายการ</span>
+                                <span class="empw-kpi-sub" id="empwKpiTotalSub">กำลังโหลดข้อมูล...</span>
+                            </div>
+                            <div class="empw-kpi-icon"><i class="fa-solid fa-clipboard-list"></i></div>
+                        </div>
+                        <div class="empw-kpi-card blue">
+                            <div>
+                                <span class="empw-kpi-lbl">สายส่ง 115 kV + สถานีไฟฟ้า</span>
+                                <span class="empw-kpi-val" id="empwKpiField">0 รายการ</span>
+                                <span class="empw-kpi-sub" id="empwKpiFieldSub">สายส่ง 0 | สถานีไฟฟ้า 0</span>
+                            </div>
+                            <div class="empw-kpi-icon"><i class="fa-solid fa-tower-broadcast"></i></div>
+                        </div>
+                        <div class="empw-kpi-card amber">
+                            <div>
+                                <span class="empw-kpi-lbl">ขออนุญาต + ประชุม/อื่นๆ</span>
+                                <span class="empw-kpi-val" id="empwKpiSupport">0 รายการ</span>
+                                <span class="empw-kpi-sub" id="empwKpiSupportSub">ขออนุญาต 0 | ประชุม 0 | อื่นๆ 0</span>
+                            </div>
+                            <div class="empw-kpi-icon"><i class="fa-solid fa-file-signature"></i></div>
+                        </div>
+                        <div class="empw-kpi-card emerald">
+                            <div>
+                                <span class="empw-kpi-lbl">ภารกิจงานมอบหมาย</span>
+                                <span class="empw-kpi-val" id="empwKpiAssign">0 / 0 งาน</span>
+                                <span class="empw-kpi-sub" id="empwKpiAssignSub">อัตราสำเร็จ 100%</span>
+                            </div>
+                            <div class="empw-kpi-icon"><i class="fa-solid fa-circle-check"></i></div>
+                        </div>
+                    </div>
+
+                    <!-- Sub-tabs & Quarter Filter Row -->
+                    <div class="empw-nav-row">
+                        <div class="empw-tabs">
+                            <button type="button" class="empw-tab-btn active" data-empw-tab="summary" onclick="window.EmployeeWork.switchTab('summary')">
+                                <i class="fa-solid fa-chart-simple"></i> สรุปภาพรวมรายบุคคล
+                            </button>
+                            <button type="button" class="empw-tab-btn" data-empw-tab="logs" onclick="window.EmployeeWork.switchTab('logs')">
+                                <i class="fa-solid fa-table-list"></i> รายการผลงานทั้งหมด
+                                <span class="empw-badge empw-badge-q" id="empwTabCountLogs">0</span>
+                            </button>
+                            <button type="button" class="empw-tab-btn" data-empw-tab="assignments" onclick="window.EmployeeWork.switchTab('assignments')">
+                                <i class="fa-solid fa-bullseye"></i> ติดตามงานมอบหมาย
+                                <span class="empw-badge empw-badge-q" id="empwTabCountAssign">0</span>
+                            </button>
+                        </div>
+
+                        <div class="empw-quarter-pills">
+                            <button type="button" class="empw-q-pill active" data-quarter="all" onclick="window.EmployeeWork.setQuarter('all')">ทุกไตรมาส</button>
+                            <button type="button" class="empw-q-pill" data-quarter="Q1" onclick="window.EmployeeWork.setQuarter('Q1')">Q1 (ม.ค.-มี.ค.)</button>
+                            <button type="button" class="empw-q-pill" data-quarter="Q2" onclick="window.EmployeeWork.setQuarter('Q2')">Q2 (เม.ย.-มิ.ย.)</button>
+                            <button type="button" class="empw-q-pill" data-quarter="Q3" onclick="window.EmployeeWork.setQuarter('Q3')">Q3 (ก.ค.-ก.ย.)</button>
+                            <button type="button" class="empw-q-pill" data-quarter="Q4" onclick="window.EmployeeWork.setQuarter('Q4')">Q4 (ต.ค.-ธ.ค.)</button>
+                        </div>
+                    </div>
+
+                    <!-- Panel 1: Executive Summary by Employee -->
+                    <div id="empw-panel-summary" class="empw-panel active">
+                        <div class="empw-card-hdr" style="margin-bottom: 12px;">
+                            <h3 class="empw-card-title">
+                                <i class="fa-solid fa-users" style="color: #742c81;"></i>
+                                การ์ดสรุปผลงานพนักงานสังกัด ผจส.กรย.(ก3)
+                            </h3>
+                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                <input type="file" id="empwImportFileInput" accept=".xlsx,.xls,.csv,.pdf" style="display: none;">
+                                <button type="button" class="empw-btn empw-btn-outline" onclick="window.EmployeeWork.syncFromPctsProjectLogs()" title="ดึงประวัติผู้รายงานความก้าวหน้าจากโครงการก่อสร้างมาอัปเดตเป็นผลงานพนักงานอัตโนมัติ">
+                                    <i class="fa-solid fa-rotate" style="color: #059669;"></i> ซิงค์จากรายงานโครงการ
+                                </button>
+                                <button type="button" class="empw-btn empw-btn-outline" onclick="document.getElementById('empwImportFileInput').click()" title="นำเข้าข้อมูลฐานจากไฟล์ Excel (.xlsx / .csv)">
+                                    <i class="fa-solid fa-file-import" style="color: #0284c7;"></i> นำเข้าข้อมูลฐาน (Excel)
+                                </button>
+                                <button type="button" class="empw-btn empw-btn-outline" onclick="window.EmployeeWork.openAddStaffModal()">
+                                    <i class="fa-solid fa-user-plus" style="color: #742c81;"></i> เพิ่มรายชื่อพนักงาน
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="empwStaffCardsGrid" class="empw-staff-grid"></div>
+
+                        <div class="empw-card">
+                            <div class="empw-card-hdr">
+                                <h3 class="empw-card-title">
+                                    <i class="fa-solid fa-table" style="color: #742c81;"></i>
+                                    ส่วนที่ 1: ตารางสรุปภาพรวมผลการปฏิบัติงาน (Executive Summary)
+                                </h3>
+                                <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.exportExcel()">
+                                    <i class="fa-solid fa-file-excel" style="color: #059669;"></i> Export Excel
+                                </button>
+                            </div>
+                            <div class="empw-table-wrap">
+                                <table class="empw-table">
+                                    <thead>
+                                        <tr>
+                                            <th class="num-center" style="width: 50px;">ลำดับ</th>
+                                            <th>ชื่อ - นามสกุล</th>
+                                            <th>ตำแหน่ง / สังกัด</th>
+                                            <th class="num-center">รวมผลงาน</th>
+                                            <th class="num-center">สายส่ง 115 kV</th>
+                                            <th class="num-center">สถานีไฟฟ้า</th>
+                                            <th class="num-center">ขออนุญาต</th>
+                                            <th class="num-center">ประชุม/อบรม</th>
+                                            <th class="num-center">อื่นๆ</th>
+                                            <th class="num-center">งานมอบหมาย</th>
+                                            <th class="num-center">จัดการ</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="empwExecSummaryBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 2: Full Work Performance Directory -->
+                    <div id="empw-panel-logs" class="empw-panel">
+                        <div class="empw-card">
+                            <div class="empw-card-hdr">
+                                <h3 class="empw-card-title">
+                                    <i class="fa-solid fa-clipboard-check" style="color: #742c81;"></i>
+                                    ทะเบียนผลการปฏิบัติงานรายบุคคล
+                                    <span class="empw-badge empw-badge-q" id="empwLogsFilteredCount">0 รายการ</span>
+                                </h3>
+                                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                                    <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.exportExcel()">
+                                        <i class="fa-solid fa-file-excel" style="color: #059669;"></i> Export Excel
+                                    </button>
+                                    <button type="button" class="empw-btn empw-btn-purple empw-btn-xs" onclick="window.EmployeeWork.printReport(null)">
+                                        <i class="fa-solid fa-print"></i> พิมพ์ตามตัวกรอง
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="empw-filter-bar">
+                                <input type="text" id="empwSearchInput" class="empw-input" placeholder="ค้นหาชื่องาน, สถานที่, รายละเอียด, ทะเบียนรถ, ชื่อพนักงาน...">
+                                <select id="empwFilterEmployee" class="empw-select">
+                                    <option value="all">พนักงานทั้งหมด</option>
+                                </select>
+                                <select id="empwFilterCategory" class="empw-select">
+                                    <option value="all">ทุกประเภทงาน (5 หมวด)</option>
+                                    <option value="transmission_line">สายส่ง 115 kV (OH/UG)</option>
+                                    <option value="substation">สถานีไฟฟ้า (ถาวร/ชั่วคราว)</option>
+                                    <option value="permit">งานขออนุญาตก่อสร้าง</option>
+                                    <option value="meeting">ประชุม / อบรม</option>
+                                    <option value="other">อื่นๆ</option>
+                                </select>
+                                <select id="empwFilterOrigin" class="empw-select">
+                                    <option value="all">ที่มาทั้งหมด</option>
+                                    <option value="general">งานทั่วไป</option>
+                                    <option value="assigned">งานมอบหมาย</option>
+                                    <option value="auto">ซิงค์อัตโนมัติจาก PCTS</option>
+                                </select>
+                                <select id="empwFilterStatus" class="empw-select">
+                                    <option value="all">ทุกสถานะอนุมัติ</option>
+                                    <option value="approved">อนุมัติแล้ว</option>
+                                    <option value="pending">รออนุมัติ</option>
+                                </select>
+                            </div>
+
+                            <div class="empw-table-wrap">
+                                <table class="empw-table">
+                                    <thead>
+                                        <tr>
+                                            <th class="num-center" style="width: 48px;">ลำดับ</th>
+                                            <th>วันที่ / ไตรมาส</th>
+                                            <th>ผู้ปฏิบัติงาน</th>
+                                            <th>ชื่องาน / ภารกิจ</th>
+                                            <th>ประเภทงาน</th>
+                                            <th>สถานที่ปฏิบัติงาน</th>
+                                            <th>รายละเอียดผลการปฏิบัติงาน</th>
+                                            <th class="num-center">สถานะ</th>
+                                            <th class="num-center">จัดการ</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="empwLogsTableBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panel 3: Assigned Tasks Tracking -->
+                    <div id="empw-panel-assignments" class="empw-panel">
+                        <div class="empw-card">
+                            <div class="empw-card-hdr">
+                                <h3 class="empw-card-title">
+                                    <i class="fa-solid fa-bullseye" style="color: #742c81;"></i>
+                                    ส่วนที่ 3: ติดตามงานที่ได้รับมอบหมายทั้งแผนก (Department Assigned Tasks)
+                                </h3>
+                                <button type="button" class="empw-btn empw-btn-purple empw-btn-xs" onclick="window.EmployeeWork.openAssignModal()">
+                                    <i class="fa-solid fa-plus"></i> มอบหมายงานใหม่
+                                </button>
+                            </div>
+                            <div class="empw-table-wrap">
+                                <table class="empw-table">
+                                    <thead>
+                                        <tr>
+                                            <th class="num-center" style="width: 48px;">ลำดับ</th>
+                                            <th>กำหนดเสร็จ</th>
+                                            <th>ชื่องานที่ได้รับมอบหมาย</th>
+                                            <th>ผู้รับผิดชอบงาน</th>
+                                            <th>ผู้มอบหมาย</th>
+                                            <th class="num-center">ความสำคัญ</th>
+                                            <th class="num-center">สถานะงาน</th>
+                                            <th class="num-center">จัดการ</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="empwAssignTableBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </section>
             </div>
         </main>
     </div>
@@ -5295,6 +5564,12 @@
                         <div class="profile-setting-label">สถานะการปิดงานก่อสร้าง (SAP ZPSR018)</div>
                         <i class="fa-solid fa-chevron-right" style="color: var(--text-secondary); font-size: 11px;"></i>
                     </div>
+
+                    <div class="profile-setting-item role-editor" onclick="if(window.switchToViewSection) window.switchToViewSection('employee-work-view'); window.closeMobileProfileModal();">
+                        <div class="profile-setting-icon" style="color: #059669;"><i class="fa-solid fa-user-check"></i></div>
+                        <div class="profile-setting-label">บันทึกผลงานพนักงาน (ผจส.กรย.)</div>
+                        <i class="fa-solid fa-chevron-right" style="color: var(--text-secondary); font-size: 11px;"></i>
+                    </div>
                 </div>
 
                 <!-- Logout Button -->
@@ -5613,6 +5888,163 @@
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer"></div>
 
+    <!-- =========================================================================
+         Employee Work Performance Modals (Admin & Editor Only)
+         ========================================================================= -->
+    <div class="empw-modal-backdrop" id="empwWorkModal">
+        <div class="empw-modal">
+            <div class="empw-modal-hdr">
+                <h3 id="empwWorkModalTitle"><i class="fa-solid fa-circle-plus"></i> บันทึกผลการปฏิบัติงานพนักงาน</h3>
+                <button type="button" class="empw-modal-close" onclick="window.EmployeeWork.closeModal('empwWorkModal')"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form id="empwWorkForm">
+                <div class="empw-modal-body">
+                    <input type="hidden" id="empwEditId">
+                    <input type="hidden" id="empwFormAssignmentId">
+
+                    <div class="empw-field">
+                        <label>พนักงานผู้ปฏิบัติงาน *</label>
+                        <select id="empwFormEmployee" class="empw-select" required></select>
+                    </div>
+
+                    <div class="empw-form-grid">
+                        <div class="empw-field">
+                            <label>วันที่ปฏิบัติงาน *</label>
+                            <input type="date" id="empwFormDate" class="empw-input" required>
+                        </div>
+                        <div class="empw-field">
+                            <label>ประเภทงาน (5 หมวดมาตรฐาน) *</label>
+                            <select id="empwFormCategory" class="empw-select" required>
+                                <option value="transmission_line">งานก่อสร้างระบบสายส่ง 115 kV (OH/UG)</option>
+                                <option value="substation">งานก่อสร้างสถานีไฟฟ้า (ถาวร/ชั่วคราว)</option>
+                                <option value="permit">งานขออนุญาตก่อสร้าง (สายส่ง/สถานี)</option>
+                                <option value="meeting">ประชุม/อบรม</option>
+                                <option value="other">อื่นๆ</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="empw-field">
+                        <label>ชื่องาน / ภารกิจ *</label>
+                        <input type="text" id="empwFormTitle" class="empw-input" required placeholder="เช่น ติดตามและควบคุมงานก่อสร้างสถานีไฟฟ้าสมุทรสาคร 18 (ชั่วคราว)">
+                    </div>
+
+                    <div class="empw-form-grid">
+                        <div class="empw-field">
+                            <label>สถานที่ปฏิบัติงาน</label>
+                            <input type="text" id="empwFormLocation" class="empw-input" placeholder="เช่น สฟฟ.สมุทรสาคร 18 (ช), กฟจ.กาญจนบุรี">
+                        </div>
+                        <div class="empw-field">
+                            <label>ยานพาหนะ / หมายเหตุเพิ่มเติม</label>
+                            <input type="text" id="empwFormVehicle" class="empw-input" placeholder="เช่น รถยนต์ กฟภ. 2ขฉ8048 กทม.">
+                        </div>
+                    </div>
+
+                    <div class="empw-field">
+                        <label>รายละเอียดผลการปฏิบัติงาน</label>
+                        <textarea id="empwFormDescription" class="empw-textarea" rows="4" placeholder="ระบุรายละเอียดผลการดำเนินงาน ความก้าวหน้า หรือผลการประสานงาน..."></textarea>
+                    </div>
+
+                    <div class="empw-field">
+                        <label>สถานะการรับรองผลงาน</label>
+                        <select id="empwFormStatus" class="empw-select">
+                            <option value="approved">อนุมัติแล้ว</option>
+                            <option value="pending">รออนุมัติ</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="empw-modal-ftr">
+                    <button type="button" class="empw-btn empw-btn-outline" onclick="window.EmployeeWork.closeModal('empwWorkModal')">ยกเลิก</button>
+                    <button type="submit" class="empw-btn empw-btn-purple"><i class="fa-solid fa-floppy-disk"></i> บันทึกผลงาน</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="empw-modal-backdrop" id="empwStaffModal">
+        <div class="empw-modal" style="max-width: 500px;">
+            <div class="empw-modal-hdr">
+                <h3><i class="fa-solid fa-user-plus"></i> เพิ่มรายชื่อพนักงานในแผนก</h3>
+                <button type="button" class="empw-modal-close" onclick="window.EmployeeWork.closeModal('empwStaffModal')"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form id="empwStaffForm">
+                <div class="empw-modal-body">
+                    <div class="empw-field">
+                        <label>ชื่อ - นามสกุล *</label>
+                        <input type="text" id="empwStaffName" class="empw-input" required placeholder="เช่น นายสมชาย ใจดี">
+                    </div>
+                    <div class="empw-form-grid">
+                        <div class="empw-field">
+                            <label>รหัสพนักงาน กฟภ.</label>
+                            <input type="text" id="empwStaffCode" class="empw-input" placeholder="เช่น 500744">
+                        </div>
+                        <div class="empw-field">
+                            <label>ตำแหน่ง / สังกัด</label>
+                            <input type="text" id="empwStaffPos" class="empw-input" placeholder="เช่น วศก.จส.กรย.(ก3)">
+                        </div>
+                    </div>
+                    <div class="empw-field">
+                        <label>อีเมล (สำหรับผูกกับบัญชีผู้ใช้ PCTS อัตโนมัติ)</label>
+                        <input type="email" id="empwStaffEmail" class="empw-input" placeholder="เช่น example@pea.co.th">
+                    </div>
+                </div>
+                <div class="empw-modal-ftr">
+                    <button type="button" class="empw-btn empw-btn-outline" onclick="window.EmployeeWork.closeModal('empwStaffModal')">ยกเลิก</button>
+                    <button type="submit" class="empw-btn empw-btn-purple"><i class="fa-solid fa-check"></i> บันทึกรายชื่อ</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="empw-modal-backdrop" id="empwAssignModal">
+        <div class="empw-modal" style="max-width: 540px;">
+            <div class="empw-modal-hdr">
+                <h3><i class="fa-solid fa-bullseye"></i> มอบหมายภารกิจงาน</h3>
+                <button type="button" class="empw-modal-close" onclick="window.EmployeeWork.closeModal('empwAssignModal')"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form id="empwAssignForm">
+                <div class="empw-modal-body">
+                    <div class="empw-field">
+                        <label>มอบหมายให้พนักงาน *</label>
+                        <select id="empwAssignToSelect" class="empw-select" required></select>
+                    </div>
+                    <div class="empw-field">
+                        <label>ชื่องาน / ภารกิจที่มอบหมาย *</label>
+                        <input type="text" id="empwAssignTitle" class="empw-input" required placeholder="เช่น ปิดงานก่อสร้างสถานีไฟฟ้าสมุทรสาคร 18 (ชั่วคราว)">
+                    </div>
+                    <div class="empw-form-grid">
+                        <div class="empw-field">
+                            <label>กำหนดแล้วเสร็จ</label>
+                            <input type="date" id="empwAssignDueDate" class="empw-input">
+                        </div>
+                        <div class="empw-field">
+                            <label>ระดับความสำคัญ</label>
+                            <select id="empwAssignPriority" class="empw-select">
+                                <option value="high">สูง</option>
+                                <option value="medium">ปานกลาง</option>
+                                <option value="low">ต่ำ</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="empw-field">
+                        <label>ประเภทงาน</label>
+                        <select id="empwAssignCategory" class="empw-select">
+                            <option value="transmission_line">งานก่อสร้างระบบสายส่ง 115 kV</option>
+                            <option value="substation">งานก่อสร้างสถานีไฟฟ้า</option>
+                            <option value="permit">งานขออนุญาตก่อสร้าง</option>
+                            <option value="meeting">ประชุม/อบรม</option>
+                            <option value="other">อื่นๆ</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="empw-modal-ftr">
+                    <button type="button" class="empw-btn empw-btn-outline" onclick="window.EmployeeWork.closeModal('empwAssignModal')">ยกเลิก</button>
+                    <button type="submit" class="empw-btn empw-btn-purple"><i class="fa-solid fa-paper-plane"></i> บันทึกงานมอบหมาย</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src='https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.js'></script>
@@ -5636,7 +6068,7 @@
     <script src="photo-zip-downloader.js?v=3"></script>
     <script src="tower-matrix.js?v=3"></script>
     <script src="scurve-export.js?v=2"></script>
-    <script src="punch-list.js?v=4"></script>
+    <script src="punch-list.js?v=5"></script>
     <script src="before-after.js?v=3"></script>
     <script src="weather-widget.js?v=1"></script>
     <script src="calendar-manager.js?v=2"></script>
@@ -5650,17 +6082,18 @@
     <script src="psctm-validator.js?v=3"></script>
     <script src="psctm-parser.js?v=3"></script>
     <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
-    <script src="psctm-dashboard.js?v=22"></script>
+    <script src="psctm-dashboard.js?v=23"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=36"></script>
+    <script src="app.js?v=37"></script>
     <script src="pdf-report.js?v=5"></script>
     <script src="admin-users.js?v=2"></script>
     <script src="disbursement.js?v=2"></script>
     <script src="ai-chat.js?v=3"></script>
     <script src="work-report.js?v=7"></script>
-    <script src="clsd-closing.js?v=6"></script>
-    <script src="mobile-nav.js?v=2"></script>
+    <script src="clsd-closing.js?v=7"></script>
+    <script src="employee-work.js?v=1"></script>
+    <script src="mobile-nav.js?v=3"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {
             window.addEventListener('load', () => {

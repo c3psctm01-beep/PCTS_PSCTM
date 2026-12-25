@@ -2273,6 +2273,18 @@ window.CLSDClosing = (function () {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: project.id, custom_status: isAuto ? 'AUTO' : statusKey, status_text: project.status_text || '' })
     }).catch(() => { });
+    if (window.EmployeeWork && typeof window.EmployeeWork.recordActivityFromSystem === 'function') {
+      window.EmployeeWork.recordActivityFromSystem({
+        source: 'clsd_status',
+        projectId: project.id,
+        projectName: project.name,
+        taskId: statusKey || 'AUTO',
+        title: `ตรวจสอบและอัปเดตสถานะการปิดงานก่อสร้าง SAP: ${project.name}`,
+        location: project.name || 'กฟก.3',
+        category: 'other',
+        description: `ปรับปรุงสถานะการปิดงานบัญชี SAP (${project.wbs || project.id}) เป็น: ${project.status_text || 'อัตโนมัติตามงบ/พัสดุ'}`
+      });
+    }
     renderProjectsCardsAndDirectory();
     notify('บันทึกสถานะการดำเนินงานปิดงานเรียบร้อยแล้ว', 'success');
   }
@@ -2376,6 +2388,18 @@ window.CLSDClosing = (function () {
       renderProjectsCardsAndDirectory();
       switchTab('clsd-tab-overview');
       notify('นำเข้าและวิเคราะห์ไฟล์ SAP ZPSR018 เรียบร้อยแล้ว!', 'success');
+      if (window.EmployeeWork && typeof window.EmployeeWork.recordActivityFromSystem === 'function') {
+        window.EmployeeWork.recordActivityFromSystem({
+          source: 'clsd_upload',
+          projectId: result.id,
+          projectName: result.name,
+          taskId: result.wbs || result.id,
+          title: `ตรวจสอบงบประมาณและพัสดุเพื่อปิดงานก่อสร้าง SAP (ZPSR018): ${result.name}`,
+          location: result.name || 'กฟก.3',
+          category: 'other',
+          description: `นำเข้าและวิเคราะห์รายงาน SAP ZPSR018 รหัส WBS: ${result.wbs || result.id}`
+        });
+      }
     } catch (err) {
       if (el('clsdUploadProgress')) el('clsdUploadProgress').style.display = 'none';
       el('clsdUploadModal')?.classList.remove('show');

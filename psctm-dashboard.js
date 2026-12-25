@@ -1698,6 +1698,9 @@
       if (window.CLSDClosing && typeof window.CLSDClosing.setYearFilter === 'function') {
         window.CLSDClosing.setYearFilter(yearVal, false);
       }
+      if (window.EmployeeWork && typeof window.EmployeeWork.setYear === 'function') {
+        window.EmployeeWork.setYear(yearVal, false);
+      }
     }
 
     renderAll();

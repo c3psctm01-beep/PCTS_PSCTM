@@ -109,6 +109,13 @@
 
     // 3. Switch View Section Helper
     window.switchToViewSection = function (targetId) {
+        if (targetId === 'employee-work-view') {
+            const effRole = String(window.currentRole || window.authenticatedRole || 'viewer').toLowerCase();
+            if (effRole !== 'admin' && effRole !== 'editor') {
+                targetId = 'psctm-dashboard-view';
+            }
+        }
+
         const viewSections = document.querySelectorAll('.view-section');
         const navItems = document.querySelectorAll('.sidebar-nav li, .top-nav li');
 
@@ -164,6 +171,10 @@
         } else if (targetId === 'clsd-closing-view') {
             if (window.CLSDClosing && typeof window.CLSDClosing.onActivate === 'function') {
                 window.CLSDClosing.onActivate();
+            }
+        } else if (targetId === 'employee-work-view') {
+            if (window.EmployeeWork && typeof window.EmployeeWork.onActivate === 'function') {
+                window.EmployeeWork.onActivate();
             }
         }
 

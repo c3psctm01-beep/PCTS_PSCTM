@@ -344,6 +344,23 @@
             window.closeAddPunchModal();
             window.renderPunchListTab(p);
 
+            if (window.EmployeeWork && typeof window.EmployeeWork.recordActivityFromSystem === 'function') {
+                window.EmployeeWork.recordActivityFromSystem({
+                    source: 'punch_new',
+                    projectId: p.id,
+                    projectName: p.name,
+                    workType: p.workType || '',
+                    taskId: newItem.id,
+                    workDate: newItem.createdDate,
+                    title: `ตรวจสอบและบันทึกรายการแก้ไข (Punch List): ${title} (${p.name})`,
+                    location: newItem.location || p.name,
+                    description: newItem.description || `ตรวจพบรายการที่ต้องแก้ไข: ${title}`,
+                    attachments: beforePhotoUrl && String(beforePhotoUrl).startsWith('http')
+                        ? [{ id: `pl_b_${newItem.id}`, url: beforePhotoUrl, name: `ก่อนแก้ไข_${title}.jpg`, type: 'image/jpeg', fileCategory: 'image' }]
+                        : []
+                });
+            }
+
             if (typeof Toastify === 'function') {
                 Toastify({
                     text: `บันทึกรายการตรวจรับข้อบกพร่อง "${title}" เรียบร้อยแล้ว`,
@@ -513,6 +530,20 @@
 
             window.closeResolvePunchModal();
             window.renderPunchListTab(p);
+
+            if (window.EmployeeWork && typeof window.EmployeeWork.recordActivityFromSystem === 'function') {
+                window.EmployeeWork.recordActivityFromSystem({
+                    source: 'punch_resolve',
+                    projectId: p.id,
+                    projectName: p.name,
+                    workType: p.workType || '',
+                    taskId: item.id,
+                    workDate: item.resolvedDate,
+                    title: `ติดตามการแก้ไขข้อบกพร่อง (Punch List): ${item.title} (${p.name})`,
+                    location: item.location || p.name,
+                    description: note || `ดำเนินการแก้ไขรายการ "${item.title}" เรียบร้อยแล้ว`
+                });
+            }
 
             if (typeof Toastify === 'function') {
                 Toastify({

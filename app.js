@@ -1343,6 +1343,19 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
             }
 
+            // If switching to employee-work-view (Strictly Admin & Editor ONLY)
+            if (targetId === 'employee-work-view') {
+                const effRole = String(window.currentRole || window.authenticatedRole || 'viewer').toLowerCase();
+                if (effRole !== 'admin' && effRole !== 'editor') {
+                    document.querySelectorAll('.view-section').forEach(s => s.classList.remove('active'));
+                    document.getElementById('psctm-dashboard-view')?.classList.add('active');
+                    return;
+                }
+                if (window.EmployeeWork && typeof window.EmployeeWork.onActivate === 'function') {
+                    window.EmployeeWork.onActivate();
+                }
+            }
+
             // Resize Chart and Calendar if their views are opened
             if (targetId === 'project-detail-view') {
                 if (window.sChart) window.sChart.resize();
@@ -1815,7 +1828,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             // หากเปิดหน้าที่ต้องใช้สิทธิ์ Admin หรือ Editor อยู่ ให้สลับกลับหน้า dashboard
             const activeSec = document.querySelector('.view-section.active');
-            if (activeSec && (activeSec.id === 'admin-view' || activeSec.id === 'editor-view')) {
+            if (activeSec && (activeSec.id === 'admin-view' || activeSec.id === 'editor-view' || activeSec.id === 'employee-work-view')) {
                 document.querySelectorAll('.view-section').forEach(s => s.classList.remove('active'));
                 document.getElementById('dashboard-view')?.classList.add('active');
                 document.querySelectorAll('.sidebar-nav li, .top-nav li').forEach(n => {
@@ -5550,6 +5563,41 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                 alert(toastMsg);
             }
             addAppNotification(`🔔 มีการรายงานความก้าวหน้าโครงการ "${p.name}" แผนงาน "${t.name}" (Actual: ${t.actual}%)`, 'success', p.id);
+
+            // Auto-record work performance for the reporting employee in Employee Work Performance module
+            if (window.EmployeeWork && typeof window.EmployeeWork.recordActivityFromSystem === 'function') {
+                const curUserObj = (typeof window.getCurrentUserInfo === 'function') ? window.getCurrentUserInfo() : {};
+                const repEmpId = document.getElementById('uploaderEmpId')?.value.trim() || curUserObj.employee_id || window.currentUserEmpId || '';
+                const repName = document.getElementById('uploaderFullName')?.value.trim() || curUserObj.name || window.currentUserName || '';
+                const repPos = document.getElementById('uploaderPosition')?.value.trim() || curUserObj.position || window.currentUserPosition || '';
+                const todayPhotos = (p.gallery || [])
+                    .filter(g => g && g.date === reportDate && String(g.taskId) === String(t.id) && g.url && String(g.url).startsWith('http'))
+                    .slice(0, 12)
+                    .map((g, idx) => ({
+                        id: `pcts_att_${Date.now()}_${idx}`,
+                        url: g.url,
+                        name: `ภาพหน้างาน_${t.name}_${idx + 1}.jpg`,
+                        type: 'image/jpeg',
+                        fileCategory: 'image'
+                    }));
+                window.EmployeeWork.recordActivityFromSystem({
+                    source: 'progress_report',
+                    projectId: p.id,
+                    projectName: p.name,
+                    workType: p.workType || '',
+                    taskId: t.id,
+                    taskName: t.name,
+                    workDate: reportDate,
+                    empId: repEmpId,
+                    reporterName: repName,
+                    reporterPosition: repPos,
+                    email: curUserObj.email || window.currentUserEmail || '',
+                    title: `ควบคุมและรายงานความก้าวหน้างาน ${p.name} (${t.name})`,
+                    location: p.name,
+                    description: `${desc ? desc + ' • ' : ''}ความก้าวหน้าสะสมแผนงาน "${t.name}": ${(parseFloat(t.actual) || 0).toFixed(2)}%${todayPhotos.length ? ` (แนบภาพถ่าย ${todayPhotos.length} ภาพ)` : ''}`,
+                    attachments: todayPhotos
+                });
+            }
 
             if (typeof window.clearPhotoQueue === 'function') {
                 window.clearPhotoQueue();
