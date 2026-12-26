@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PEA Construction Tracking System (PCTS v8.5)</title>
+    <title>PEA Construction Tracking System (PCTS v8.6)</title>
     <script>
         (function() {
             var savedTheme = localStorage.getItem('pcts_theme');
@@ -51,6 +51,8 @@
     <link rel="stylesheet" href="clsd-closing.css?v=2">
     <!-- Employee Work Performance CSS (Admin & Editor Only) -->
     <link rel="stylesheet" href="employee-work.css?v=6">
+    <!-- PEA Smart Grid Spatial Command Center UI (v8.6) -->
+    <link rel="stylesheet" href="ui-futuristic.css?v=1">
 </head>
 
 <body>
@@ -203,7 +205,7 @@
                     </button>
                 </div>
                 <div class="sidebar-version-tag">
-                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.5</span>
+                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.6</span>
                 </div>
             </div>
         </aside>
@@ -219,12 +221,26 @@
                     <div class="top-header-title">
                         <span class="header-bolt-pill"><i class="fa-solid fa-bolt"></i></span>
                         <span>PEA Construction Tracking System</span>
-                        <span class="top-header-badge">v8.5</span>
+                        <span class="top-header-badge">v8.6</span>
                         <span class="header-live-pill" title="เชื่อมต่อฐานข้อมูลเรียลไทม์"><span class="live-dot"></span> Online</span>
+                        <span class="pcts-telemetry-pill" title="สัญญาณเวลาซิงค์ระบบสด (Live Telemetry)"><i class="fa-solid fa-satellite-dish"></i> <span id="pctsTelemetryClock">--:--:-- น.</span></span>
                     </div>
                 </div>
 
                 <div class="header-right">
+                    <!-- Spotlight Command Palette Trigger (Ctrl + K) -->
+                    <button id="cmdPaletteTriggerBtn" type="button" class="cmd-search-trigger-btn" onclick="if(window.openPctsCommandPalette) window.openPctsCommandPalette()" title="ค้นหาด่วนข้ามทุกโครงการ สถานีไฟฟ้า และเมนูระบบ (Ctrl + K)">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                        <span class="cmd-search-label">ค้นหาด่วน...</span>
+                        <span class="cmd-search-kbd">Ctrl K</span>
+                    </button>
+
+                    <!-- War-Room / Executive TV Presentation Mode -->
+                    <button id="warRoomToggleBtn" type="button" class="header-action-btn warroom-btn" onclick="if(window.toggleWarRoomMode) window.toggleWarRoomMode()" title="โหมดนำเสนอห้องประชุมผู้บริหาร (Alt + P)">
+                        <i class="fa-solid fa-tv"></i>
+                        <span class="header-btn-text">นำเสนอ</span>
+                    </button>
+
                     <!-- Day / Night Mode Toggle Button -->
                     <button id="themeToggleBtn" class="header-action-btn theme-toggle-btn" onclick="toggleTheme()" title="สลับโหมด กลางวัน / กลางคืน (Day / Night Mode)">
                         <i class="fa-solid fa-moon" id="themeIcon"></i>
@@ -6037,7 +6053,7 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=5"></script>
     <script src="realtime-sync.js?v=5"></script>
-    <script src="pwa-setup.js?v=3"></script>
+    <script src="pwa-setup.js?v=4"></script>
     <script src="contract-eot.js?v=8"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
     <script src="tower-matrix.js?v=6"></script>
@@ -6068,6 +6084,7 @@
     <script src="clsd-closing.js?v=9"></script>
     <script src="employee-work.js?v=9"></script>
     <script src="mobile-nav.js?v=5"></script>
+    <script src="ui-futuristic.js?v=1"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {
             window.addEventListener('load', () => {

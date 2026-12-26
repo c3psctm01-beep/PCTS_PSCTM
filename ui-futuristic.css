@@ -1,0 +1,949 @@
+/**
+ * ==============================================================================
+ * PCTS / PSCTM v8.6 — PEA Smart Grid Spatial Command Center UI
+ * 1. Spatial Crystal Glass 2.0, Specular Rim, Cursor Spotlight & Liquid Energy Bars
+ * 2. Spotlight Command Palette (Ctrl+K / Quick Search)
+ * 3. Executive Command Hero Mesh, Live Telemetry, Radial Gauges & War-Room TV Mode
+ * 4. "PEA Midnight Neon" SCADA Control Room Dark Mode
+ * 5. Floating Glass Island Mobile Dock & Staggered Bento GPU Transitions
+ * Strictly scoped to @media screen so Official A4 Printouts remain 100% intact.
+ * ==============================================================================
+ */
+
+@media screen {
+    :root {
+        --spatial-glass-bg: rgba(255, 255, 255, 0.84);
+        --spatial-glass-border: rgba(255, 255, 255, 0.85);
+        --spatial-hairline: rgba(148, 163, 184, 0.24);
+        --spatial-rim-shadow:
+            0 12px 32px -8px rgba(15, 23, 42, 0.07),
+            0 4px 12px -2px rgba(15, 23, 42, 0.03),
+            inset 0 1px 0 rgba(255, 255, 255, 0.95),
+            inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+        --spatial-rim-hover:
+            0 22px 44px -10px rgba(116, 44, 129, 0.19),
+            0 8px 20px -4px rgba(15, 23, 42, 0.06),
+            inset 0 1px 0 #ffffff,
+            inset 0 0 0 1px rgba(168, 85, 247, 0.28);
+        --spotlight-color: rgba(147, 51, 234, 0.1);
+        --spotlight-secondary: rgba(245, 158, 11, 0.045);
+    }
+
+    /* ==========================================================================
+       1. SPATIAL CRYSTAL GLASS, CURSOR SPOTLIGHT & LIQUID ENERGY PROGRESS BARS
+       ========================================================================== */
+
+    /* Subtle Smart-Grid Architectural Dot Matrix on Main Canvas */
+    .app-container {
+        background-image:
+            radial-gradient(920px circle at 6% -4%, rgba(116, 44, 129, 0.085), transparent 55%),
+            radial-gradient(820px circle at 95% 8%, rgba(56, 189, 248, 0.065), transparent 50%),
+            radial-gradient(760px circle at 88% 96%, rgba(245, 158, 11, 0.06), transparent 55%),
+            radial-gradient(rgba(116, 44, 129, 0.065) 1px, transparent 1px);
+        background-size: 100% 100%, 100% 100%, 100% 100%, 26px 26px;
+        background-color: #F2F5FB;
+    }
+
+    /* Spatial Crystal Cards with Interactive Mouse Spotlight */
+    .kpi-card,
+    #dashboard-view .stat-card,
+    .project-card,
+    .chart-card,
+    .empw-emp-card,
+    #clsd-closing-view .clsd-project-card {
+        position: relative;
+        overflow: hidden;
+        background: var(--spatial-glass-bg);
+        backdrop-filter: blur(16px) saturate(160%);
+        -webkit-backdrop-filter: blur(16px) saturate(160%);
+        border: 1px solid var(--spatial-hairline);
+        box-shadow: var(--spatial-rim-shadow);
+    }
+
+    /* Interactive Cursor Spotlight Layer (Desktop Hover Only) */
+    @media (hover: hover) and (pointer: fine) {
+        .kpi-card::after,
+        #dashboard-view .stat-card::after,
+        .project-card::after,
+        .chart-card::after,
+        .empw-emp-card::after,
+        #clsd-closing-view .clsd-project-card::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            background: radial-gradient(
+                360px circle at var(--spot-x, 50%) var(--spot-y, 0%),
+                var(--spotlight-color),
+                var(--spotlight-secondary) 45%,
+                transparent 75%
+            );
+            z-index: 1;
+        }
+
+        .kpi-card:hover::after,
+        #dashboard-view .stat-card:hover::after,
+        .project-card:hover::after,
+        .chart-card:hover::after,
+        .empw-emp-card:hover::after,
+        #clsd-closing-view .clsd-project-card:hover::after {
+            opacity: 1;
+        }
+
+        .kpi-card:hover,
+        .project-card:hover,
+        .empw-emp-card:hover,
+        #clsd-closing-view .clsd-project-card:hover {
+            transform: translateY(-4px);
+            box-shadow: var(--spatial-rim-hover);
+            border-color: rgba(147, 51, 234, 0.32);
+        }
+    }
+
+    /* Ensure card content sits cleanly above spotlight glow */
+    .kpi-card > *,
+    .project-card > *,
+    .empw-emp-card > * {
+        position: relative;
+        z-index: 2;
+    }
+
+    /* Smart-Grid Liquid Energy Shimmer on Active Construction Progress Bars */
+    .card-dual-progress,
+    .card-disb-track,
+    .progress-bar-track,
+    .empw-cat-bar-track {
+        position: relative;
+        overflow: hidden;
+        border-radius: 999px;
+    }
+
+    .card-progress-actual,
+    .progress-bar-fill,
+    .card-disb-fill,
+    .empw-cat-bar-fill {
+        position: relative;
+        overflow: hidden;
+        border-radius: 999px;
+        transition: width 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Flowing electric current shimmer across active bars (< 100%) */
+    .card-progress-actual:not([style*="width: 100%"]):not([style*="width:100%"])::after,
+    .progress-bar-fill:not(.success):not([style*="width: 100%"]):not([style*="width:100%"])::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+            90deg,
+            transparent 0%,
+            rgba(255, 255, 255, 0) 25%,
+            rgba(255, 255, 255, 0.48) 50%,
+            rgba(255, 255, 255, 0) 75%,
+            transparent 100%
+        );
+        transform: translateX(-100%);
+        animation: peaLiquidEnergyFlow 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        pointer-events: none;
+    }
+
+    /* 100% Completed Crisp Emerald Glow */
+    .card-progress-actual[style*="width: 100%"],
+    .card-progress-actual[style*="width:100%"] {
+        background: linear-gradient(90deg, #059669 0%, #10b981 60%, #34d399 100%) !important;
+        box-shadow: 0 0 12px rgba(16, 185, 129, 0.42);
+    }
+
+    @keyframes peaLiquidEnergyFlow {
+        0% { transform: translateX(-100%); }
+        100% { transform: translateX(180%); }
+    }
+
+    /* ==========================================================================
+       2. SPOTLIGHT COMMAND PALETTE (Ctrl + K / Quick Search) & TOP HEADER BAR
+       ========================================================================== */
+
+    .cmd-search-trigger-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 36px;
+        padding: 0 12px 0 13px;
+        border-radius: 999px;
+        background: linear-gradient(135deg, rgba(248, 250, 252, 0.95), rgba(241, 245, 249, 0.9));
+        border: 1px solid rgba(203, 213, 225, 0.9);
+        color: #475569;
+        font-family: 'Prompt', 'Sarabun', sans-serif;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        box-shadow: inset 0 1px 0 #ffffff, 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+
+    .cmd-search-trigger-btn i {
+        color: var(--pea-royal, #742C81);
+        font-size: 12.5px;
+    }
+
+    .cmd-search-trigger-btn:hover {
+        border-color: rgba(116, 44, 129, 0.45);
+        background: #ffffff;
+        color: #0f172a;
+        box-shadow: 0 4px 14px -2px rgba(116, 44, 129, 0.16);
+        transform: translateY(-1px);
+    }
+
+    .cmd-search-kbd {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border-radius: 6px;
+        font-size: 10.5px;
+        font-weight: 700;
+        font-family: 'Prompt', monospace;
+        background: rgba(116, 44, 129, 0.08);
+        color: var(--pea-royal, #742C81);
+        border: 1px solid rgba(116, 44, 129, 0.18);
+        line-height: 1.35;
+    }
+
+    /* War-Room / Presentation Mode Header Button */
+    .warroom-btn.is-active {
+        background: linear-gradient(135deg, #581c87, #742C81, #9333ea) !important;
+        color: #ffffff !important;
+        border-color: transparent !important;
+        box-shadow: 0 4px 14px rgba(116, 44, 129, 0.38) !important;
+    }
+
+    .warroom-btn.is-active i {
+        color: #fde047 !important;
+    }
+
+    /* Command Palette Overlay & Glass Dialog */
+    .pcts-cmd-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 12000;
+        background: rgba(15, 23, 42, 0.48);
+        backdrop-filter: blur(10px) saturate(150%);
+        -webkit-backdrop-filter: blur(10px) saturate(150%);
+        display: none;
+        align-items: flex-start;
+        justify-content: center;
+        padding: 8vh 16px 24px;
+        opacity: 0;
+        transition: opacity 0.18s ease;
+    }
+
+    .pcts-cmd-backdrop.open {
+        display: flex;
+        opacity: 1;
+    }
+
+    .pcts-cmd-dialog {
+        width: 100%;
+        max-width: 640px;
+        background: rgba(255, 255, 255, 0.94);
+        backdrop-filter: blur(28px) saturate(200%);
+        -webkit-backdrop-filter: blur(28px) saturate(200%);
+        border-radius: 22px;
+        border: 1px solid rgba(255, 255, 255, 0.85);
+        box-shadow:
+            0 30px 70px -12px rgba(15, 23, 42, 0.35),
+            0 0 0 1px rgba(116, 44, 129, 0.18),
+            inset 0 1px 0 #ffffff;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        max-height: 78vh;
+        max-height: 78dvh;
+        animation: peaCmdPop 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        font-family: 'Prompt', 'Sarabun', sans-serif;
+    }
+
+    @keyframes peaCmdPop {
+        from { opacity: 0; transform: scale(0.96) translateY(-10px); }
+        to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .pcts-cmd-input-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 15px 18px;
+        border-bottom: 1px solid rgba(226, 232, 240, 0.9);
+        flex-shrink: 0;
+    }
+
+    .pcts-cmd-input-row > i {
+        font-size: 17px;
+        color: #742C81;
+        flex-shrink: 0;
+    }
+
+    .pcts-cmd-input {
+        flex: 1;
+        border: none !important;
+        background: transparent !important;
+        outline: none !important;
+        font-size: 15.5px !important;
+        font-weight: 500;
+        color: #0f172a;
+        font-family: 'Prompt', 'Sarabun', sans-serif;
+        min-height: 28px !important;
+        padding: 0 !important;
+    }
+
+    .pcts-cmd-input::placeholder {
+        color: #94a3b8;
+        font-weight: 400;
+    }
+
+    .pcts-cmd-esc-btn {
+        background: rgba(241, 245, 249, 0.9);
+        border: 1px solid #cbd5e1;
+        color: #64748b;
+        border-radius: 8px;
+        padding: 3px 9px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        font-family: inherit;
+        flex-shrink: 0;
+    }
+
+    .pcts-cmd-esc-btn:hover {
+        background: #fee2e2;
+        color: #dc2626;
+        border-color: #fca5a5;
+    }
+
+    .pcts-cmd-results {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 8px 10px 10px;
+    }
+
+    .pcts-cmd-group-label {
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #94a3b8;
+        padding: 8px 10px 5px;
+    }
+
+    .pcts-cmd-item {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 12px;
+        border: none;
+        background: transparent;
+        border-radius: 13px;
+        cursor: pointer;
+        text-align: left;
+        font-family: inherit;
+        color: #0f172a;
+        transition: background 0.14s ease, transform 0.12s ease;
+    }
+
+    .pcts-cmd-item:hover,
+    .pcts-cmd-item.is-selected {
+        background: linear-gradient(90deg, rgba(116, 44, 129, 0.1) 0%, rgba(147, 51, 234, 0.05) 100%);
+    }
+
+    .pcts-cmd-item-icon {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14.5px;
+        flex-shrink: 0;
+        background: rgba(116, 44, 129, 0.1);
+        color: #742C81;
+    }
+
+    .pcts-cmd-item-icon.tone-blue { background: rgba(14, 165, 233, 0.12); color: #0284c7; }
+    .pcts-cmd-item-icon.tone-emerald { background: rgba(16, 185, 129, 0.12); color: #059669; }
+    .pcts-cmd-item-icon.tone-amber { background: rgba(245, 158, 11, 0.14); color: #d97706; }
+
+    .pcts-cmd-item-body {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .pcts-cmd-item-title {
+        font-size: 13.5px;
+        font-weight: 600;
+        color: inherit;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .pcts-cmd-item-sub {
+        font-size: 11.5px;
+        color: #64748b;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-top: 1px;
+    }
+
+    .pcts-cmd-item-badge {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 2px 9px;
+        border-radius: 999px;
+        background: rgba(116, 44, 129, 0.09);
+        color: #742C81;
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+
+    .pcts-cmd-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 16px;
+        font-size: 11px;
+        color: #64748b;
+        background: rgba(248, 250, 252, 0.85);
+        border-top: 1px solid rgba(226, 232, 240, 0.85);
+        flex-shrink: 0;
+    }
+
+    .pcts-cmd-empty {
+        padding: 28px 16px;
+        text-align: center;
+        color: #64748b;
+        font-size: 13px;
+    }
+
+    /* ==========================================================================
+       3. EXECUTIVE COMMAND HERO MESH, LIVE TELEMETRY, RADIAL RINGS & WAR-ROOM TV
+       ========================================================================== */
+
+    /* Smart-Grid Mesh Overlay on Executive Dashboard Hero */
+    #psctm-dashboard-view .app-header {
+        position: relative;
+        background:
+            radial-gradient(560px circle at 0% 0%, rgba(116, 44, 129, 0.11), transparent 62%),
+            radial-gradient(480px circle at 100% 100%, rgba(245, 158, 11, 0.09), transparent 60%),
+            linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(250, 251, 255, 0.92) 100%);
+        background-clip: padding-box;
+        border: 1px solid rgba(147, 51, 234, 0.18);
+        box-shadow:
+            0 16px 38px -10px rgba(116, 44, 129, 0.12),
+            0 4px 12px -2px rgba(15, 23, 42, 0.04),
+            inset 0 1px 0 #ffffff;
+    }
+
+    /* Subtle circuit grid texture inside hero */
+    #psctm-dashboard-view .app-header::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        opacity: 0.35;
+        background-image:
+            linear-gradient(to right, rgba(116, 44, 129, 0.05) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(116, 44, 129, 0.05) 1px, transparent 1px);
+        background-size: 28px 28px;
+        mask-image: linear-gradient(90deg, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.15) 60%, transparent 100%);
+        -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.15) 60%, transparent 100%);
+    }
+
+    /* Live Telemetry Time & Status Chip */
+    .pcts-telemetry-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 3px 11px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        background: linear-gradient(135deg, rgba(16, 185, 129, 0.11), rgba(14, 165, 233, 0.08));
+        color: #047857;
+        border: 1px solid rgba(16, 185, 129, 0.28);
+        white-space: nowrap;
+    }
+
+    /* SVG Radial Progress Gauge inside KPI Cards */
+    .kpi-visual-stack {
+        position: relative;
+        width: 58px;
+        height: 58px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+
+    .kpi-radial-svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        transform: rotate(-90deg);
+        pointer-events: none;
+    }
+
+    .kpi-radial-track {
+        fill: none;
+        stroke: rgba(148, 163, 184, 0.18);
+        stroke-width: 3.5;
+    }
+
+    .kpi-radial-progress {
+        fill: none;
+        stroke-width: 3.6;
+        stroke-linecap: round;
+        transition: stroke-dashoffset 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .kpi-card.purple .kpi-radial-progress { stroke: #9333ea; }
+    .kpi-card.blue .kpi-radial-progress   { stroke: #0284c7; }
+    .kpi-card.amber .kpi-radial-progress  { stroke: #f59e0b; }
+    .kpi-card.emerald .kpi-radial-progress { stroke: #10b981; }
+
+    .kpi-visual-stack .kpi-icon-box {
+        width: 40px !important;
+        height: 40px !important;
+        border-radius: 50% !important;
+        box-shadow: none !important;
+    }
+
+    .kpi-radial-pct-badge {
+        position: absolute;
+        bottom: -5px;
+        right: -4px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 9.5px;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        background: #ffffff;
+        color: #0f172a;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
+        line-height: 1.3;
+    }
+
+    /* War-Room / Executive TV Presentation Mode */
+    body.pcts-warroom-mode .app-sidebar {
+        width: 0 !important;
+        min-width: 0 !important;
+        max-width: 0 !important;
+        overflow: hidden !important;
+        border-right: none !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+    }
+
+    body.pcts-warroom-mode .psctm-dashboard-container {
+        max-width: 1920px !important;
+        padding-left: 1rem !important;
+        padding-right: 1rem !important;
+    }
+
+    body.pcts-warroom-mode .mascot-widget,
+    body.pcts-warroom-mode .mascot-restore-tab,
+    body.pcts-warroom-mode #btnUploadExcel {
+        display: none !important;
+    }
+
+    body.pcts-warroom-mode .kpi-value {
+        font-size: 1.95rem;
+    }
+
+    .warroom-exit-pill {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        z-index: 10900;
+        display: none;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 15px;
+        border-radius: 999px;
+        background: linear-gradient(135deg, rgba(88, 28, 135, 0.92), rgba(116, 44, 129, 0.92));
+        color: #ffffff;
+        border: 1px solid rgba(253, 224, 71, 0.45);
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35), 0 0 18px rgba(168, 85, 247, 0.38);
+        backdrop-filter: blur(14px);
+        font-family: 'Prompt', sans-serif;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: transform 0.18s ease;
+    }
+
+    .warroom-exit-pill:hover {
+        transform: translateY(-2px) scale(1.02);
+    }
+
+    body.pcts-warroom-mode .warroom-exit-pill {
+        display: inline-flex;
+    }
+
+    /* ==========================================================================
+       4. "PEA MIDNIGHT NEON" — SCADA SMART-GRID CONTROL ROOM DARK MODE
+       ========================================================================== */
+
+    [data-theme="dark"] {
+        --spatial-glass-bg: rgba(13, 20, 38, 0.78);
+        --spatial-hairline: rgba(148, 163, 184, 0.16);
+        --spatial-rim-shadow:
+            0 16px 38px -8px rgba(0, 0, 0, 0.62),
+            0 4px 14px -2px rgba(0, 0, 0, 0.4),
+            inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        --spatial-rim-hover:
+            0 22px 48px -10px rgba(168, 85, 247, 0.32),
+            0 0 24px -4px rgba(56, 189, 248, 0.14),
+            inset 0 1px 0 rgba(255, 255, 255, 0.16),
+            inset 0 0 0 1px rgba(192, 132, 252, 0.38);
+        --spotlight-color: rgba(192, 132, 252, 0.16);
+        --spotlight-secondary: rgba(56, 189, 248, 0.08);
+    }
+
+    [data-theme="dark"] html,
+    [data-theme="dark"] body {
+        background-color: #060913 !important;
+    }
+
+    [data-theme="dark"] .app-container {
+        background-color: #060913 !important;
+        background-image:
+            radial-gradient(960px circle at 8% -5%, rgba(147, 51, 234, 0.2), transparent 56%),
+            radial-gradient(840px circle at 94% 12%, rgba(14, 165, 233, 0.13), transparent 52%),
+            radial-gradient(760px circle at 82% 96%, rgba(245, 158, 11, 0.09), transparent 56%),
+            radial-gradient(rgba(148, 163, 184, 0.085) 1px, transparent 1px) !important;
+        background-size: 100% 100%, 100% 100%, 100% 100%, 28px 28px !important;
+    }
+
+    [data-theme="dark"] .top-header {
+        background: rgba(8, 13, 26, 0.82) !important;
+        border-bottom: 1px solid rgba(139, 92, 246, 0.22) !important;
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55) !important;
+    }
+
+    [data-theme="dark"] .app-sidebar {
+        background: linear-gradient(180deg, rgba(10, 15, 30, 0.96) 0%, rgba(6, 10, 22, 0.98) 100%) !important;
+        border-right: 1px solid rgba(139, 92, 246, 0.2) !important;
+    }
+
+    [data-theme="dark"] .sidebar-nav li.active,
+    [data-theme="dark"] .sidebar-nav-group.active > .sidebar-nav-parent {
+        background: linear-gradient(135deg, #7e22ce 0%, #9333ea 55%, #c026d3 100%) !important;
+        box-shadow: 0 8px 24px -4px rgba(168, 85, 247, 0.5), 0 0 14px rgba(192, 132, 252, 0.25) !important;
+    }
+
+    [data-theme="dark"] #psctm-dashboard-view .app-header {
+        background:
+            radial-gradient(560px circle at 0% 0%, rgba(168, 85, 247, 0.2), transparent 62%),
+            radial-gradient(480px circle at 100% 100%, rgba(56, 189, 248, 0.14), transparent 60%),
+            linear-gradient(135deg, rgba(15, 23, 42, 0.9) 0%, rgba(10, 16, 32, 0.88) 100%) !important;
+        border-color: rgba(168, 85, 247, 0.28) !important;
+        box-shadow: 0 18px 42px -10px rgba(0, 0, 0, 0.65), 0 0 28px -8px rgba(168, 85, 247, 0.25) !important;
+    }
+
+    [data-theme="dark"] #psctm-dashboard-view .app-header::after {
+        background-image:
+            linear-gradient(to right, rgba(168, 85, 247, 0.12) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(56, 189, 248, 0.1) 1px, transparent 1px);
+    }
+
+    [data-theme="dark"] .kpi-card,
+    [data-theme="dark"] #dashboard-view .stat-card,
+    [data-theme="dark"] .project-card,
+    [data-theme="dark"] .chart-card,
+    [data-theme="dark"] .dashboard-card,
+    [data-theme="dark"] .empw-emp-card,
+    [data-theme="dark"] #clsd-closing-view .clsd-project-card {
+        background: rgba(14, 21, 39, 0.82) !important;
+        border-color: rgba(148, 163, 184, 0.16) !important;
+    }
+
+    /* Neon SCADA Accent Rims per KPI Tone in Dark Mode */
+    [data-theme="dark"] .kpi-card.purple {
+        border-top: 2px solid #c084fc !important;
+        box-shadow: 0 14px 34px -8px rgba(0, 0, 0, 0.6), 0 -2px 18px -4px rgba(192, 132, 252, 0.32) !important;
+    }
+    [data-theme="dark"] .kpi-card.blue {
+        border-top: 2px solid #38bdf8 !important;
+        box-shadow: 0 14px 34px -8px rgba(0, 0, 0, 0.6), 0 -2px 18px -4px rgba(56, 189, 248, 0.3) !important;
+    }
+    [data-theme="dark"] .kpi-card.amber {
+        border-top: 2px solid #fbbf24 !important;
+        box-shadow: 0 14px 34px -8px rgba(0, 0, 0, 0.6), 0 -2px 18px -4px rgba(251, 191, 36, 0.28) !important;
+    }
+    [data-theme="dark"] .kpi-card.emerald {
+        border-top: 2px solid #34d399 !important;
+        box-shadow: 0 14px 34px -8px rgba(0, 0, 0, 0.6), 0 -2px 18px -4px rgba(52, 211, 153, 0.28) !important;
+    }
+
+    [data-theme="dark"] .kpi-card.purple .kpi-radial-progress { stroke: #c084fc; filter: drop-shadow(0 0 4px rgba(192, 132, 252, 0.6)); }
+    [data-theme="dark"] .kpi-card.blue .kpi-radial-progress   { stroke: #38bdf8; filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.6)); }
+    [data-theme="dark"] .kpi-card.amber .kpi-radial-progress  { stroke: #fbbf24; filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.6)); }
+    [data-theme="dark"] .kpi-card.emerald .kpi-radial-progress { stroke: #34d399; filter: drop-shadow(0 0 4px rgba(52, 211, 153, 0.6)); }
+
+    [data-theme="dark"] .kpi-radial-track {
+        stroke: rgba(148, 163, 184, 0.16);
+    }
+
+    [data-theme="dark"] .kpi-radial-pct-badge {
+        background: #0f172a;
+        color: #f8fafc;
+        border-color: rgba(148, 163, 184, 0.35);
+    }
+
+    [data-theme="dark"] .card-progress-actual {
+        box-shadow: 0 0 14px rgba(168, 85, 247, 0.45);
+    }
+
+    [data-theme="dark"] .cmd-search-trigger-btn {
+        background: rgba(15, 23, 42, 0.86);
+        border-color: rgba(139, 92, 246, 0.32);
+        color: #cbd5e1;
+        box-shadow: 0 0 16px -4px rgba(168, 85, 247, 0.25);
+    }
+
+    [data-theme="dark"] .cmd-search-trigger-btn i {
+        color: #c084fc;
+    }
+
+    [data-theme="dark"] .cmd-search-trigger-btn:hover {
+        border-color: #c084fc;
+        color: #ffffff;
+        background: rgba(30, 41, 59, 0.95);
+    }
+
+    [data-theme="dark"] .cmd-search-kbd {
+        background: rgba(168, 85, 247, 0.2);
+        color: #e9d5ff;
+        border-color: rgba(192, 132, 252, 0.35);
+    }
+
+    [data-theme="dark"] .pcts-telemetry-pill {
+        background: rgba(16, 185, 129, 0.16);
+        color: #6ee7b7;
+        border-color: rgba(52, 211, 153, 0.35);
+        box-shadow: 0 0 14px -3px rgba(16, 185, 129, 0.25);
+    }
+
+    /* Dark Mode Command Palette */
+    [data-theme="dark"] .pcts-cmd-dialog {
+        background: rgba(13, 20, 38, 0.94);
+        border-color: rgba(168, 85, 247, 0.32);
+        box-shadow:
+            0 30px 70px -10px rgba(0, 0, 0, 0.75),
+            0 0 32px -6px rgba(168, 85, 247, 0.28),
+            inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    }
+
+    [data-theme="dark"] .pcts-cmd-input-row {
+        border-bottom-color: rgba(51, 65, 85, 0.8);
+    }
+
+    [data-theme="dark"] .pcts-cmd-input-row > i {
+        color: #c084fc;
+    }
+
+    [data-theme="dark"] .pcts-cmd-input {
+        color: #f8fafc;
+    }
+
+    [data-theme="dark"] .pcts-cmd-esc-btn {
+        background: rgba(30, 41, 59, 0.9);
+        border-color: rgba(71, 85, 105, 0.8);
+        color: #cbd5e1;
+    }
+
+    [data-theme="dark"] .pcts-cmd-item {
+        color: #f1f5f9;
+    }
+
+    [data-theme="dark"] .pcts-cmd-item:hover,
+    [data-theme="dark"] .pcts-cmd-item.is-selected {
+        background: linear-gradient(90deg, rgba(168, 85, 247, 0.22) 0%, rgba(56, 189, 248, 0.08) 100%);
+    }
+
+    [data-theme="dark"] .pcts-cmd-item-icon {
+        background: rgba(168, 85, 247, 0.2);
+        color: #e9d5ff;
+    }
+
+    [data-theme="dark"] .pcts-cmd-item-sub {
+        color: #94a3b8;
+    }
+
+    [data-theme="dark"] .pcts-cmd-item-badge {
+        background: rgba(168, 85, 247, 0.22);
+        color: #e9d5ff;
+    }
+
+    [data-theme="dark"] .pcts-cmd-footer {
+        background: rgba(8, 13, 26, 0.85);
+        border-top-color: rgba(51, 65, 85, 0.75);
+        color: #94a3b8;
+    }
+
+    /* ==========================================================================
+       5. FLOATING GLASS ISLAND MOBILE DOCK & STAGGERED BENTO GPU ENTRANCE
+       ========================================================================== */
+
+    @media (prefers-reduced-motion: no-preference) {
+        .view-section.active .kpi-card,
+        .view-section.active .stat-card,
+        .view-section.active .project-card,
+        .view-section.active .chart-card,
+        .view-section.active .empw-emp-card,
+        .tab-content-panel.active .chart-card,
+        .tab-content-panel.active .dashboard-card {
+            animation: peaBentoRise 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+
+        .view-section.active .kpi-card:nth-child(1),
+        .view-section.active .stat-card:nth-child(1),
+        .view-section.active .project-card:nth-child(1) { animation-delay: 0.02s; }
+        .view-section.active .kpi-card:nth-child(2),
+        .view-section.active .stat-card:nth-child(2),
+        .view-section.active .project-card:nth-child(2) { animation-delay: 0.055s; }
+        .view-section.active .kpi-card:nth-child(3),
+        .view-section.active .stat-card:nth-child(3),
+        .view-section.active .project-card:nth-child(3) { animation-delay: 0.09s; }
+        .view-section.active .kpi-card:nth-child(4),
+        .view-section.active .stat-card:nth-child(4),
+        .view-section.active .project-card:nth-child(4) { animation-delay: 0.125s; }
+        .view-section.active .stat-card:nth-child(5),
+        .view-section.active .project-card:nth-child(5) { animation-delay: 0.155s; }
+        .view-section.active .stat-card:nth-child(6),
+        .view-section.active .project-card:nth-child(6) { animation-delay: 0.185s; }
+    }
+
+    @keyframes peaBentoRise {
+        from {
+            opacity: 0;
+            transform: translate3d(0, 10px, 0);
+        }
+        to {
+            opacity: 1;
+            transform: translate3d(0, 0, 0);
+        }
+    }
+
+    /* Floating Glass Island Navigation Dock on Mobile (<= 768px) */
+    @media (max-width: 768px) {
+        .cmd-search-trigger-btn .cmd-search-label,
+        .cmd-search-trigger-btn .cmd-search-kbd,
+        .pcts-telemetry-pill,
+        #warRoomToggleBtn {
+            display: none !important;
+        }
+
+        .cmd-search-trigger-btn {
+            width: 38px;
+            height: 38px;
+            padding: 0 !important;
+            justify-content: center;
+        }
+
+        .mobile-bottom-nav.nav-visible {
+            left: 10px !important;
+            right: 10px !important;
+            width: auto !important;
+            bottom: max(10px, env(safe-area-inset-bottom, 10px)) !important;
+            padding: 6px 8px !important;
+            border-radius: 24px !important;
+            border: 1px solid rgba(255, 255, 255, 0.85) !important;
+            background: rgba(255, 255, 255, 0.88) !important;
+            backdrop-filter: blur(26px) saturate(200%) !important;
+            -webkit-backdrop-filter: blur(26px) saturate(200%) !important;
+            box-shadow:
+                0 16px 36px -6px rgba(15, 23, 42, 0.22),
+                0 4px 12px -2px rgba(116, 44, 129, 0.12),
+                inset 0 1px 0 #ffffff !important;
+        }
+
+        [data-theme="dark"] .mobile-bottom-nav.nav-visible {
+            background: rgba(13, 20, 38, 0.88) !important;
+            border: 1px solid rgba(168, 85, 247, 0.34) !important;
+            box-shadow:
+                0 18px 40px -6px rgba(0, 0, 0, 0.72),
+                0 0 22px -4px rgba(168, 85, 247, 0.3),
+                inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+        }
+
+        .mobile-bottom-nav .mobile-nav-item.active .mobile-nav-icon-box {
+            background: linear-gradient(135deg, rgba(116, 44, 129, 0.16), rgba(147, 51, 234, 0.12)) !important;
+            box-shadow: inset 0 0 0 1px rgba(116, 44, 129, 0.2);
+        }
+
+        [data-theme="dark"] .mobile-bottom-nav .mobile-nav-item.active .mobile-nav-icon-box {
+            background: linear-gradient(135deg, rgba(168, 85, 247, 0.3), rgba(56, 189, 248, 0.15)) !important;
+            box-shadow: 0 0 12px rgba(168, 85, 247, 0.35);
+        }
+
+        /* Luminous 3D Center Camera / Quick Action Orb */
+        .mobile-nav-fab .fab-inner {
+            background: linear-gradient(135deg, #581c87 0%, #742C81 50%, #a855f7 100%) !important;
+            box-shadow:
+                0 10px 22px -4px rgba(116, 44, 129, 0.55),
+                0 0 0 3px rgba(255, 255, 255, 0.92),
+                inset 0 1px 1px rgba(255, 255, 255, 0.45) !important;
+        }
+
+        [data-theme="dark"] .mobile-nav-fab .fab-inner {
+            background: linear-gradient(135deg, #7e22ce 0%, #a855f7 55%, #ec4899 100%) !important;
+            box-shadow:
+                0 10px 26px -3px rgba(168, 85, 247, 0.65),
+                0 0 0 3px rgba(15, 23, 42, 0.95),
+                inset 0 1px 1px rgba(255, 255, 255, 0.45) !important;
+        }
+
+        /* Keep content and floating widgets well above the floating island dock */
+        body.has-mobile-nav .content-area {
+            padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+
+        body.has-mobile-nav #aiFabBtn,
+        body.has-mobile-nav .mascot-widget {
+            bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+
+        .pcts-cmd-backdrop {
+            padding: 12px 10px 16px;
+        }
+
+        .pcts-cmd-dialog {
+            border-radius: 18px;
+            max-height: 84dvh;
+        }
+    }
+}
+
+/* Never show futuristic HUD elements on official A4 printouts */
+@media print {
+    .pcts-cmd-backdrop,
+    .cmd-search-trigger-btn,
+    .pcts-telemetry-pill,
+    .warroom-exit-pill,
+    #warRoomToggleBtn,
+    .kpi-radial-svg,
+    .kpi-radial-pct-badge {
+        display: none !important;
+    }
+}
