@@ -42,7 +42,7 @@
     <meta name="theme-color" content="#742C81">
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="style.css?v=20">
+    <link rel="stylesheet" href="style.css?v=21">
     <!-- PSCTM Transmission & Substations Dashboard CSS -->
     <link rel="stylesheet" href="psctm-dashboard.css?v=7">
     <!-- PEA Aurora & Executive Bento Glass UI System -->
@@ -1043,7 +1043,7 @@
                         <button id="tabBtnTowerMatrix" class="tablinks" style="display: none;" onclick="openProjectTab(event, 'tabTowerMatrix')"><i class="fa-solid fa-tower-broadcast"></i> สายส่ง 115 kV (Pole Matrix)</button>
                         <button class="tablinks" onclick="openProjectTab(event, 'tabCalendar')"><i class="fa-regular fa-calendar-days"></i> ปฏิทินปฏิบัติงาน</button>
                         <button class="tablinks" onclick="openProjectTab(event, 'tabDisbursement')"><i class="fa-solid fa-money-bill-transfer"></i> เบิกจ่ายงบประมาณ</button>
-                        <button class="tablinks" onclick="openProjectTab(event, 'tabMap')"><i class="fa-solid fa-map-location-dot"></i> ตำแหน่งสถานี</button>
+                        <button id="tabBtnMap" class="tablinks" onclick="openProjectTab(event, 'tabMap')"><i class="fa-solid fa-map-location-dot"></i> ตำแหน่งสถานี</button>
                         <button class="tablinks" onclick="openProjectTab(event, 'tabPunchList')"><i class="fa-solid fa-clipboard-check"></i> รายการตรวจรับ (Punch List)</button>
                     </div>
 
@@ -1371,20 +1371,24 @@
                     </div>
                     </div> <!-- End Tab Disbursement -->
 
-                    <!-- Tab: Substation GIS Location Map -->
+                    <!-- Tab: Substation / Transmission Line GIS Location Map -->
                     <div id="tabMap" class="tabcontent" style="display: none;">
                         <div class="card mt-4">
                             <div class="detail-map-header-card">
-                                <div>
+                                <div style="flex: 1; min-width: 240px;">
                                     <h2 id="detailMapStationTitle" style="margin: 0 0 6px 0; font-size: 16px; color: #1e293b; font-family: 'Prompt', sans-serif;">
                                         ตำแหน่งสถานีไฟฟ้า
                                     </h2>
                                     <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; color: #64748b;">
-                                        <span><i class="fa-solid fa-location-dot" style="color: var(--pea-purple);"></i> พิกัด: <strong id="detailMapStationCoords" style="color: #1e293b;">-</strong></span>
+                                        <span id="detailMapPrimaryCoordWrap"><i class="fa-solid fa-location-dot" style="color: var(--pea-purple);"></i> <span id="detailMapPrimaryCoordLabel">พิกัด:</span> <strong id="detailMapStationCoords" style="color: #1e293b;">-</strong></span>
                                         <span id="detailMapStationStatus" style="display: flex; align-items: center;">-</span>
                                     </div>
+                                    <div id="detailMapRouteMeta" style="display: none; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border-color); font-size: 12px; color: #475569; gap: 10px 16px; flex-wrap: wrap; align-items: center;"></div>
                                 </div>
-                                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                                    <button id="detailMapEditRouteBtn" type="button" class="btn btn-secondary role-admin" onclick="if(window.openTransmissionRouteEditorFromDetail) window.openTransmissionRouteEditorFromDetail()" style="display: none; font-size: 12px; padding: 7px 12px; color: var(--pea-purple); border: 1px solid rgba(116, 44, 129, 0.35);">
+                                        <i class="fa-solid fa-route"></i> กำหนดจุดเริ่ม-สิ้นสุด / เลือกแนวถนน
+                                    </button>
                                     <button id="detailMapCopyBtn" type="button" class="btn btn-secondary" style="font-size: 12px; padding: 7px 14px;">
                                         <i class="fa-solid fa-copy"></i> คัดลอกพิกัด
                                     </button>
@@ -3785,7 +3789,7 @@
 
     <!-- Modal for Project Details (Admin) -->
     <div id="projectModal" class="modal">
-        <div class="modal-content card">
+        <div id="projectModalContent" class="modal-content card">
             <span class="close-modal" onclick="closeProjectModal()">&times;</span>
             <h2 id="projectModalTitle">เพิ่มโครงการใหม่</h2>
             <form id="projectForm" class="pea-form mt-4">
@@ -3797,7 +3801,7 @@
                 <div class="form-row">
                     <div class="form-group" style="flex: 1.2;">
                         <label><i class="fa-solid fa-layer-group" style="color: var(--pea-purple);"></i> ประเภทของงาน</label>
-                        <select id="projectWorkTypeInput" required>
+                        <select id="projectWorkTypeInput" required onchange="if(window.toggleProjectGeoInputsByWorkType) window.toggleProjectGeoInputsByWorkType(this.value)">
                             <option value="งานสถานีไฟฟ้าถาวร">งานสถานีไฟฟ้าถาวร</option>
                             <option value="สถานีไฟฟ้าชั่วคราว">สถานีไฟฟ้าชั่วคราว</option>
                             <option value="งานก่อสร้างระบบสายส่ง 115 kV">งานก่อสร้างระบบสายส่ง 115 kV</option>
@@ -3856,20 +3860,119 @@
                         <input type="text" id="projectYearInput" placeholder="เช่น 2569 หรือ 2569-2570" title="ระบุปี พ.ศ. เช่น 2569 หรือ 2569-2570 (หากเว้นว่างจะคำนวณจากแผนงานอัตโนมัติ)">
                     </div>
                 </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label><i class="fa-solid fa-location-dot" style="color: #e74c3c;"></i> พิกัดละติจูด (Latitude)</label>
-                        <input type="number" step="0.000001" id="projectLatInput" placeholder="เช่น 13.547530">
+                <!-- พิกัดสถานที่ก่อสร้าง / จุดเริ่มต้นและจุดสิ้นสุดแนวสายส่ง 115 kV -->
+                <div id="projectGeoSectionBox" class="tline-geo-box">
+                    <div id="tlineStartHeader" style="display: none; align-items: center; justify-content: space-between; margin-bottom: 6px; flex-wrap: wrap; gap: 6px;">
+                        <span class="tline-point-badge tline-point-start">
+                            <span class="tline-point-letter">A</span> จุดเริ่มต้นแนวสายส่ง (Start Point)
+                        </span>
+                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                            <button type="button" class="btn-subtle" onclick="if(window.setRouteMapClickMode) window.setRouteMapClickMode('start')" style="font-size: 11px; padding: 3px 9px; color: #059669; background: rgba(16, 185, 129, 0.1); border-radius: 6px; border: 1px solid rgba(16, 185, 129, 0.3);">
+                                <i class="fa-solid fa-map-pin"></i> คลิกปักจุดเริ่มต้นบนแผนที่
+                            </button>
+                            <button type="button" class="btn-subtle" onclick="getCurrentLocationForProject(event, 'start')" style="font-size: 11px; padding: 3px 9px; color: var(--pea-purple); background: rgba(116, 44, 129, 0.08); border-radius: 6px;">
+                                <i class="fa-solid fa-crosshairs"></i> GPS จุดเริ่มต้น
+                            </button>
+                        </div>
                     </div>
-                    <div class="form-group">
-                        <label><i class="fa-solid fa-location-dot" style="color: #e74c3c;"></i> พิกัดลองจิจูด (Longitude)</label>
-                        <input type="number" step="0.000001" id="projectLngInput" placeholder="เช่น 100.274410">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label id="projectLatLabel"><i class="fa-solid fa-location-dot" style="color: #e74c3c;"></i> พิกัดละติจูด (Latitude)</label>
+                            <input type="number" step="0.000001" id="projectLatInput" placeholder="เช่น 13.547530" oninput="if(window.onTransmissionCoordInputChange) window.onTransmissionCoordInputChange()">
+                        </div>
+                        <div class="form-group">
+                            <label id="projectLngLabel"><i class="fa-solid fa-location-dot" style="color: #e74c3c;"></i> พิกัดลองจิจูด (Longitude)</label>
+                            <input type="number" step="0.000001" id="projectLngInput" placeholder="เช่น 100.274410" oninput="if(window.onTransmissionCoordInputChange) window.onTransmissionCoordInputChange()">
+                        </div>
                     </div>
-                </div>
-                <div style="margin-top: -6px; margin-bottom: 12px; display: flex; justify-content: flex-end;">
-                    <button type="button" class="btn-subtle" onclick="getCurrentLocationForProject(event)" style="font-size: 11.5px; padding: 4px 10px; color: var(--pea-purple); background: rgba(116, 44, 129, 0.08); border-radius: 6px;">
-                        <i class="fa-solid fa-crosshairs"></i> ดึงพิกัดปัจจุบันจาก GPS หน้างาน
-                    </button>
+                    <div id="singlePointGpsRow" style="margin-top: -6px; margin-bottom: 12px; display: flex; justify-content: flex-end;">
+                        <button type="button" class="btn-subtle" onclick="getCurrentLocationForProject(event, 'start')" style="font-size: 11.5px; padding: 4px 10px; color: var(--pea-purple); background: rgba(116, 44, 129, 0.08); border-radius: 6px;">
+                            <i class="fa-solid fa-crosshairs"></i> ดึงพิกัดปัจจุบันจาก GPS หน้างาน
+                        </button>
+                    </div>
+
+                    <!-- เฉพาะงานก่อสร้างระบบสายส่ง 115 kV: จุดสิ้นสุด (End Point) + เลือกเส้นทางตามแนวถนน -->
+                    <div id="transmissionRouteSection" style="display: none; margin-top: 6px; padding-top: 12px; border-top: 1px dashed var(--border-color);">
+                        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; flex-wrap: wrap; gap: 6px;">
+                            <span class="tline-point-badge tline-point-end">
+                                <span class="tline-point-letter">B</span> จุดสิ้นสุดแนวสายส่ง (End Point)
+                            </span>
+                            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                                <button type="button" class="btn-subtle" onclick="if(window.setRouteMapClickMode) window.setRouteMapClickMode('end')" style="font-size: 11px; padding: 3px 9px; color: #1d4ed8; background: rgba(37, 99, 235, 0.1); border-radius: 6px; border: 1px solid rgba(37, 99, 235, 0.3);">
+                                    <i class="fa-solid fa-flag-checkered"></i> คลิกปักจุดสิ้นสุดบนแผนที่
+                                </button>
+                                <button type="button" class="btn-subtle" onclick="getCurrentLocationForProject(event, 'end')" style="font-size: 11px; padding: 3px 9px; color: var(--pea-purple); background: rgba(116, 44, 129, 0.08); border-radius: 6px;">
+                                    <i class="fa-solid fa-crosshairs"></i> GPS จุดสิ้นสุด
+                                </button>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label><i class="fa-solid fa-flag-checkered" style="color: #1d4ed8;"></i> จุดสิ้นสุด: ละติจูด (End Latitude)</label>
+                                <input type="number" step="0.000001" id="projectEndLatInput" placeholder="เช่น 14.008376" oninput="if(window.onTransmissionCoordInputChange) window.onTransmissionCoordInputChange()">
+                            </div>
+                            <div class="form-group">
+                                <label><i class="fa-solid fa-flag-checkered" style="color: #1d4ed8;"></i> จุดสิ้นสุด: ลองจิจูด (End Longitude)</label>
+                                <input type="number" step="0.000001" id="projectEndLngInput" placeholder="เช่น 99.564432" oninput="if(window.onTransmissionCoordInputChange) window.onTransmissionCoordInputChange()">
+                            </div>
+                        </div>
+
+                        <!-- แถบเลือกโหมดแนวสายส่ง (ตามแนวถนน / เส้นตรง) และปุ่มควบคุมบนแผนที่ -->
+                        <div class="tline-route-controls">
+                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                                <div style="font-size: 12.5px; font-weight: 600; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
+                                    <i class="fa-solid fa-route" style="color: var(--pea-purple);"></i>
+                                    <span>รูปแบบแนวการก่อสร้างสายส่ง:</span>
+                                </div>
+                                <div class="tline-mode-switch">
+                                    <button type="button" id="btnRouteModeRoad" class="tline-mode-btn active" onclick="if(window.setTransmissionRouteMode) window.setTransmissionRouteMode('road')">
+                                        <i class="fa-solid fa-road"></i> ตามแนวถนน
+                                    </button>
+                                    <button type="button" id="btnRouteModeStraight" class="tline-mode-btn" onclick="if(window.setTransmissionRouteMode) window.setTransmissionRouteMode('straight')">
+                                        <i class="fa-solid fa-bezier-curve"></i> แนวเส้นตรง
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- แถบเลือกเส้นทางถนนทางเลือก (Road Alternatives) -->
+                            <div id="routeAlternativesWrap" style="margin-top: 8px;">
+                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 5px;">
+                                    <span style="font-size: 11.5px; color: var(--text-secondary);">
+                                        <i class="fa-solid fa-code-branch" style="color: #2563eb;"></i> เลือกเส้นทางตามแนวถนน (คลิกเลือกเส้นทาง หรือคลิกเพิ่มจุดบังคับถนนบนแผนที่):
+                                    </span>
+                                    <button type="button" class="btn-subtle" onclick="if(window.recalculateTransmissionRoadRoute) window.recalculateTransmissionRoadRoute(true)" style="font-size: 11px; padding: 3px 9px; color: #2563eb; background: rgba(37, 99, 235, 0.1); border-radius: 6px; border: 1px solid rgba(37, 99, 235, 0.25);">
+                                        <i class="fa-solid fa-rotate"></i> คำนวณเส้นทางตามถนนใหม่
+                                    </button>
+                                </div>
+                                <div id="routeAlternativesBar" class="tline-alt-routes-bar">
+                                    <span class="tline-route-hint">ระบุพิกัดจุดเริ่มต้น (A) และจุดสิ้นสุด (B) หรือคลิกปักหมุดบนแผนที่ด้านล่างเพื่อค้นหาเส้นทางตามแนวถนน</span>
+                                </div>
+                            </div>
+
+                            <!-- รายการจุดผ่านแนวถนน (Via-Road Waypoints) -->
+                            <div id="routeWaypointsWrap" style="display: none; margin-top: 6px;">
+                                <div id="routeWaypointsBar" class="tline-waypoints-bar"></div>
+                            </div>
+
+                            <!-- โหมดคลิกบนแผนที่ (Interactive Map Click Toolbar) -->
+                            <div class="tline-map-toolbar">
+                                <span style="font-size: 11px; font-weight: 600; color: var(--text-secondary);">โหมดคลิกแผนที่:</span>
+                                <button type="button" id="btnMapClickStart" class="tline-tool-chip active" onclick="if(window.setRouteMapClickMode) window.setRouteMapClickMode('start')">
+                                    <i class="fa-solid fa-location-dot" style="color: #10b981;"></i> ปักจุดเริ่ม (A)
+                                </button>
+                                <button type="button" id="btnMapClickEnd" class="tline-tool-chip" onclick="if(window.setRouteMapClickMode) window.setRouteMapClickMode('end')">
+                                    <i class="fa-solid fa-flag-checkered" style="color: #2563eb;"></i> ปักจุดสิ้นสุด (B)
+                                </button>
+                                <button type="button" id="btnMapClickWaypoint" class="tline-tool-chip" onclick="if(window.setRouteMapClickMode) window.setRouteMapClickMode('waypoint')" title="คลิกเลือกถนนที่ต้องการให้แนวสายส่งวิ่งผ่าน">
+                                    <i class="fa-solid fa-road" style="color: #742C81;"></i> + เลือกถนนที่ผ่าน
+                                </button>
+                                <span id="routeSummaryBadge" class="tline-summary-pill" style="margin-left: auto;">-</span>
+                            </div>
+
+                            <!-- แผนที่พรีวิวและเลือกแนวสายส่งตามแนวถนน -->
+                            <div id="projectRoutePickerMap" class="tline-picker-map"></div>
+                        </div>
+                    </div>
                 </div>
                 <div class="form-group">
                     <label>สถานะ</label>
@@ -6051,12 +6154,12 @@
     <!-- PCTS Modular Engines -->
     <script src="watermark.js?v=2"></script>
     <script src="signature-pad.js?v=1"></script>
-    <script src="gis-map.js?v=5"></script>
-    <script src="realtime-sync.js?v=6"></script>
-    <script src="pwa-setup.js?v=6"></script>
+    <script src="gis-map.js?v=6"></script>
+    <script src="realtime-sync.js?v=7"></script>
+    <script src="pwa-setup.js?v=7"></script>
     <script src="contract-eot.js?v=8"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
-    <script src="tower-matrix.js?v=6"></script>
+    <script src="tower-matrix.js?v=7"></script>
     <script src="scurve-export.js?v=4"></script>
     <script src="punch-list.js?v=7"></script>
     <script src="before-after.js?v=4"></script>
@@ -6075,7 +6178,7 @@
     <script src="psctm-dashboard.js?v=25"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=45"></script>
+    <script src="app.js?v=46"></script>
     <script src="pdf-report.js?v=6"></script>
     <script src="admin-users.js?v=3"></script>
     <script src="disbursement.js?v=3"></script>

@@ -131,6 +131,15 @@
                                 if (newRecord.longitude !== undefined && newRecord.longitude !== null && newRecord.longitude !== '') {
                                     proj.longitude = parseFloat(newRecord.longitude);
                                 }
+                                if (newRecord.end_latitude !== undefined && newRecord.end_latitude !== null && newRecord.end_latitude !== '') {
+                                    proj.endLatitude = parseFloat(newRecord.end_latitude);
+                                }
+                                if (newRecord.end_longitude !== undefined && newRecord.end_longitude !== null && newRecord.end_longitude !== '') {
+                                    proj.endLongitude = parseFloat(newRecord.end_longitude);
+                                }
+                                if (newRecord.line_route && typeof newRecord.line_route === 'object') {
+                                    proj.lineRoute = newRecord.line_route;
+                                }
                                 if (newRecord.details) {
                                     const wtM = newRecord.details.match(/\[WORKTYPE:(.*?)\]/);
                                     if (wtM && wtM[1] && !newRecord.work_type) proj.workType = wtM[1].trim();
@@ -147,6 +156,16 @@
                                     if (latM && latM[1]) proj.latitude = parseFloat(latM[1]);
                                     const lngM = newRecord.details.match(/\[LNG:(.*?)\]/);
                                     if (lngM && lngM[1]) proj.longitude = parseFloat(lngM[1]);
+                                    const endLatM = newRecord.details.match(/\[ENDLAT:(.*?)\]/);
+                                    if (endLatM) proj.endLatitude = endLatM[1] !== '' ? parseFloat(endLatM[1]) : null;
+                                    const endLngM = newRecord.details.match(/\[ENDLNG:(.*?)\]/);
+                                    if (endLngM) proj.endLongitude = endLngM[1] !== '' ? parseFloat(endLngM[1]) : null;
+                                    if (newRecord.details.includes('[ROUTE:')) {
+                                        try {
+                                            const mR = newRecord.details.match(/\[ROUTE:([\s\S]*?)\]/);
+                                            if (mR && mR[1]) proj.lineRoute = JSON.parse(decodeURIComponent(mR[1]));
+                                        } catch (_) {}
+                                    }
 
                                     if (!Array.isArray(newRecord.punch_list) && newRecord.details.includes('[PUNCH:')) {
                                         try {

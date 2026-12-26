@@ -242,11 +242,11 @@ window.inferProjectWorkType = function (p) {
     if (!p) return 'งานสถานีไฟฟ้าถาวร';
     if (p.workType && window.PROJECT_WORK_TYPES.includes(p.workType)) return p.workType;
     const name = (p.name || '').toLowerCase();
+    if (name.includes('สายส่ง') || name.includes('transmission') || name.includes('tap line') || name.includes('cut&turn') || name.includes('cut & turn')) {
+        return 'งานก่อสร้างระบบสายส่ง 115 kV';
+    }
     if (name.includes('ชั่วคราว') || name.includes('(ชั่วคราว)')) {
         return 'สถานีไฟฟ้าชั่วคราว';
-    }
-    if (name.includes('สายส่ง') || name.includes('transmission')) {
-        return 'งานก่อสร้างระบบสายส่ง 115 kV';
     }
     if (name.includes('อุปกรณ์ป้องกัน') || name.includes('lbs') || name.includes('relay') || name.includes('ป้องกัน')) {
         return 'งานติดตั้งอุปกรณ์ป้องกัน 115 kV';
@@ -336,6 +336,9 @@ window.cleanProjectDetails = function (text) {
         .replace(/\[COM:[\s\S]*?\]/gi, '')
         .replace(/\[LAT:[\s\S]*?\]/gi, '')
         .replace(/\[LNG:[\s\S]*?\]/gi, '')
+        .replace(/\[ENDLAT:[\s\S]*?\]/gi, '')
+        .replace(/\[ENDLNG:[\s\S]*?\]/gi, '')
+        .replace(/\[ROUTE:[\s\S]*?\]/gi, '')
         .replace(/\[YEAR:[\s\S]*?\]/gi, '')
         .replace(/\[EOT:[\s\S]*?\]/gi, '')
         .replace(/\[PUNCH:[\s\S]*?\]/gi, '')
@@ -358,6 +361,7 @@ window.captureProjectSyncSnapshot = function (p) {
             punchList: JSON.stringify(p.punchList || []),
             beforeAfter: JSON.stringify(p.beforeAfter || []),
             towers: JSON.stringify(p.towers || []),
+            lineRoute: JSON.stringify(p.lineRoute || null),
             disbursement: JSON.stringify(p.disbursement || null),
             galleryKeys: new Set((p.gallery || []).map(g => `${g?.url || ''}|${g?.date || ''}|${g?.desc || ''}`)),
             punchIds: new Set((p.punchList || []).map(x => String(x?.id ?? ''))),
@@ -391,6 +395,9 @@ window.loadProjects = async function () {
                 let pCommittee3 = dbProj.committee3 || '';
                 let pLatitude = (dbProj.latitude !== undefined && dbProj.latitude !== null && dbProj.latitude !== '') ? parseFloat(dbProj.latitude) : null;
                 let pLongitude = (dbProj.longitude !== undefined && dbProj.longitude !== null && dbProj.longitude !== '') ? parseFloat(dbProj.longitude) : null;
+                let pEndLatitude = (dbProj.end_latitude !== undefined && dbProj.end_latitude !== null && dbProj.end_latitude !== '') ? parseFloat(dbProj.end_latitude) : null;
+                let pEndLongitude = (dbProj.end_longitude !== undefined && dbProj.end_longitude !== null && dbProj.end_longitude !== '') ? parseFloat(dbProj.end_longitude) : null;
+                let pLineRoute = (dbProj.line_route && typeof dbProj.line_route === 'object') ? dbProj.line_route : null;
                 let pDetails = dbProj.details || '';
 
                 if (pDetails.includes('[WORKTYPE:')) {
@@ -446,6 +453,31 @@ window.loadProjects = async function () {
                         pDetails = pDetails.replace(matchLng[0], '');
                     }
                 }
+                if (pDetails.includes('[ENDLAT:')) {
+                    const matchEndLat = pDetails.match(/\[ENDLAT:(.*?)\]/);
+                    if (matchEndLat) {
+                        const parsedEndLat = parseFloat(matchEndLat[1]);
+                        if (!isNaN(parsedEndLat)) pEndLatitude = parsedEndLat;
+                        pDetails = pDetails.replace(matchEndLat[0], '');
+                    }
+                }
+                if (pDetails.includes('[ENDLNG:')) {
+                    const matchEndLng = pDetails.match(/\[ENDLNG:(.*?)\]/);
+                    if (matchEndLng) {
+                        const parsedEndLng = parseFloat(matchEndLng[1]);
+                        if (!isNaN(parsedEndLng)) pEndLongitude = parsedEndLng;
+                        pDetails = pDetails.replace(matchEndLng[0], '');
+                    }
+                }
+                if (pDetails.includes('[ROUTE:')) {
+                    try {
+                        const matchRoute = pDetails.match(/\[ROUTE:([\s\S]*?)\]/);
+                        if (matchRoute && matchRoute[1]) {
+                            pLineRoute = JSON.parse(decodeURIComponent(matchRoute[1]));
+                            pDetails = pDetails.replace(matchRoute[0], '');
+                        }
+                    } catch (_) { }
+                }
                 let pProjectYear = dbProj.project_year || '';
                 if (pDetails.includes('[YEAR:')) {
                     const matchYr = pDetails.match(/\[YEAR:(.*?)\]/);
@@ -480,6 +512,15 @@ window.loadProjects = async function () {
                         }
                         if ((pLongitude === null || isNaN(pLongitude)) && customCoords[dbProj.id].longitude !== undefined) {
                             pLongitude = customCoords[dbProj.id].longitude;
+                        }
+                        if ((pEndLatitude === null || isNaN(pEndLatitude)) && customCoords[dbProj.id].endLatitude !== undefined && customCoords[dbProj.id].endLatitude !== null) {
+                            pEndLatitude = customCoords[dbProj.id].endLatitude;
+                        }
+                        if ((pEndLongitude === null || isNaN(pEndLongitude)) && customCoords[dbProj.id].endLongitude !== undefined && customCoords[dbProj.id].endLongitude !== null) {
+                            pEndLongitude = customCoords[dbProj.id].endLongitude;
+                        }
+                        if (!pLineRoute && customCoords[dbProj.id].lineRoute) {
+                            pLineRoute = customCoords[dbProj.id].lineRoute;
                         }
                     }
                 } catch (e) {
@@ -632,6 +673,9 @@ window.loadProjects = async function () {
                     committee3: pCommittee3,
                     latitude: pLatitude,
                     longitude: pLongitude,
+                    endLatitude: pEndLatitude,
+                    endLongitude: pEndLongitude,
+                    lineRoute: pLineRoute,
                     details: pDetails,
                     projectYear: pProjectYear,
                     workType: pWorkType || window.inferProjectWorkType(dbProj),
@@ -756,7 +800,7 @@ window.saveProjects = async function (projectId = null) {
                     const targetProj = projects[idx];
                     const targetSnap = targetProj._syncSnapshot;
                     const viewSnap = currentProj._syncSnapshot;
-                    const syncFields = ['punchList', 'beforeAfter', 'eot', 'towers', 'gallery', 'tasks', 'details'];
+                    const syncFields = ['punchList', 'beforeAfter', 'eot', 'towers', 'lineRoute', 'gallery', 'tasks', 'details'];
                     syncFields.forEach(key => {
                         const curVal = currentProj[key];
                         const tgtVal = targetProj[key];
@@ -846,9 +890,16 @@ window.saveProjects = async function (projectId = null) {
         try {
             const customCoords = JSON.parse(localStorage.getItem('pcts_custom_coords') || '{}');
             targetProjects.forEach(p => {
-                if (p.latitude !== null && p.latitude !== undefined && !isNaN(p.latitude) &&
-                    p.longitude !== null && p.longitude !== undefined && !isNaN(p.longitude)) {
-                    customCoords[p.id] = { latitude: parseFloat(p.latitude), longitude: parseFloat(p.longitude) };
+                if ((p.latitude !== null && p.latitude !== undefined && !isNaN(p.latitude) &&
+                    p.longitude !== null && p.longitude !== undefined && !isNaN(p.longitude)) ||
+                    (p.endLatitude !== null && p.endLatitude !== undefined && !isNaN(p.endLatitude))) {
+                    customCoords[p.id] = {
+                        latitude: (p.latitude !== null && p.latitude !== undefined && !isNaN(p.latitude)) ? parseFloat(p.latitude) : null,
+                        longitude: (p.longitude !== null && p.longitude !== undefined && !isNaN(p.longitude)) ? parseFloat(p.longitude) : null,
+                        endLatitude: (p.endLatitude !== null && p.endLatitude !== undefined && !isNaN(p.endLatitude)) ? parseFloat(p.endLatitude) : null,
+                        endLongitude: (p.endLongitude !== null && p.endLongitude !== undefined && !isNaN(p.endLongitude)) ? parseFloat(p.endLongitude) : null,
+                        lineRoute: p.lineRoute || null
+                    };
                 }
             });
             localStorage.setItem('pcts_custom_coords', JSON.stringify(customCoords));
@@ -910,11 +961,20 @@ window.saveProjects = async function (projectId = null) {
 
             const latStr = (p.latitude !== null && p.latitude !== undefined && !isNaN(p.latitude)) ? p.latitude : '';
             const lngStr = (p.longitude !== null && p.longitude !== undefined && !isNaN(p.longitude)) ? p.longitude : '';
+            const endLatStr = (p.endLatitude !== null && p.endLatitude !== undefined && !isNaN(p.endLatitude)) ? p.endLatitude : '';
+            const endLngStr = (p.endLongitude !== null && p.endLongitude !== undefined && !isNaN(p.endLongitude)) ? p.endLongitude : '';
+            const endCoordsTagStr = (endLatStr !== '' || endLngStr !== '') ? `[ENDLAT:${endLatStr}][ENDLNG:${endLngStr}]` : '';
+            let routeTagStr = '';
+            if (p.lineRoute && typeof p.lineRoute === 'object' && Array.isArray(p.lineRoute.path) && p.lineRoute.path.length >= 2) {
+                try {
+                    routeTagStr = `[ROUTE:${encodeURIComponent(JSON.stringify(p.lineRoute))}]`;
+                } catch (_) { }
+            }
             const yearStr = p.projectYear ? `[YEAR:${p.projectYear}]` : '';
 
             const pWorkType = p.workType || window.inferProjectWorkType(p) || 'งานสถานีไฟฟ้าถาวร';
             // Primary save keeps details lightweight (no duplicate JSONB arrays embedded in details text)
-            const scalarTagPrefix = `[WORKTYPE:${pWorkType}][TYPE:${p.type || 'จ้างเหมา'}][SUP:${p.supervisor || ''}][COM:${p.committee || ''}][COM1:${p.committee1 || ''}][COM2:${p.committee2 || ''}][COM3:${p.committee3 || ''}][LAT:${latStr}][LNG:${lngStr}]${yearStr}`;
+            const scalarTagPrefix = `[WORKTYPE:${pWorkType}][TYPE:${p.type || 'จ้างเหมา'}][SUP:${p.supervisor || ''}][COM:${p.committee || ''}][COM1:${p.committee1 || ''}][COM2:${p.committee2 || ''}][COM3:${p.committee3 || ''}][LAT:${latStr}][LNG:${lngStr}]${endCoordsTagStr}${routeTagStr}${yearStr}`;
 
             const row = {
                 id: p.id,
@@ -4012,6 +4072,12 @@ window.viewProjectDetails = function (projectId) {
 
     // Show Pole Matrix tab ONLY for 115 kV Transmission Line Construction projects
     const isTransLineProject = window.isTransmissionLineProject(p);
+    const mapTabBtn = document.getElementById('tabBtnMap') || document.querySelector(`.project-tabs .tablinks[onclick*="tabMap"]`);
+    if (mapTabBtn) {
+        mapTabBtn.innerHTML = isTransLineProject
+            ? '<i class="fa-solid fa-route"></i> แนวสายส่ง 115 kV (GIS)'
+            : '<i class="fa-solid fa-map-location-dot"></i> ตำแหน่งสถานี';
+    }
     const towerTabBtn = document.getElementById('tabBtnTowerMatrix') || document.querySelector(`.project-tabs .tablinks[onclick*="tabTowerMatrix"]`);
     const towerTabPane = document.getElementById('tabTowerMatrix');
     const towerContainer = document.getElementById('towerMatrixContainer');
@@ -4804,7 +4870,7 @@ window.openProjectModal = function (id = null) {
     if (id !== null) {
         title.innerText = 'แก้ไขโครงการ';
         if (copyGroup) copyGroup.style.display = 'none';
-        const project = projects.find(p => p.id === id);
+        const project = projects.find(p => String(p.id) === String(id));
         if (project) {
             document.getElementById('projectId').value = project.id;
             document.getElementById('projectNameInput').value = project.name;
@@ -4832,13 +4898,18 @@ window.openProjectModal = function (id = null) {
 
             document.getElementById('projectDurationInput').value = project.duration || '';
             document.getElementById('projectStatusInput').value = project.status;
-            if (document.getElementById('projectLatInput')) document.getElementById('projectLatInput').value = project.latitude || '';
-            if (document.getElementById('projectLngInput')) document.getElementById('projectLngInput').value = project.longitude || '';
+            if (document.getElementById('projectLatInput')) document.getElementById('projectLatInput').value = (project.latitude !== null && project.latitude !== undefined) ? project.latitude : '';
+            if (document.getElementById('projectLngInput')) document.getElementById('projectLngInput').value = (project.longitude !== null && project.longitude !== undefined) ? project.longitude : '';
             if (document.getElementById('projectYearInput')) {
                 const pYears = window.getProjectActiveYears(project);
                 const yrStr = project.projectYear || (pYears.length > 1 ? `${pYears[0]}-${pYears[pYears.length - 1]}` : `${pYears[0]}`);
                 document.getElementById('projectYearInput').value = yrStr;
             }
+            modal.style.display = 'flex';
+            if (typeof window.initOrSyncProjectRouteEditor === 'function') {
+                window.initOrSyncProjectRouteEditor(project);
+            }
+            return;
         }
     } else {
         title.innerText = 'เพิ่มโครงการใหม่';
@@ -4858,6 +4929,9 @@ window.openProjectModal = function (id = null) {
     }
 
     modal.style.display = 'flex';
+    if (typeof window.initOrSyncProjectRouteEditor === 'function') {
+        window.initOrSyncProjectRouteEditor(null);
+    }
 };
 
 window.closeProjectModal = function () {
@@ -4911,12 +4985,31 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
     const latVal = (latRaw !== undefined && latRaw !== '') ? parseFloat(latRaw) : null;
     const lngVal = (lngRaw !== undefined && lngRaw !== '') ? parseFloat(lngRaw) : null;
 
+    const submitBtn = this.querySelector('button[type="submit"]');
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังบันทึก...';
+    }
+
+    // Ensure transmission line road route is calculated if Start & End coordinates are filled
+    let routePayload = { endLatitude: null, endLongitude: null, lineRoute: null };
+    if (typeof window.ensureProjectRoadRouteReady === 'function') {
+        try {
+            routePayload = await window.ensureProjectRoadRouteReady(workType);
+        } catch (rtErr) {
+            console.warn('Route calculation note:', rtErr);
+            if (typeof window.getProjectRouteEditorPayload === 'function') {
+                routePayload = window.getProjectRouteEditorPayload();
+            }
+        }
+    }
+
     let targetProjectId = idVal ? parseInt(idVal) : null;
     let targetProject = null;
 
     if (idVal) {
         // Edit
-        targetProject = projects.find(p => p.id === targetProjectId);
+        targetProject = projects.find(p => String(p.id) === String(targetProjectId));
         if (targetProject) {
             targetProject.name = name;
             targetProject.workType = workType;
@@ -4929,6 +5022,9 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
             targetProject.committee3 = c3;
             targetProject.latitude = latVal;
             targetProject.longitude = lngVal;
+            targetProject.endLatitude = routePayload.endLatitude;
+            targetProject.endLongitude = routePayload.endLongitude;
+            targetProject.lineRoute = routePayload.lineRoute;
             targetProject.duration = duration;
             targetProject.projectYear = projectYear;
             targetProject.status = status;
@@ -4972,6 +5068,9 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
             committee3: c3,
             latitude: latVal,
             longitude: lngVal,
+            endLatitude: routePayload.endLatitude,
+            endLongitude: routePayload.endLongitude,
+            lineRoute: routePayload.lineRoute,
             duration: duration,
             projectYear: projectYear,
             status: status,
@@ -4990,20 +5089,21 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
     // Always update custom coordinates in localStorage immediately
     try {
         const customCoords = JSON.parse(localStorage.getItem('pcts_custom_coords') || '{}');
-        if (latVal !== null && lngVal !== null && !isNaN(latVal) && !isNaN(lngVal)) {
-            customCoords[targetProjectId] = { latitude: latVal, longitude: lngVal };
+        if ((latVal !== null && lngVal !== null && !isNaN(latVal) && !isNaN(lngVal)) ||
+            (routePayload.endLatitude !== null && !isNaN(routePayload.endLatitude))) {
+            customCoords[targetProjectId] = {
+                latitude: latVal,
+                longitude: lngVal,
+                endLatitude: routePayload.endLatitude,
+                endLongitude: routePayload.endLongitude,
+                lineRoute: routePayload.lineRoute || null
+            };
         } else {
             delete customCoords[targetProjectId];
         }
         localStorage.setItem('pcts_custom_coords', JSON.stringify(customCoords));
     } catch (err) {
         console.warn('Error saving pcts_custom_coords:', err);
-    }
-
-    const submitBtn = this.querySelector('button[type="submit"]');
-    if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังบันทึก...';
     }
 
     const savedOk = await saveProjects(targetProjectId);

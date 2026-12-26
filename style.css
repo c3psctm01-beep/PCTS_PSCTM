@@ -4046,6 +4046,254 @@ html, body {
     z-index: 1;
 }
 
+/* Transmission Line 115 kV Start/End & Road Route Picker Styles */
+#projectModalContent.is-transmission-modal {
+    max-width: 780px;
+    width: 95%;
+}
+
+.tline-geo-box.is-transmission-active {
+    background: rgba(248, 250, 252, 0.9);
+    border: 1px solid rgba(37, 99, 235, 0.22);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+}
+
+.tline-point-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 3px 10px 3px 4px;
+    border-radius: 999px;
+}
+
+.tline-point-start {
+    background: rgba(16, 185, 129, 0.12);
+    color: #047857;
+    border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+.tline-point-end {
+    background: rgba(37, 99, 235, 0.12);
+    color: #1d4ed8;
+    border: 1px solid rgba(37, 99, 235, 0.3);
+}
+
+.tline-point-letter {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    font-size: 11px;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.tline-point-start .tline-point-letter {
+    background: #10b981;
+}
+
+.tline-point-end .tline-point-letter {
+    background: #2563eb;
+}
+
+.tline-route-controls {
+    background: #ffffff;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-top: 4px;
+}
+
+.tline-mode-switch {
+    display: inline-flex;
+    background: #f1f5f9;
+    padding: 3px;
+    border-radius: 8px;
+    gap: 3px;
+}
+
+.tline-mode-btn {
+    border: none;
+    background: transparent;
+    color: #64748b;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-family: inherit;
+}
+
+.tline-mode-btn.active {
+    background: var(--pea-purple);
+    color: #ffffff;
+    box-shadow: 0 2px 6px rgba(116, 44, 129, 0.25);
+}
+
+.tline-alt-routes-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+
+.tline-alt-route-chip {
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.18s ease;
+    font-family: inherit;
+}
+
+.tline-alt-route-chip:hover {
+    border-color: #2563eb;
+    background: rgba(37, 99, 235, 0.06);
+}
+
+.tline-alt-route-chip.active {
+    border-color: #2563eb;
+    background: rgba(37, 99, 235, 0.12);
+    color: #1d4ed8;
+    box-shadow: 0 2px 6px rgba(37, 99, 235, 0.15);
+}
+
+.tline-route-hint {
+    font-size: 11.5px;
+    color: #64748b;
+    font-style: italic;
+}
+
+.tline-waypoints-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+}
+
+.tline-wp-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: rgba(116, 44, 129, 0.09);
+    color: var(--pea-purple);
+    border: 1px solid rgba(116, 44, 129, 0.25);
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.tline-wp-chip button {
+    border: none;
+    background: transparent;
+    color: #ef4444;
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+    padding: 0 2px;
+    font-weight: 700;
+}
+
+.tline-map-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+    margin-bottom: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #f1f5f9;
+}
+
+.tline-tool-chip {
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #475569;
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: inherit;
+    transition: all 0.15s ease;
+}
+
+.tline-tool-chip.active {
+    border-color: var(--pea-purple);
+    background: rgba(116, 44, 129, 0.1);
+    color: var(--pea-purple);
+    box-shadow: 0 0 0 1px rgba(116, 44, 129, 0.2);
+}
+
+.tline-summary-pill {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #1d4ed8;
+    background: rgba(37, 99, 235, 0.1);
+    padding: 3px 9px;
+    border-radius: 999px;
+}
+
+.tline-picker-map {
+    width: 100%;
+    height: 290px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    z-index: 1;
+    cursor: crosshair;
+}
+
+[data-theme="dark"] .tline-geo-box.is-transmission-active {
+    background: rgba(15, 23, 42, 0.65);
+    border-color: rgba(59, 130, 246, 0.35);
+}
+
+[data-theme="dark"] .tline-route-controls {
+    background: rgba(30, 41, 59, 0.85);
+    border-color: rgba(148, 163, 184, 0.2);
+}
+
+[data-theme="dark"] .tline-mode-switch {
+    background: rgba(15, 23, 42, 0.8);
+}
+
+[data-theme="dark"] .tline-alt-route-chip,
+[data-theme="dark"] .tline-tool-chip {
+    background: rgba(15, 23, 42, 0.75);
+    border-color: rgba(148, 163, 184, 0.28);
+    color: #e2e8f0;
+}
+
+[data-theme="dark"] .tline-alt-route-chip.active {
+    background: rgba(37, 99, 235, 0.28);
+    border-color: #60a5fa;
+    color: #93c5fd;
+}
+
+[data-theme="dark"] .tline-tool-chip.active {
+    background: rgba(168, 85, 247, 0.25);
+    border-color: #c084fc;
+    color: #e9d5ff;
+}
+
 @media (max-width: 768px) {
     #gisMapContainer {
         height: 400px !important;

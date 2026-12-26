@@ -67,21 +67,76 @@
         const towerTypes = ['Terminal', 'Tension', 'Suspension', 'Suspension', 'Angle', 'Suspension', 'Suspension', 'Tension'];
         const towers = [];
 
+        // หากโครงการมีแนวเส้นทางสายส่งตามแนวถนน (lineRoute.path) หรือมีจุดเริ่มต้น-จุดสิ้นสุด ให้กระจายพิกัดเสาตามแนวเส้นทางจริง
+        let routePts = null;
+        if (project.lineRoute && Array.isArray(project.lineRoute.path) && project.lineRoute.path.length >= 2) {
+            routePts = project.lineRoute.path;
+        } else if (project.latitude && project.longitude && project.endLatitude && project.endLongitude) {
+            routePts = [[parseFloat(project.latitude), parseFloat(project.longitude)], [parseFloat(project.endLatitude), parseFloat(project.endLongitude)]];
+        }
+
+        let segDists = [];
+        let totalRouteKm = 0;
+        if (routePts && routePts.length >= 2) {
+            const calcSegKm = (a, b) => {
+                const R = 6371;
+                const dLat = (b[0] - a[0]) * Math.PI / 180;
+                const dLng = (b[1] - a[1]) * Math.PI / 180;
+                const x = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * Math.PI / 180) * Math.cos(b[0] * Math.PI / 180) * (Math.sin(dLng / 2) ** 2);
+                return R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+            };
+            for (let s = 1; s < routePts.length; s++) {
+                const d = calcSegKm(routePts[s - 1], routePts[s]);
+                segDists.push(d);
+                totalRouteKm += d;
+            }
+        }
+
+        const pointAtKm = (targetKm) => {
+            if (!routePts || routePts.length < 2 || totalRouteKm <= 0) return null;
+            let acc = 0;
+            for (let s = 0; s < segDists.length; s++) {
+                const segLen = segDists[s];
+                if (acc + segLen >= targetKm || s === segDists.length - 1) {
+                    const ratio = segLen > 0 ? Math.min(1, Math.max(0, (targetKm - acc) / segLen)) : 0;
+                    const pA = routePts[s];
+                    const pB = routePts[s + 1];
+                    return [
+                        parseFloat((pA[0] + (pB[0] - pA[0]) * ratio).toFixed(6)),
+                        parseFloat((pA[1] + (pB[1] - pA[1]) * ratio).toFixed(6))
+                    ];
+                }
+                acc += segLen;
+            }
+            const last = routePts[routePts.length - 1];
+            return [parseFloat(Number(last[0]).toFixed(6)), parseFloat(Number(last[1]).toFixed(6))];
+        };
+
+        const spanStepKm = (totalRouteKm > 0 && totalTowers > 1) ? (totalRouteKm / (totalTowers - 1)) : 0.35;
+
         for (let i = 1; i <= totalTowers; i++) {
             const towerNo = `P${String(i).padStart(2, '0')}`;
             const typeIndex = (i - 1) % towerTypes.length;
             const type = (i === 1 || i === totalTowers) ? 'Terminal' : towerTypes[typeIndex];
 
-            // คำนวณพิกัด GPS เริ่มต้นตามแนวเส้นทางสายส่ง (สถานะเริ่มต้นรอดำเนินการ ไม่มีข้อมูลคอขวดสมมติ)
-            const offset = (i - 1) * 0.0025;
-            const lat = parseFloat((baseLat + offset * 0.8).toFixed(6));
-            const lng = parseFloat((baseLng + offset * 1.1).toFixed(6));
+            let lat, lng;
+            const kmAtTower = (i - 1) * spanStepKm;
+            const interp = pointAtKm(kmAtTower);
+            if (interp) {
+                lat = interp[0];
+                lng = interp[1];
+            } else {
+                const offset = (i - 1) * 0.0025;
+                lat = parseFloat((baseLat + offset * 0.8).toFixed(6));
+                lng = parseFloat((baseLng + offset * 1.1).toFixed(6));
+            }
+            const nextKm = Math.min(totalRouteKm > 0 ? totalRouteKm : i * spanStepKm, i * spanStepKm);
 
             towers.push({
                 id: towerNo,
                 towerNo: towerNo,
                 type: type,
-                span: `กม. ${((i - 1) * 0.35).toFixed(2)} - ${(i * 0.35).toFixed(2)}`,
+                span: `กม. ${kmAtTower.toFixed(2)} - ${nextKm.toFixed(2)}`,
                 latitude: lat,
                 longitude: lng,
                 foundation: 'pending',
