@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PEA Construction Tracking System (PCTS v8.6)</title>
+    <title>PEA Construction Tracking System (PCTS v8.7)</title>
     <script>
         (function() {
             var savedTheme = localStorage.getItem('pcts_theme');
@@ -205,7 +205,7 @@
                     </button>
                 </div>
                 <div class="sidebar-version-tag">
-                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.6</span>
+                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.7</span>
                 </div>
             </div>
         </aside>
@@ -221,7 +221,7 @@
                     <div class="top-header-title">
                         <span class="header-bolt-pill"><i class="fa-solid fa-bolt"></i></span>
                         <span>PEA Construction Tracking System</span>
-                        <span class="top-header-badge">v8.6</span>
+                        <span class="top-header-badge">v8.7</span>
                         <span class="header-live-pill" title="เชื่อมต่อฐานข้อมูลเรียลไทม์"><span class="live-dot"></span> Online</span>
                         <span class="pcts-telemetry-pill" title="สัญญาณเวลาซิงค์ระบบสด (Live Telemetry)"><i class="fa-solid fa-satellite-dish"></i> <span id="pctsTelemetryClock">--:--:-- น.</span></span>
                     </div>
@@ -3813,23 +3813,23 @@
                     </div>
                 </div>
                 <div class="form-group">
-                    <label>ผู้รับเหมา</label>
-                    <input type="text" id="projectContractorInput" required>
+                    <label>ผู้รับเหมา (ถ้ามี)</label>
+                    <input type="text" id="projectContractorInput" placeholder="ระบุชื่อบริษัทผู้รับเหมา หรือเว้นว่างหากดำเนินการเอง/รอจัดจ้าง">
                 </div>
                 <div class="form-group">
-                    <label>ผู้ควบคุมงานก่อสร้าง</label>
-                    <input type="text" id="projectSupervisorInput" required>
+                    <label>ผู้ควบคุมงานก่อสร้าง (ถ้ามี)</label>
+                    <input type="text" id="projectSupervisorInput" placeholder="ระบุชื่อ-นามสกุล ผู้ควบคุมงานก่อสร้าง">
                 </div>
                 <div class="form-group">
                     <label style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                        <span><i class="fa-solid fa-users" style="color: var(--pea-purple); margin-right: 4px;"></i> คณะกรรมการตรวจรับพัสดุ (3 ท่าน)</span>
+                        <span><i class="fa-solid fa-users" style="color: var(--pea-purple); margin-right: 4px;"></i> คณะกรรมการตรวจรับพัสดุ (3 ท่าน — ถ้ามี)</span>
                     </label>
                     <div style="display: flex; flex-direction: column; gap: 8px; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid var(--border-color);">
                         <div>
                             <span style="font-size: 11px; color: var(--text-secondary); margin-bottom: 3px; display: block; font-weight: 500;">
                                 <i class="fa-solid fa-user-tie" style="color: var(--pea-purple); margin-right: 4px;"></i> 1. ประธานกรรมการตรวจรับ
                             </span>
-                            <input type="text" id="projectCommittee1Input" placeholder="ระบุชื่อ-นามสกุล ประธานกรรมการตรวจรับ" required style="width: 100%;">
+                            <input type="text" id="projectCommittee1Input" placeholder="ระบุชื่อ-นามสกุล ประธานกรรมการตรวจรับ (ไม่บังคับ)" style="width: 100%;">
                         </div>
                         <div>
                             <span style="font-size: 11px; color: var(--text-secondary); margin-bottom: 3px; display: block; font-weight: 500;">
@@ -3848,8 +3848,8 @@
                 </div>
                 <div class="form-row">
                     <div class="form-group" style="flex: 2;">
-                        <label>ระยะเวลาตามสัญญาจ้าง</label>
-                        <input type="text" id="projectDurationInput" placeholder="เช่น 300 วัน หรือ 01/01/2569 ถึง 31/12/2569" required>
+                        <label>ระยะเวลาตามสัญญาจ้าง (ถ้ามี)</label>
+                        <input type="text" id="projectDurationInput" placeholder="เช่น 300 วัน หรือ 01/01/2569 ถึง 31/12/2569">
                     </div>
                     <div class="form-group" style="flex: 1;">
                         <label><i class="fa-solid fa-calendar-days" style="color: var(--pea-purple);"></i> ปี พ.ศ. โครงการ</label>
@@ -6053,7 +6053,7 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=5"></script>
     <script src="realtime-sync.js?v=5"></script>
-    <script src="pwa-setup.js?v=4"></script>
+    <script src="pwa-setup.js?v=5"></script>
     <script src="contract-eot.js?v=8"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
     <script src="tower-matrix.js?v=6"></script>
@@ -6075,7 +6075,7 @@
     <script src="psctm-dashboard.js?v=25"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=43"></script>
+    <script src="app.js?v=44"></script>
     <script src="pdf-report.js?v=6"></script>
     <script src="admin-users.js?v=3"></script>
     <script src="disbursement.js?v=3"></script>

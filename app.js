@@ -932,7 +932,7 @@ window.saveProjects = async function (projectId = null) {
 
         let err = null;
         if (projectId && dbProjects.length > 0) {
-            let res = await db.from('projects').update(dbProjects[0]).eq('id', projectId);
+            let res = await db.from('projects').upsert([dbProjects[0]], { onConflict: 'id' });
             if (res.error && (res.error.message?.includes('column') || res.error.message?.includes('schema cache') || res.error.code === 'PGRST204')) {
                 // If columns not added in DB yet, strip new columns and save with legacy schema (which embeds stripped tags in details)
                 const legacy = { ...dbProjects[0], details: dbProjects[0]._legacyDetails || dbProjects[0].details };
@@ -942,7 +942,7 @@ window.saveProjects = async function (projectId = null) {
                 delete legacy.latitude; delete legacy.longitude;
                 delete legacy.eot; delete legacy.punch_list; delete legacy.before_after;
                 delete legacy.towers;
-                res = await db.from('projects').update(legacy).eq('id', projectId);
+                res = await db.from('projects').upsert([legacy], { onConflict: 'id' });
             }
             err = res.error;
         } else {
@@ -964,6 +964,7 @@ window.saveProjects = async function (projectId = null) {
         }
 
         if (err) throw err;
+        window._pctsLastSaveError = '';
         const savedNowIso = new Date().toISOString();
         targetProjects.forEach(p => {
             p.updatedAt = savedNowIso;
@@ -984,6 +985,7 @@ window.saveProjects = async function (projectId = null) {
         return true;
     } catch (e) {
         console.error('Supabase Save Error:', e);
+        window._pctsLastSaveError = e?.message || String(e || 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้');
         // Note: coordinates remain cached in localStorage even if network/RLS issues occur
         return false;
     }
@@ -4743,11 +4745,16 @@ window.deleteProject = async function (id) {
 document.getElementById('projectForm')?.addEventListener('submit', async function (e) {
     e.preventDefault();
     const idVal = document.getElementById('projectId').value;
-    const name = document.getElementById('projectNameInput').value;
+    const name = document.getElementById('projectNameInput').value.trim();
     const workType = document.getElementById('projectWorkTypeInput')?.value || 'งานสถานีไฟฟ้าถาวร';
     const type = document.getElementById('projectTypeInput').value;
-    const contractor = document.getElementById('projectContractorInput').value;
-    const supervisor = document.getElementById('projectSupervisorInput').value;
+    const contractor = (document.getElementById('projectContractorInput')?.value || '').trim() || '-';
+    const supervisor = (document.getElementById('projectSupervisorInput')?.value || '').trim() || '-';
+
+    if (!name) {
+        alert('กรุณาระบุชื่อโครงการ');
+        return;
+    }
 
     const c1 = document.getElementById('projectCommittee1Input')?.value.trim() || '';
     const c2 = document.getElementById('projectCommittee2Input')?.value.trim() || '';
@@ -4758,7 +4765,7 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
         document.getElementById('projectCommitteeInput').value = committee;
     }
 
-    const duration = document.getElementById('projectDurationInput').value;
+    const duration = (document.getElementById('projectDurationInput')?.value || '').trim() || '-';
     const projectYear = document.getElementById('projectYearInput')?.value.trim() || '';
     const status = document.getElementById('projectStatusInput').value;
     const latRaw = document.getElementById('projectLatInput')?.value.trim();
@@ -4790,12 +4797,16 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
         }
     } else {
         // Add
-        const newId = projects.length > 0 ? Math.max(...projects.map(p => p.id)) + 1 : 1;
+        const maxId = projects.reduce((mx, p) => {
+            const n = parseInt(p.id, 10);
+            return (!isNaN(n) && n > mx) ? n : mx;
+        }, 0);
+        const newId = maxId + 1;
         targetProjectId = newId;
         let initialTasks = [];
         const templateId = document.getElementById('copyTemplateProjectSelect')?.value;
         if (templateId) {
-            const templateProj = projects.find(p => p.id === parseInt(templateId));
+            const templateProj = projects.find(p => String(p.id) === String(templateId));
             if (templateProj && templateProj.tasks) {
                 let startTaskId = 101;
                 initialTasks = templateProj.tasks.map(t => ({
@@ -4825,9 +4836,15 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
             duration: duration,
             projectYear: projectYear,
             status: status,
-            tasks: initialTasks
+            tasks: initialTasks,
+            gallery: [],
+            eot: [],
+            punchList: [],
+            beforeAfter: [],
+            towers: []
         };
         projects.push(targetProject);
+        window.projects = projects;
     }
 
     // Always update custom coordinates in localStorage immediately
@@ -4849,11 +4866,26 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
         submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังบันทึก...';
     }
 
-    await saveProjects(targetProjectId);
+    const savedOk = await saveProjects(targetProjectId);
 
     if (submitBtn) {
         submitBtn.disabled = false;
         submitBtn.innerHTML = '<i class="fa-solid fa-save"></i> บันทึกโครงการ';
+    }
+
+    if (!savedOk) {
+        if (typeof Toastify === 'function') {
+            Toastify({
+                text: `บันทึกขึ้นฐานข้อมูล Supabase ไม่สำเร็จ: ${window._pctsLastSaveError || 'กรุณาตรวจสอบการเข้าสู่ระบบหรืออินเทอร์เน็ต'} (บันทึกชั่วคราวในเครื่องแล้ว)`,
+                duration: 5000,
+                gravity: 'top',
+                position: 'right',
+                backgroundColor: 'linear-gradient(to right, #ef4444, #b91c1c)',
+                stopOnFocus: true
+            }).showToast();
+        } else {
+            alert('บันทึกขึ้นฐานข้อมูลไม่สำเร็จ: ' + (window._pctsLastSaveError || ''));
+        }
     }
 
     window.closeProjectModal();
@@ -4872,9 +4904,11 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
         window.renderProjectDetailMap(targetProject);
     }
 
-    if (typeof Toastify === 'function') {
+    if (savedOk && typeof Toastify === 'function') {
         Toastify({
-            text: `บันทึกข้อมูลและพิกัดตำแหน่งโครงการ (Lat: ${latVal ?? '-'}, Lng: ${lngVal ?? '-'}) เรียบร้อยแล้ว`,
+            text: idVal
+                ? `อัปเดตข้อมูลโครงการ "${name}" เรียบร้อยแล้ว`
+                : `สร้างโครงการใหม่ "${name}" และบันทึกลงฐานข้อมูลเรียบร้อยแล้ว`,
             duration: 3500,
             gravity: 'top',
             position: 'right',
