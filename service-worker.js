@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pcts-pea-v8.13-cache';
+const CACHE_NAME = 'pcts-pea-v8.14-cache';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -30,6 +30,7 @@ const STATIC_ASSETS = [
   './contract-eot.js',
   './photo-zip-downloader.js',
   './tower-matrix.js',
+  './drawing-parser.js',
   './scurve-export.js',
   './punch-list.js',
   './before-after.js',

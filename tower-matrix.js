@@ -199,6 +199,9 @@
                     </p>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <button type="button" class="btn btn-primary btn-sm role-editor" onclick="window.openDrawingUploadModal()" title="อัปโหลดแบบผังสายส่ง (PDF / รูปภาพ) ให้ AI อ่านจำนวนเสาและชนิดแบบเสาอัตโนมัติ" style="background: linear-gradient(135deg, #742C81 0%, #2563eb 100%); border: none;">
+                        <i class="fa-solid fa-file-pdf"></i> อัปโหลดแบบสายส่ง (AI อ่านเสา)
+                    </button>
                     <button type="button" class="btn btn-secondary btn-sm" onclick="window.exportTowerMatrixExcel()" title="ส่งออกตารางเป็นไฟล์ Excel (.xlsx)">
                         <i class="fa-solid fa-file-excel" style="color: #10b981;"></i> ส่งออก Excel
                     </button>
@@ -283,6 +286,33 @@
                             </div>
                         `).join('')}
                     </div>
+                </div>
+            `;
+        }
+
+        // Pole Type Breakdown Strip (สรุปจำนวนเสาตามชนิดแบบเสา กฟภ.)
+        if (total > 0) {
+            const typeMap = {};
+            towers.forEach(t => {
+                const k = (t.type || 'ไม่ระบุ').trim();
+                typeMap[k] = (typeMap[k] || 0) + 1;
+            });
+            const typeSummaryChips = Object.entries(typeMap)
+                .sort((a, b) => b[1] - a[1])
+                .map(([k, cnt]) => {
+                    const isActive = (window.currentTowerSearch || '').trim().toLowerCase() === k.toLowerCase();
+                    return `<button type="button" class="drawing-type-chip ${isActive ? 'active' : ''}" onclick="window.onTowerSearchChange(${isActive ? "''" : `'${escJsArg(k)}'`})" title="คลิกเพื่อกรองเฉพาะเสาแบบ ${escHtml(k)}"><strong>${escHtml(k)}</strong> (${cnt})</button>`;
+                }).join('');
+            const drawingRef = towers.find(t => t.drawingNo)?.drawingNo || '';
+            html += `
+                <div class="card" style="margin-bottom: 12px; padding: 10px 15px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                    <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+                        <span style="font-size: 12px; font-weight: 700; color: var(--pea-purple); margin-right: 4px;">
+                            <i class="fa-solid fa-layer-group"></i> สรุปชนิดแบบเสา (${total} ต้น):
+                        </span>
+                        ${typeSummaryChips}
+                    </div>
+                    ${drawingRef ? `<span style="font-size: 11.5px; color: #64748b;"><i class="fa-solid fa-file-lines"></i> แบบเลขที่: <strong>${escHtml(drawingRef)}</strong></span>` : ''}
                 </div>
             `;
         }
@@ -374,6 +404,9 @@
                         </p>
                         ${total === 0 ? `
                             <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+                                <button type="button" class="btn btn-primary btn-sm role-editor" onclick="window.openDrawingUploadModal()" style="background: linear-gradient(135deg, #742C81 0%, #2563eb 100%); border: none;">
+                                    <i class="fa-solid fa-file-pdf"></i> อัปโหลดแบบสายส่ง PDF / รูปภาพ (AI อ่านเสาอัตโนมัติ)
+                                </button>
                                 <button type="button" class="btn btn-primary btn-sm role-editor" onclick="window.openAddNewTowerModal()">
                                     <i class="fa-solid fa-plus"></i> เพิ่มต้นเสาใหม่
                                 </button>
@@ -415,6 +448,11 @@
                         </td>
                         <td>
                             <span class="tower-type-pill ${escHtml((t.type || '').toLowerCase())}">${escHtml(t.type)}</span>
+                            ${(t.poleSpec || t.foundationType) ? `
+                                <div style="font-size: 10.5px; color: #64748b; margin-top: 3px; line-height: 1.3;">
+                                    ${t.poleSpec ? `<span>${escHtml(t.poleSpec)}</span>` : ''}${t.poleSpec && t.foundationType ? ' • ' : ''}${t.foundationType ? `<strong>${escHtml(t.foundationType)}</strong>` : ''}
+                                </div>
+                            ` : ''}
                         </td>
                         <td>
                             <div style="font-size: 11.5px; color: #475569;">${escHtml(t.span || '-')}</div>
@@ -522,7 +560,9 @@
 
         document.getElementById('editTowerModalTitle').textContent = `แก้ไขข้อมูลต้นเสาสายส่ง (Pole): ${tower.towerNo}`;
         document.getElementById('towerNoInput').value = tower.towerNo || '';
-        document.getElementById('towerTypeSelect').value = tower.type || 'Suspension';
+        document.getElementById('towerTypeSelect').value = tower.type || 'SS-TG-2';
+        if (document.getElementById('towerSpecInput')) document.getElementById('towerSpecInput').value = tower.poleSpec || '';
+        if (document.getElementById('towerFoundationTypeInput')) document.getElementById('towerFoundationTypeInput').value = tower.foundationType || '';
         document.getElementById('towerSpanInput').value = tower.span || '';
         document.getElementById('towerLatInput').value = tower.latitude || '';
         document.getElementById('towerLngInput').value = tower.longitude || '';
@@ -551,7 +591,9 @@
         const nextNum = (p.towers && p.towers.length > 0) ? p.towers.length + 1 : 1;
         document.getElementById('editTowerModalTitle').textContent = 'เพิ่มต้นเสาสายส่ง 115 kV ใหม่ (Add Pole)';
         document.getElementById('towerNoInput').value = `P${String(nextNum).padStart(2, '0')}`;
-        document.getElementById('towerTypeSelect').value = 'Suspension';
+        document.getElementById('towerTypeSelect').value = 'SS-TG-2';
+        if (document.getElementById('towerSpecInput')) document.getElementById('towerSpecInput').value = 'คอร. 22 ม.';
+        if (document.getElementById('towerFoundationTypeInput')) document.getElementById('towerFoundationTypeInput').value = 'F1/1';
         document.getElementById('towerSpanInput').value = `กม. ${((nextNum - 1) * 0.35).toFixed(2)} - ${(nextNum * 0.35).toFixed(2)}`;
         document.getElementById('towerLatInput').value = p.latitude || '';
         document.getElementById('towerLngInput').value = p.longitude || '';
@@ -588,7 +630,9 @@
         if (/^[Tt]\d+/.test(towerNo)) {
             towerNo = 'P' + towerNo.substring(1);
         }
-        const type = document.getElementById('towerTypeSelect').value;
+        const type = (document.getElementById('towerTypeSelect').value || '').trim() || 'SS-TG-2';
+        const poleSpec = (document.getElementById('towerSpecInput')?.value || '').trim();
+        const foundationType = (document.getElementById('towerFoundationTypeInput')?.value || '').trim();
         const span = document.getElementById('towerSpanInput').value.trim();
         const lat = parseFloat(document.getElementById('towerLatInput').value) || p.latitude;
         const lng = parseFloat(document.getElementById('towerLngInput').value) || p.longitude;
@@ -605,6 +649,8 @@
             if (target) {
                 target.towerNo = towerNo;
                 target.type = type;
+                target.poleSpec = poleSpec;
+                target.foundationType = foundationType;
                 target.span = span;
                 target.latitude = lat;
                 target.longitude = lng;
@@ -621,6 +667,8 @@
                 id: towerNo,
                 towerNo: towerNo,
                 type: type,
+                poleSpec: poleSpec,
+                foundationType: foundationType,
                 span: span,
                 latitude: lat,
                 longitude: lng,
@@ -868,7 +916,7 @@
             [`โครงการ: ${p.name}`],
             [`ผู้รับจ้าง: ${p.contractor || 'กฟภ.'} | วันที่ส่งออก: ${exportDateTxt}`],
             [],
-            ['ลำดับ', 'เบอร์ต้นเสา (Pole No.)', 'ประเภทเสา (Pole Type)', 'ช่วงสแปน', 'ละติจูด (Lat)', 'ลองจิจูด (Lng)', '1. ฐานราก (Foundation)', '2. ตั้งเสา (Erection)', '3. พาดสาย (Stringing)', '4. ตรวจรับ (Testing)', 'ข้อสังเกต / คอขวด (ROW)']
+            ['ลำดับ', 'เบอร์ต้นเสา (Pole No.)', 'ชนิดแบบเสา (Structure)', 'ชนิด/ความสูงเสา', 'แบบฐานราก', 'ช่วงสแปน', 'ละติจูด (Lat)', 'ลองจิจูด (Lng)', '1. ฐานราก (Foundation)', '2. ตั้งเสา (Erection)', '3. พาดสาย (Stringing)', '4. ตรวจรับ (Testing)', 'ข้อสังเกต / คอขวด (ROW)']
         ];
 
         p.towers.forEach((t, i) => {
@@ -876,6 +924,8 @@
                 i + 1,
                 t.towerNo,
                 t.type,
+                t.poleSpec || '-',
+                t.foundationType || '-',
                 t.span || '-',
                 t.latitude || '-',
                 t.longitude || '-',

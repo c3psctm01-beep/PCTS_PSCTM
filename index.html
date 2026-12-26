@@ -42,7 +42,7 @@
     <meta name="theme-color" content="#742C81">
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="style.css?v=23">
+    <link rel="stylesheet" href="style.css?v=24">
     <!-- PSCTM Transmission & Substations Dashboard CSS -->
     <link rel="stylesheet" href="psctm-dashboard.css?v=7">
     <!-- PEA Aurora & Executive Bento Glass UI System -->
@@ -5306,13 +5306,35 @@
                         <input type="text" id="towerNoInput" required style="width: 100%; padding: 8px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px;" placeholder="เช่น P01, P02">
                     </div>
                     <div>
-                        <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;">ประเภทเสา (Pole Type):</label>
-                        <select id="towerTypeSelect" style="width: 100%; padding: 8px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px;">
+                        <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;">ชนิดแบบเสา (Pole Structure Type):</label>
+                        <input type="text" id="towerTypeSelect" list="peaPoleTypeDatalist" required style="width: 100%; padding: 8px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px;" placeholder="เช่น SS-TG-2, SD-TG-1(MP), SS-DD-4">
+                        <datalist id="peaPoleTypeDatalist">
+                            <option value="SS-TG-2">SS-TG-2 (สายส่งเดี่ยวทางตรง)</option>
+                            <option value="SS-TG-5">SS-TG-5 (สายส่งเดี่ยวทางตรง/มุมเล็ก)</option>
+                            <option value="SS-DD-3">SS-DD-3 (สายส่งเดี่ยว Dead-End)</option>
+                            <option value="SS-DD-4">SS-DD-4 (สายส่งเดี่ยว Dead-End/มุม)</option>
+                            <option value="SS-SW-2">SS-SW-2 (เสาติดตั้ง Air Break Switch)</option>
+                            <option value="SS-LA-1(MP)">SS-LA-1(MP) (Monopole มุมเลี้ยว/ข้ามถนน)</option>
+                            <option value="SD-TG-1(MP)">SD-TG-1(MP) (Monopole วงจรคู่)</option>
+                            <option value="SD-TG-3">SD-TG-3 (วงจรคู่ทางตรง)</option>
+                            <option value="SD-TG-4">SD-TG-4 (วงจรคู่จุด Tap/มุม)</option>
+                            <option value="SD-AS-3">SD-AS-3 (วงจรคู่มุมเลี้ยว)</option>
                             <option value="Suspension">Suspension (เสาแขวน/ทางตรง)</option>
                             <option value="Tension">Tension (เสาดึง/ยึดโยง)</option>
                             <option value="Angle">Angle (เสามุมเลี้ยว)</option>
                             <option value="Terminal">Terminal (เสาขึ้นสถานี/ต้นปลายทาง)</option>
-                        </select>
+                        </datalist>
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                    <div>
+                        <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;">ชนิด / ความสูงเสา (Pole Spec):</label>
+                        <input type="text" id="towerSpecInput" style="width: 100%; padding: 8px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px;" placeholder="เช่น คอร. 22 ม. หรือ Monopole 20 ม.">
+                    </div>
+                    <div>
+                        <label style="font-size: 12px; font-weight: 600; display: block; margin-bottom: 4px;">แบบฐานราก (Foundation Type):</label>
+                        <input type="text" id="towerFoundationTypeInput" style="width: 100%; padding: 8px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px;" placeholder="เช่น F1/1, FM1, F2">
                     </div>
                 </div>
 
@@ -5390,6 +5412,105 @@
                     </button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- Upload PEA 115 kV Transmission Drawing Modal (AI Pole & Structure Extractor) -->
+    <div id="drawingUploadModal" class="modal" style="display: none; align-items: center; justify-content: center;">
+        <div class="modal-content card" style="max-width: 880px; width: 96%; max-height: 92vh; overflow-y: auto; padding: 22px 24px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+                <div>
+                    <h2 style="margin: 0; font-size: 16.5px; color: var(--pea-purple); display: flex; align-items: center; gap: 8px;">
+                        <i class="fa-solid fa-file-pdf"></i> อัปโหลดแบบก่อสร้างสายส่ง 115 kV (AI อ่านจำนวนเสา &amp; ชนิดแบบเสา)
+                    </h2>
+                    <div id="drawingModalProjName" style="font-size: 12px; color: var(--text-secondary); margin-top: 2px;"></div>
+                </div>
+                <span class="close-modal" onclick="window.closeDrawingUploadModal()" style="font-size: 24px; cursor: pointer;">&times;</span>
+            </div>
+
+            <!-- File Drop Zone -->
+            <div class="drawing-dropzone" onclick="document.getElementById('drawingFileInput').click()" ondragover="event.preventDefault(); this.classList.add('dragover')" ondragleave="this.classList.remove('dragover')" ondrop="event.preventDefault(); this.classList.remove('dragover'); window.handleDrawingFileSelect(event)">
+                <input type="file" id="drawingFileInput" accept=".pdf,image/*" style="display: none;" onchange="window.handleDrawingFileSelect(event)">
+                <i class="fa-solid fa-cloud-arrow-up" style="font-size: 32px; color: var(--pea-purple); margin-bottom: 6px;"></i>
+                <div style="font-size: 13.5px; font-weight: 700; color: var(--text-primary);">คลิกเลือก หรือ ลากไฟล์แบบผังสายส่ง (PDF / รูปภาพ) มาวางที่นี่</div>
+                <div style="font-size: 11.5px; color: var(--text-secondary); margin-top: 3px;">รองรับแบบผัง กฟภ. เช่น แผนผัง RN11-A03 (.pdf หลายหน้า) • AI จะอ่านเฉพาะเสาก่อสร้างใหม่ (P1, P2...) พร้อมชนิดแบบเสา (SS-TG-2, SD-TG-1(MP), F1/1 ฯลฯ)</div>
+            </div>
+
+            <!-- Selected File Info & Page Range -->
+            <div id="drawingFileInfoBox" style="display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 12px; padding: 10px 14px; background: #f8fafc; border: 1px solid var(--border-color); border-radius: 8px;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <i class="fa-solid fa-file-pdf" style="font-size: 22px; color: #ef4444;"></i>
+                    <div>
+                        <div id="drawingFileNameLabel" style="font-size: 13px; font-weight: 700; color: var(--text-primary);">-</div>
+                        <div id="drawingFileMetaLabel" style="font-size: 11.5px; color: var(--text-secondary);">-</div>
+                    </div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <div id="drawingPageRangeWrap" style="display: none; align-items: center; gap: 6px; font-size: 12px;">
+                        <span>อ่านหน้า:</span>
+                        <input type="number" id="drawingStartPage" min="1" value="1" style="width: 56px; padding: 4px 6px; border: 1px solid var(--border-color); border-radius: 5px; text-align: center;">
+                        <span>ถึง</span>
+                        <input type="number" id="drawingEndPage" min="1" value="1" style="width: 56px; padding: 4px 6px; border: 1px solid var(--border-color); border-radius: 5px; text-align: center;">
+                    </div>
+                    <button type="button" id="btnStartDrawingAnalysis" class="btn btn-primary btn-sm" disabled onclick="window.startDrawingAiAnalysis()" style="background: linear-gradient(135deg, #742C81, #2563eb); border: none;">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> วิเคราะห์แบบด้วย AI
+                    </button>
+                </div>
+            </div>
+
+            <!-- Analysis Progress Bar -->
+            <div id="drawingProgressBox" style="display: none; margin-top: 12px; padding: 10px 14px; background: rgba(116, 44, 129, 0.05); border: 1px solid rgba(116, 44, 129, 0.2); border-radius: 8px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px;">
+                    <span id="drawingProgressText" style="font-size: 12px; font-weight: 600; color: var(--pea-purple);">กำลังเตรียมอ่านแบบ...</span>
+                    <button type="button" class="btn-subtle" onclick="window.cancelDrawingAnalysis()" style="font-size: 11px; color: #ef4444;">หยุด</button>
+                </div>
+                <div style="height: 8px; background: #e2e8f0; border-radius: 99px; overflow: hidden;">
+                    <div id="drawingProgressBar" style="height: 100%; width: 0%; background: linear-gradient(90deg, #742C81, #2563eb); transition: width 0.25s ease;"></div>
+                </div>
+            </div>
+
+            <!-- Extracted Poles Review Section -->
+            <div id="drawingResultSection" style="display: none; margin-top: 14px;">
+                <div id="drawingSummaryArea" style="padding: 12px 14px; background: #f8fafc; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 10px;"></div>
+
+                <div id="drawingGpsSyncWrap" style="display: none; align-items: center; gap: 8px; margin-bottom: 10px; padding: 8px 12px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.28); border-radius: 8px; font-size: 12px;">
+                    <input type="checkbox" id="drawingSyncGpsCheckbox" checked style="width: 15px; height: 15px;">
+                    <label for="drawingSyncGpsCheckbox" id="drawingGpsSyncLabel" style="margin: 0; font-weight: 600; color: #065f46; cursor: pointer;">อัปเดตพิกัดจุดเริ่มต้น–จุดสิ้นสุดจากแบบ</label>
+                </div>
+
+                <div style="max-height: 310px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px;">
+                    <table class="pea-table" style="width: 100%; margin: 0; font-size: 12px;">
+                        <thead style="position: sticky; top: 0; z-index: 2;">
+                            <tr>
+                                <th style="text-align: center;">เบอร์เสา</th>
+                                <th>ชนิดแบบเสา (Structure)</th>
+                                <th>ชนิด/ความสูงเสา</th>
+                                <th>ฐานราก</th>
+                                <th>ช่วง (ม.)</th>
+                                <th>หมายเหตุ / อุปกรณ์</th>
+                                <th style="text-align: center;">ลบ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="drawingPreviewTableBody"></tbody>
+                    </table>
+                </div>
+
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-color);">
+                    <div style="display: flex; align-items: center; gap: 8px; font-size: 12px;">
+                        <label style="font-weight: 600; margin: 0;">รูปแบบการนำเข้า:</label>
+                        <select id="drawingImportModeSelect" style="padding: 5px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 12px;">
+                            <option value="replace">แทนที่รายการเสาเดิมทั้งหมด (Replace)</option>
+                            <option value="merge">อัปเดต/เพิ่มต่อ (Merge — คงสถานะความก้าวหน้าเดิมไว้)</option>
+                        </select>
+                    </div>
+                    <div style="display: flex; gap: 8px;">
+                        <button type="button" class="btn btn-secondary" onclick="window.closeDrawingUploadModal()">ปิด</button>
+                        <button type="button" id="btnImportParsedTowers" class="btn btn-primary" style="display: none; background: linear-gradient(135deg, #10B981, #059669); border: none;" onclick="window.confirmImportDrawingTowers()">
+                            <i class="fa-solid fa-file-import"></i> นำเข้าลง Pole Matrix
+                        </button>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -6129,10 +6250,11 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=6"></script>
     <script src="realtime-sync.js?v=7"></script>
-    <script src="pwa-setup.js?v=11"></script>
+    <script src="pwa-setup.js?v=12"></script>
     <script src="contract-eot.js?v=8"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
-    <script src="tower-matrix.js?v=7"></script>
+    <script src="tower-matrix.js?v=8"></script>
+    <script src="drawing-parser.js?v=1"></script>
     <script src="scurve-export.js?v=4"></script>
     <script src="punch-list.js?v=7"></script>
     <script src="before-after.js?v=4"></script>
