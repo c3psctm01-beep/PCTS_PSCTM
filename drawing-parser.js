@@ -376,58 +376,89 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
   ]
 }`;
 
-        const parts = [{ text: prompt }];
-        base64Images.forEach(b64 => {
-            parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
-        });
+        const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
-        const payload = {
-            model: 'gemini-2.5-flash',
-            contents: [{ parts }],
-            generationConfig: {
-                temperature: 0.05,
-                responseMimeType: 'application/json'
+        const invokeOnce = async (imgList) => {
+            const parts = [{ text: prompt }];
+            imgList.forEach(b64 => {
+                parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
+            });
+
+            const payload = {
+                model: 'gemini-2.5-flash',
+                contents: [{ parts }],
+                generationConfig: {
+                    temperature: 0.05,
+                    maxOutputTokens: 4096,
+                    responseMimeType: 'application/json'
+                }
+            };
+
+            let rawText = '';
+
+            if (window.db && window.db.functions) {
+                const { data, error } = await window.db.functions.invoke('gemini-proxy', { body: payload });
+                if (!error && data && !data.error) {
+                    rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                } else {
+                    const apiKey = localStorage.getItem('geminiApiKey');
+                    if (!apiKey) {
+                        throw new Error(error?.message || data?.error || 'เรียกใช้ Gemini Proxy ไม่สำเร็จ');
+                    }
+                }
+            }
+
+            if (!rawText) {
+                const apiKey = localStorage.getItem('geminiApiKey');
+                if (!apiKey) throw new Error('ไม่ได้รับผลลัพธ์จาก AI Vision');
+                const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: payload.contents,
+                        generationConfig: payload.generationConfig
+                    })
+                });
+                const json = await resp.json();
+                if (!resp.ok) throw new Error(json?.error?.message || `Gemini API Error (${resp.status})`);
+                rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            }
+
+            const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+            try {
+                return JSON.parse(cleaned);
+            } catch (_) {
+                const mObj = cleaned.match(/\{[\s\S]*\}/);
+                if (mObj) return JSON.parse(mObj[0]);
+                throw new Error('AI ตอบกลับไม่เป็นรูปแบบ JSON');
             }
         };
 
-        let rawText = '';
+        let parsed = { pageRole: 'other', poles: [] };
+        let lastErr = null;
+        const retryDelays = [1800, 3800, 6500];
 
-        if (window.db && window.db.functions) {
-            const { data, error } = await window.db.functions.invoke('gemini-proxy', { body: payload });
-            if (!error && data && !data.error) {
-                rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-            } else {
-                const apiKey = localStorage.getItem('geminiApiKey');
-                if (!apiKey) {
-                    throw new Error(error?.message || data?.error || 'เรียกใช้ Gemini Proxy ไม่สำเร็จ');
+        for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+            if (state.cancelRequested) break;
+            try {
+                // On attempt >= 2, fall back to full-sheet image only in case 3-image payload hit size/memory limit
+                const imgsForAttempt = (attempt >= 2 && base64Images.length > 1) ? [base64Images[0]] : base64Images;
+                parsed = await invokeOnce(imgsForAttempt);
+                lastErr = null;
+                break;
+            } catch (err) {
+                lastErr = err;
+                console.warn(`[DrawingParser] Page ${pageNum} attempt ${attempt + 1} failed:`, err?.message || err);
+                if (attempt < retryDelays.length && !state.cancelRequested) {
+                    const statusEl = document.getElementById('drawingProgressText');
+                    if (statusEl) {
+                        statusEl.textContent = `หน้า ${pageNum}: ระบบติด Rate Limit/Timeout ชั่วคราว — กำลังรอ ${(retryDelays[attempt] / 1000).toFixed(1)} วินาที แล้วลองใหม่ (ครั้งที่ ${attempt + 2})...`;
+                    }
+                    await sleep(retryDelays[attempt]);
                 }
             }
         }
-
-        if (!rawText) {
-            const apiKey = localStorage.getItem('geminiApiKey');
-            if (!apiKey) throw new Error('ไม่ได้รับผลลัพธ์จาก AI Vision');
-            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    contents: payload.contents,
-                    generationConfig: payload.generationConfig
-                })
-            });
-            const json = await resp.json();
-            if (!resp.ok) throw new Error(json?.error?.message || 'Gemini API Error');
-            rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        }
-
-        const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-        let parsed = { pageRole: 'other', poles: [] };
-        try {
-            parsed = JSON.parse(cleaned);
-        } catch (_) {
-            const mObj = cleaned.match(/\{[\s\S]*\}/);
-            if (mObj) parsed = JSON.parse(mObj[0]);
-        }
+        if (lastErr) throw lastErr;
 
         // Cross-fill any pole seen in profilePoleNos that was omitted from poles array
         if (Array.isArray(parsed.profilePoleNos) && parsed.profilePoleNos.length > 0) {
@@ -613,33 +644,53 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
                     if (progressText) progressText.textContent = msg;
                 };
 
-                updateProg(`เตรียมอ่านแบบความละเอียดสูง (ซูมครอป 2×) ทั้งหมด ${pages.length} หน้า...`);
+                updateProg(`เตรียมอ่านแบบความละเอียดสูง (ซูมครอป 2× + ลองใหม่อัตโนมัติ) ทั้งหมด ${pages.length} หน้า...`);
 
-                const CONCURRENCY = 2;
-                let cursor = 0;
-                const worker = async () => {
-                    while (cursor < pages.length && !state.cancelRequested) {
-                        const pageNum = pages[cursor++];
-                        try {
-                            updateProg(`กำลังซูมครอปหน้า ${pageNum}/${endP} และให้ AI ตรวจนับเสา... (เสร็จแล้ว ${doneCount}/${pages.length} หน้า)`);
-                            const out = await analyzeSinglePdfPageWithVerify(pageNum, updateProg);
-                            if (out && out.res) {
-                                pageResults.push(out.res);
-                                state.pageReports.push(out.report);
-                            }
-                        } catch (pgErr) {
-                            console.warn(`[DrawingParser] Page ${pageNum} warning:`, pgErr);
-                            const errRes = { sheetNo: String(pageNum), poles: [], error: pgErr.message };
-                            pageResults.push(errRes);
-                            state.pageReports.push({ sheetNo: pageNum, foundCount: 0, legendTotal: 0, status: 'error', rawResult: errRes });
+                // Sequential pacing (1 page at a time + 600ms cooldown) prevents 429 rate-limit bursts across 10+ page PDFs
+                const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
+                for (let idx = 0; idx < pages.length && !state.cancelRequested; idx++) {
+                    const pageNum = pages[idx];
+                    try {
+                        updateProg(`กำลังวิเคราะห์หน้า ${pageNum}/${endP} (ซูมครอป 2×)... เสร็จแล้ว ${doneCount}/${pages.length} หน้า`);
+                        const out = await analyzeSinglePdfPageWithVerify(pageNum, updateProg);
+                        if (out && out.res) {
+                            pageResults.push(out.res);
+                            state.pageReports.push(out.report);
                         }
-                        doneCount++;
-                        const tempCount = mergeExtractedPages(pageResults).poles.length;
-                        updateProg(`วิเคราะห์แล้ว ${doneCount}/${pages.length} หน้า • อ่านพบเสาใหม่แล้ว ${tempCount} ต้น`);
+                    } catch (pgErr) {
+                        console.warn(`[DrawingParser] Page ${pageNum} warning:`, pgErr);
+                        const errRes = { sheetNo: String(pageNum), poles: [], error: pgErr.message };
+                        pageResults.push(errRes);
+                        state.pageReports.push({ sheetNo: pageNum, foundCount: 0, legendTotal: 0, status: 'error', errorMsg: pgErr.message || 'API Error', rawResult: errRes });
                     }
-                };
+                    doneCount++;
+                    const tempCount = mergeExtractedPages(pageResults).poles.length;
+                    updateProg(`วิเคราะห์แล้ว ${doneCount}/${pages.length} หน้า • อ่านพบเสาใหม่แล้ว ${tempCount} ต้น`);
+                    if (idx < pages.length - 1 && !state.cancelRequested) {
+                        await sleepMs(600);
+                    }
+                }
 
-                await Promise.all(Array.from({ length: Math.min(CONCURRENCY, pages.length) }, () => worker()));
+                // Automatic recovery pass for any plan sheet (page >= 2) that failed or returned 0 poles
+                const failedReports = state.pageReports.filter(r => r.sheetNo >= 2 && (r.status === 'error' || (r.foundCount === 0 && r.pageRole !== 'key_map')));
+                if (failedReports.length > 0 && !state.cancelRequested) {
+                    const missingNow = detectMissingPoleNumbers(mergeExtractedPages(pageResults).poles);
+                    const missHint = missingNow.length > 0 ? ` (ช่วงเสาที่ขาดหายไป: ${missingNow.slice(0, 20).join(', ')})` : '';
+                    for (const rep of failedReports) {
+                        if (state.cancelRequested) break;
+                        updateProg(`กำลังกู้คืนหน้าที่อ่านไม่สำเร็จ: หน้า ${rep.sheetNo}${missHint}...`);
+                        await sleepMs(2000);
+                        try {
+                            const retryOut = await analyzeSinglePdfPageWithVerify(rep.sheetNo, updateProg);
+                            if (retryOut && retryOut.res && (retryOut.res.poles || []).length > 0) {
+                                pageResults.push(retryOut.res);
+                                const rIdx = state.pageReports.findIndex(x => x.sheetNo === rep.sheetNo);
+                                if (rIdx !== -1) state.pageReports[rIdx] = retryOut.report;
+                            }
+                        } catch (_) {}
+                    }
+                }
+
                 state.pageReports.sort((a, b) => a.sheetNo - b.sheetNo);
             } else {
                 if (progressBar) progressBar.style.width = '35%';
