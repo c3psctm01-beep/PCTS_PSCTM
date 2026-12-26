@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PEA Construction Tracking System (PCTS v8.1)</title>
+    <title>PEA Construction Tracking System (PCTS v8.3)</title>
     <script>
         (function() {
             var savedTheme = localStorage.getItem('pcts_theme');
@@ -46,11 +46,11 @@
     <!-- PSCTM Transmission & Substations Dashboard CSS -->
     <link rel="stylesheet" href="psctm-dashboard.css?v=7">
     <!-- PEA Aurora & Executive Bento Glass UI System -->
-    <link rel="stylesheet" href="ui-modern.css?v=7">
+    <link rel="stylesheet" href="ui-modern.css?v=9">
     <!-- SAP ZPSR018 Construction Closing Inspector CSS -->
     <link rel="stylesheet" href="clsd-closing.css?v=1">
     <!-- Employee Work Performance CSS (Admin & Editor Only) -->
-    <link rel="stylesheet" href="employee-work.css?v=3">
+    <link rel="stylesheet" href="employee-work.css?v=5">
 </head>
 
 <body>
@@ -121,7 +121,10 @@
                         <li id="sidebarNavEmployeeWork" data-target="employee-work-view" class="role-editor" onclick="toggleSidebar(false)" style="display: none;">
                             <i class="fa-solid fa-user-check"></i>
                             <span>บันทึกผลงานพนักงาน</span>
-                            <span class="sidebar-badge" id="badgeEmpWorkCount">0</span>
+                            <span style="margin-left:auto;display:inline-flex;align-items:center;gap:4px;">
+                                <span class="sidebar-pending-badge" id="badgeEmpWorkPending" style="display: none;" onclick="event.stopPropagation(); toggleSidebar(false); if(window.EmployeeWork) window.EmployeeWork.openPendingDirect();">รอ 0</span>
+                                <span class="sidebar-badge" id="badgeEmpWorkCount" style="margin-left:0;">0</span>
+                            </span>
                         </li>
                     </ul>
                 </nav>
@@ -200,7 +203,7 @@
                     </button>
                 </div>
                 <div class="sidebar-version-tag">
-                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.1</span>
+                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.3</span>
                 </div>
             </div>
         </aside>
@@ -210,13 +213,13 @@
             <!-- Top Header Bar -->
             <header class="top-header">
                 <div class="top-header-left">
-                    <button class="sidebar-toggle-btn" id="sidebarToggleBtn" onclick="toggleSidebar(true)" title="เปิดเมนูด้านข้าง">
+                    <button class="sidebar-toggle-btn" id="sidebarToggleBtn" onclick="toggleSidebar()" title="เปิด/ซ่อนเมนูด้านข้าง">
                         <i class="fa-solid fa-bars"></i>
                     </button>
                     <div class="top-header-title">
                         <span class="header-bolt-pill"><i class="fa-solid fa-bolt"></i></span>
                         <span>PEA Construction Tracking System</span>
-                        <span class="top-header-badge">v8.1</span>
+                        <span class="top-header-badge">v8.3</span>
                         <span class="header-live-pill" title="เชื่อมต่อฐานข้อมูลเรียลไทม์"><span class="live-dot"></span> Online</span>
                     </div>
                 </div>
@@ -258,42 +261,42 @@
                 <section id="dashboard-view" class="view-section">
                     <h1 class="page-title" id="dashboardMainTitle">โครงการก่อสร้างทั้งหมด <span class="title-year-badge" id="titleYearBadge">ปี 2569</span></h1>
                     <div class="stats-cards">
-                        <div class="card stat-card" onclick="filterByStatus('all')" style="cursor: pointer;" title="คลิกเพื่อดูทั้งหมด">
+                        <div class="card stat-card active" data-status-filter="all" onclick="filterByStatus('all')" style="cursor: pointer;" title="คลิกเพื่อดูทั้งหมด">
                             <div class="stat-icon" style="background: rgba(116, 44, 129, 0.1); color: var(--pea-purple);"><i class="fa-solid fa-building"></i></div>
                             <div class="stat-info">
                                 <h3>โครงการทั้งหมด</h3>
                                 <p id="statTotalProjects">0 โครงการ</p>
                             </div>
                         </div>
-                        <div class="card stat-card" onclick="filterByStatus('อยู่ระหว่างก่อสร้าง')" style="cursor: pointer;" title="คลิกเพื่อดูโครงการอยู่ระหว่างก่อสร้าง">
+                        <div class="card stat-card" data-status-filter="อยู่ระหว่างก่อสร้าง" onclick="filterByStatus('อยู่ระหว่างก่อสร้าง')" style="cursor: pointer;" title="คลิกเพื่อดูโครงการอยู่ระหว่างก่อสร้าง">
                             <div class="stat-icon" style="background: rgba(46, 204, 113, 0.12); color: #27ae60;"><i class="fa-solid fa-spinner"></i></div>
                             <div class="stat-info">
                                 <h3>อยู่ระหว่างก่อสร้าง</h3>
                                 <p id="statActiveProjects">0 โครงการ</p>
                             </div>
                         </div>
-                        <div class="card stat-card" onclick="filterByStatus('อยู่ระหว่างออกแบบประมาณการ')" style="cursor: pointer;" title="คลิกเพื่อดูโครงการออกแบบประมาณการ">
+                        <div class="card stat-card" data-status-filter="อยู่ระหว่างออกแบบประมาณการ" onclick="filterByStatus('อยู่ระหว่างออกแบบประมาณการ')" style="cursor: pointer;" title="คลิกเพื่อดูโครงการออกแบบประมาณการ">
                             <div class="stat-icon" style="background: rgba(155, 89, 182, 0.12); color: #8e44ad;"><i class="fa-solid fa-pen-ruler"></i></div>
                             <div class="stat-info">
                                 <h3>ออกแบบประมาณการ</h3>
                                 <p id="statDesignProjects">0 โครงการ</p>
                             </div>
                         </div>
-                        <div class="card stat-card" onclick="filterByStatus('รองบประมาณ')" style="cursor: pointer;" title="คลิกเพื่อดูโครงการรองบประมาณ">
+                        <div class="card stat-card" data-status-filter="รองบประมาณ" onclick="filterByStatus('รองบประมาณ')" style="cursor: pointer;" title="คลิกเพื่อดูโครงการรองบประมาณ">
                             <div class="stat-icon" style="background: rgba(243, 156, 18, 0.12); color: #e67e22;"><i class="fa-solid fa-file-invoice-dollar"></i></div>
                             <div class="stat-info">
                                 <h3>รองบประมาณ</h3>
                                 <p id="statBudgetProjects">0 โครงการ</p>
                             </div>
                         </div>
-                        <div class="card stat-card" onclick="filterByStatus('อยู่ระหว่างจัดจ้าง')" style="cursor: pointer;" title="คลิกเพื่อดูโครงการอยู่ระหว่างจัดจ้าง">
+                        <div class="card stat-card" data-status-filter="อยู่ระหว่างจัดจ้าง" onclick="filterByStatus('อยู่ระหว่างจัดจ้าง')" style="cursor: pointer;" title="คลิกเพื่อดูโครงการอยู่ระหว่างจัดจ้าง">
                             <div class="stat-icon" style="background: rgba(241, 196, 15, 0.15); color: #d4ac0d;"><i class="fa-solid fa-file-signature"></i></div>
                             <div class="stat-info">
                                 <h3>อยู่ระหว่างจัดจ้าง</h3>
                                 <p id="statProcurementProjects">0 โครงการ</p>
                             </div>
                         </div>
-                        <div class="card stat-card" onclick="filterByStatus('แล้วเสร็จ')" style="cursor: pointer;" title="คลิกเพื่อดูโครงการแล้วเสร็จ">
+                        <div class="card stat-card" data-status-filter="แล้วเสร็จ" onclick="filterByStatus('แล้วเสร็จ')" style="cursor: pointer;" title="คลิกเพื่อดูโครงการแล้วเสร็จ">
                             <div class="stat-icon" style="background: rgba(52, 152, 219, 0.12); color: #2980b9;"><i class="fa-solid fa-check-double"></i></div>
                             <div class="stat-info">
                                 <h3>แล้วเสร็จ</h3>
@@ -1987,7 +1990,7 @@
                     <div class="manual-hero card">
                         <div class="manual-hero-content">
                             <div class="manual-hero-badge">
-                                <i class="fa-solid fa-bolt"></i> การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.1
+                                <i class="fa-solid fa-bolt"></i> การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.3
                             </div>
                             <h1 class="manual-hero-title">
                                 <i class="fa-solid fa-book-open" style="color: var(--pea-gold);"></i> คู่มือการใช้งานระบบติดตามงานก่อสร้างสถานีไฟฟ้า
@@ -2057,7 +2060,7 @@
                                         <i class="fa-solid fa-award"></i> เอกสารมาตรฐานคู่มือการปฏิบัติงานฉบับทางการ
                                     </div>
                                     <h1 class="manual-cover-title">คู่มือการใช้งานระบบติดตามงานก่อสร้าง<br>สถานีไฟฟ้าและระบบสายส่ง 115 kV</h1>
-                                    <div class="manual-cover-subtitle">PEA Construction Tracking System (PCTS v8.1)</div>
+                                    <div class="manual-cover-subtitle">PEA Construction Tracking System (PCTS v8.3)</div>
                                     <p class="manual-cover-desc">
                                         คู่มือแนะนำสถาปัตยกรรมระบบ ฟังก์ชันการติดตามความก้าวหน้าโครงการแบบเรียลไทม์ การวิเคราะห์กราฟ S-Curve & WBS, การบันทึกผลงานภาคสนามพร้อมประทับลายน้ำมาตรฐาน กฟภ., การลงนามดิจิทัล 3 ฝ่าย, ระบบจำลองสัญญาค่าปรับและขอขยายเวลา (EOT Simulator) และการติดตั้งใช้งานแอปพลิเคชันมือถือ (PWA) ครบวงจร
                                     </p>
@@ -2108,7 +2111,7 @@
                                 </div>
 
                                 <div class="manual-cover-meta-footer">
-                                    <div class="meta-item"><i class="fa-solid fa-code-branch"></i> เวอร์ชันระบบ: <strong>PCTS v8.1</strong></div>
+                                    <div class="meta-item"><i class="fa-solid fa-code-branch"></i> เวอร์ชันระบบ: <strong>PCTS v8.3</strong></div>
                                     <div class="meta-item"><i class="fa-solid fa-calendar-days"></i> มีนาคม 2569</div>
                                     <div class="meta-item"><i class="fa-solid fa-building-circle-check"></i> แผนกพัฒนาระบบเทคโนโลยีก่อสร้างสถานีไฟฟ้า</div>
                                 </div>
@@ -2123,7 +2126,7 @@
                                         <i class="fa-solid fa-bolt" style="color: var(--pea-gold);"></i>
                                         <span>การไฟฟ้าส่วนภูมิภาค &bull; PROVINCIAL ELECTRICITY AUTHORITY</span>
                                     </div>
-                                    <div class="manual-a4-doc-name">ระบบติดตามงานก่อสร้างสถานีไฟฟ้า (PCTS v8.1) &mdash; คู่มือการใช้งาน</div>
+                                    <div class="manual-a4-doc-name">ระบบติดตามงานก่อสร้างสถานีไฟฟ้า (PCTS v8.3) &mdash; คู่มือการใช้งาน</div>
                                 </div>
                                 <div class="manual-a4-header-right">
                                     <span class="manual-a4-chapter-badge">บทที่ 1 / 6 &bull; หน้า A4</span>
@@ -2132,13 +2135,13 @@
 
                             <div class="manual-chapter-header">
                                 <h2><i class="fa-solid fa-shield-halved" style="color: var(--pea-purple);"></i> บทที่ 1: ภาพรวมระบบและระดับสิทธิ์การเข้าใช้งาน</h2>
-                                <p>แนะนำสถาปัตยกรรมระบบ PCTS v8.1 และการแบ่งระดับสิทธิ์ความปลอดภัย</p>
+                                <p>แนะนำสถาปัตยกรรมระบบ PCTS v8.3 และการแบ่งระดับสิทธิ์ความปลอดภัย</p>
                             </div>
 
                             <div class="manual-section-box">
                                 <h3><i class="fa-solid fa-circle-info" style="color: #2980b9;"></i> วัตถุประสงค์ของระบบ</h3>
                                 <p>
-                                    ระบบ <strong>PCTS (PEA Construction Tracking System v8.1)</strong> พัฒนาขึ้นเพื่อเป็นเครื่องมือกลางสำหรับวิศวกร, ผู้ควบคุมงาน, คณะกรรมการตรวจรับ และผู้บริหาร ในการติดตามความก้าวหน้าโครงการก่อสร้างสถานีไฟฟ้าและระบบสายส่ง 115 kV แบบเรียลไทม์ ใช้งานได้อย่างมีประสิทธิภาพทั้งผ่าน Mobile, Tablet และ PC พร้อมระบบรายงานความก้าวหน้าภาคสนามประทับตราและข้อมูลผู้ตรวจงานอัตโนมัติ การวิเคราะห์เส้นกราฟ S-Curve พร้อม KPI และการจำลองสัญญาค่าปรับ EOT ครบวงจร
+                                    ระบบ <strong>PCTS (PEA Construction Tracking System v8.3)</strong> พัฒนาขึ้นเพื่อเป็นเครื่องมือกลางสำหรับวิศวกร, ผู้ควบคุมงาน, คณะกรรมการตรวจรับ และผู้บริหาร ในการติดตามความก้าวหน้าโครงการก่อสร้างสถานีไฟฟ้าและระบบสายส่ง 115 kV แบบเรียลไทม์ ใช้งานได้อย่างมีประสิทธิภาพทั้งผ่าน Mobile, Tablet และ PC พร้อมระบบรายงานความก้าวหน้าภาคสนามประทับตราและข้อมูลผู้ตรวจงานอัตโนมัติ การวิเคราะห์เส้นกราฟ S-Curve พร้อม KPI และการจำลองสัญญาค่าปรับ EOT ครบวงจร
                                 </p>
                             </div>
 
@@ -2195,7 +2198,7 @@
 
                             <div class="manual-a4-footer">
                                 <span>สายงานระบบส่งและจำหน่าย &bull; แผนกพัฒนาระบบเทคโนโลยีก่อสร้างสถานีไฟฟ้า</span>
-                                <span>PCTS v8.1 &bull; เอกสารคู่มือมาตรฐานขนาด A4</span>
+                                <span>PCTS v8.3 &bull; เอกสารคู่มือมาตรฐานขนาด A4</span>
                             </div>
                         </div>
 
@@ -2207,7 +2210,7 @@
                                         <i class="fa-solid fa-bolt" style="color: var(--pea-gold);"></i>
                                         <span>การไฟฟ้าส่วนภูมิภาค &bull; PROVINCIAL ELECTRICITY AUTHORITY</span>
                                     </div>
-                                    <div class="manual-a4-doc-name">ระบบติดตามงานก่อสร้างสถานีไฟฟ้า (PCTS v8.1) &mdash; คู่มือการใช้งาน</div>
+                                    <div class="manual-a4-doc-name">ระบบติดตามงานก่อสร้างสถานีไฟฟ้า (PCTS v8.3) &mdash; คู่มือการใช้งาน</div>
                                 </div>
                                 <div class="manual-a4-header-right">
                                     <span class="manual-a4-chapter-badge">บทที่ 2 / 6 &bull; หน้า A4</span>
@@ -2291,7 +2294,7 @@
 
                             <div class="manual-a4-footer">
                                 <span>สายงานระบบส่งและจำหน่าย &bull; แผนกพัฒนาระบบเทคโนโลยีก่อสร้างสถานีไฟฟ้า</span>
-                                <span>PCTS v8.1 &bull; เอกสารคู่มือมาตรฐานขนาด A4</span>
+                                <span>PCTS v8.3 &bull; เอกสารคู่มือมาตรฐานขนาด A4</span>
                             </div>
                         </div>
 
@@ -2303,7 +2306,7 @@
                                         <i class="fa-solid fa-bolt" style="color: var(--pea-gold);"></i>
                                         <span>การไฟฟ้าส่วนภูมิภาค &bull; PROVINCIAL ELECTRICITY AUTHORITY</span>
                                     </div>
-                                    <div class="manual-a4-doc-name">ระบบติดตามงานก่อสร้างสถานีไฟฟ้า (PCTS v8.1) &mdash; คู่มือการใช้งาน</div>
+                                    <div class="manual-a4-doc-name">ระบบติดตามงานก่อสร้างสถานีไฟฟ้า (PCTS v8.3) &mdash; คู่มือการใช้งาน</div>
                                 </div>
                                 <div class="manual-a4-header-right">
                                     <span class="manual-a4-chapter-badge">บทที่ 3 / 6 &bull; หน้า A4</span>
@@ -2435,7 +2438,7 @@
 
                             <div class="manual-a4-footer">
                                 <span>สายงานระบบส่งและจำหน่าย &bull; แผนกพัฒนาระบบเทคโนโลยีก่อสร้างสถานีไฟฟ้า</span>
-                                <span>PCTS v8.1 &bull; เอกสารคู่มือมาตรฐานขนาด A4</span>
+                                <span>PCTS v8.3 &bull; เอกสารคู่มือมาตรฐานขนาด A4</span>
                             </div>
                         </div>
 
@@ -2447,7 +2450,7 @@
                                         <i class="fa-solid fa-bolt" style="color: var(--pea-gold);"></i>
                                         <span>การไฟฟ้าส่วนภูมิภาค &bull; PROVINCIAL ELECTRICITY AUTHORITY</span>
                                     </div>
-                                    <div class="manual-a4-doc-name">ระบบติดตามงานก่อสร้างสถานีไฟฟ้า (PCTS v8.1) &mdash; คู่มือการใช้งาน</div>
+                                    <div class="manual-a4-doc-name">ระบบติดตามงานก่อสร้างสถานีไฟฟ้า (PCTS v8.3) &mdash; คู่มือการใช้งาน</div>
                                 </div>
                                 <div class="manual-a4-header-right">
                                     <span class="manual-a4-chapter-badge">บทที่ 4 / 6 &bull; หน้า A4</span>
@@ -2478,9 +2481,9 @@
                             </div>
 
                             <div class="manual-section-box mt-3">
-                                <h3><i class="fa-solid fa-stamp" style="color: #27ae60;"></i> 2. ระบบประทับลายน้ำมาตรฐาน กฟภ. อัตโนมัติ (Watermark Engine v8.1)</h3>
+                                <h3><i class="fa-solid fa-stamp" style="color: #27ae60;"></i> 2. ระบบประทับลายน้ำมาตรฐาน กฟภ. อัตโนมัติ (Watermark Engine v8.3)</h3>
                                 <p>
-                                    เมื่ออัปโหลดรูปภาพผ่านระบบรายงานความก้าวหน้า หรือระบบ Punch List ระบบจะประมวลผลผ่าน <strong>Watermark Engine v8.1</strong> โดยอัตโนมัติ:
+                                    เมื่ออัปโหลดรูปภาพผ่านระบบรายงานความก้าวหน้า หรือระบบ Punch List ระบบจะประมวลผลผ่าน <strong>Watermark Engine v8.3</strong> โดยอัตโนมัติ:
                                 </p>
                                 <ul class="manual-bullet-list">
                                     <li><strong>ตราสัญลักษณ์และสังกัด กฟภ.:</strong> ป้าย Badge ตราสัญลักษณ์ กฟภ. สีม่วง-ทอง และชื่อสถานีไฟฟ้า/โครงการที่รับผิดชอบ (ตัดคำว่า 'ลายน้ำมาตรฐาน กฟภ.' ออก เพื่อความกระชับ สวยงาม และเป็นทางการ)</li>
@@ -2518,7 +2521,7 @@
 
                             <div class="manual-a4-footer">
                                 <span>สายงานระบบส่งและจำหน่าย &bull; แผนกพัฒนาระบบเทคโนโลยีก่อสร้างสถานีไฟฟ้า</span>
-                                <span>PCTS v8.1 &bull; เอกสารคู่มือมาตรฐานขนาด A4</span>
+                                <span>PCTS v8.3 &bull; เอกสารคู่มือมาตรฐานขนาด A4</span>
                             </div>
                         </div>
 
@@ -2530,7 +2533,7 @@
                                         <i class="fa-solid fa-bolt" style="color: var(--pea-gold);"></i>
                                         <span>การไฟฟ้าส่วนภูมิภาค &bull; PROVINCIAL ELECTRICITY AUTHORITY</span>
                                     </div>
-                                    <div class="manual-a4-doc-name">ระบบติดตามงานก่อสร้างสถานีไฟฟ้า (PCTS v8.1) &mdash; คู่มือการใช้งาน</div>
+                                    <div class="manual-a4-doc-name">ระบบติดตามงานก่อสร้างสถานีไฟฟ้า (PCTS v8.3) &mdash; คู่มือการใช้งาน</div>
                                 </div>
                                 <div class="manual-a4-header-right">
                                     <span class="manual-a4-chapter-badge">บทที่ 5 / 6 &bull; หน้า A4</span>
@@ -2575,7 +2578,7 @@
 
                             <div class="manual-a4-footer">
                                 <span>สายงานระบบส่งและจำหน่าย &bull; แผนกพัฒนาระบบเทคโนโลยีก่อสร้างสถานีไฟฟ้า</span>
-                                <span>PCTS v8.1 &bull; เอกสารคู่มือมาตรฐานขนาด A4</span>
+                                <span>PCTS v8.3 &bull; เอกสารคู่มือมาตรฐานขนาด A4</span>
                             </div>
                         </div>
 
@@ -2587,7 +2590,7 @@
                                         <i class="fa-solid fa-bolt" style="color: var(--pea-gold);"></i>
                                         <span>การไฟฟ้าส่วนภูมิภาค &bull; PROVINCIAL ELECTRICITY AUTHORITY</span>
                                     </div>
-                                    <div class="manual-a4-doc-name">ระบบติดตามงานก่อสร้างสถานีไฟฟ้า (PCTS v8.1) &mdash; คู่มือการใช้งาน</div>
+                                    <div class="manual-a4-doc-name">ระบบติดตามงานก่อสร้างสถานีไฟฟ้า (PCTS v8.3) &mdash; คู่มือการใช้งาน</div>
                                 </div>
                                 <div class="manual-a4-header-right">
                                     <span class="manual-a4-chapter-badge">บทที่ 6 / 6 &bull; หน้า A4</span>
@@ -2691,7 +2694,7 @@
                                     </div>
                                     <div class="manual-list-item">
                                         <strong>3. ลายน้ำในระบบรายงานความก้าวหน้าประกอบด้วยข้อมูลอะไรบ้าง และทำไมไม่ระบุพิกัด GPS?</strong><br>
-                                        <em>คำตอบ:</em> ลายน้ำมาตรฐาน กฟภ. v8.1 จะประทับตราสัญลักษณ์ กฟภ., ชื่อสถานีไฟฟ้า, วันที่-เวลาทางการไทย, รหัสพนักงาน, ชื่อ-นามสกุล และตำแหน่งทางราชการที่ดึงจากวงเล็บท้ายชื่ออัตโนมัติ โดยไม่ระบุพิกัด GPS เพื่อความยืดหยุ่นสูงสุดในการปฏิบัติงาน ให้ผู้ควบคุมงานสามารถนำภาพถ่ายมาบันทึกรายงานได้ทั้งจากในไซต์งานก่อสร้าง นอกสถานที่ หรือจากสำนักงาน
+                                        <em>คำตอบ:</em> ลายน้ำมาตรฐาน กฟภ. v8.3 จะประทับตราสัญลักษณ์ กฟภ., ชื่อสถานีไฟฟ้า, วันที่-เวลาทางการไทย, รหัสพนักงาน, ชื่อ-นามสกุล และตำแหน่งทางราชการที่ดึงจากวงเล็บท้ายชื่ออัตโนมัติ โดยไม่ระบุพิกัด GPS เพื่อความยืดหยุ่นสูงสุดในการปฏิบัติงาน ให้ผู้ควบคุมงานสามารถนำภาพถ่ายมาบันทึกรายงานได้ทั้งจากในไซต์งานก่อสร้าง นอกสถานที่ หรือจากสำนักงาน
                                     </div>
                                     <div class="manual-list-item">
                                         <strong>4. คลิกดูภาพในรายงานความก้าวหน้าแล้วขยายเต็มจอได้อย่างไร มี Scroll bar หรือไม่?</strong><br>
@@ -2710,7 +2713,7 @@
 
                             <div class="manual-a4-footer">
                                 <span>สายงานระบบส่งและจำหน่าย &bull; แผนกพัฒนาระบบเทคโนโลยีก่อสร้างสถานีไฟฟ้า</span>
-                                <span>PCTS v8.1 &bull; เอกสารคู่มือมาตรฐานขนาด A4</span>
+                                <span>PCTS v8.3 &bull; เอกสารคู่มือมาตรฐานขนาด A4</span>
                             </div>
                         </div>
                     </div>
@@ -3652,6 +3655,9 @@
                                 <button type="button" class="empw-btn empw-btn-outline" onclick="window.EmployeeWork.openAddStaffModal()">
                                     <i class="fa-solid fa-user-plus" style="color: #742c81;"></i> เพิ่มรายชื่อพนักงาน
                                 </button>
+                                <button type="button" class="empw-btn empw-btn-outline" onclick="window.EmployeeWork.openRlsSetupModal()" title="ดูและคัดลอกคำสั่งตั้งค่าความปลอดภัยฐานข้อมูล Supabase RLS สำหรับปี 2570">
+                                    <i class="fa-solid fa-shield-halved" style="color: #d97706;"></i> ความปลอดภัย RLS
+                                </button>
                             </div>
                         </div>
 
@@ -3668,7 +3674,7 @@
                                 </button>
                             </div>
                             <div class="empw-table-wrap">
-                                <table class="empw-table">
+                                <table class="empw-table empw-logs-table">
                                     <thead>
                                         <tr>
                                             <th class="num-center" style="width: 50px;">ลำดับ</th>
@@ -3737,7 +3743,7 @@
                             </div>
 
                             <div class="empw-table-wrap">
-                                <table class="empw-table">
+                                <table class="empw-table empw-logs-table">
                                     <thead>
                                         <tr>
                                             <th class="num-center" style="width: 48px;">ลำดับ</th>
@@ -5319,6 +5325,7 @@
         <button type="button" class="mobile-nav-item" id="btnMobileNavReport" onclick="window.mobileNavSwitch('report')" style="display: none;" title="รายงานความก้าวหน้าหน้างาน">
             <div class="mobile-nav-icon-box">
                 <i class="fa-solid fa-clipboard-list"></i>
+                <span class="mobile-nav-pending-dot" id="mobileEmpWorkPendingDot"></span>
             </div>
             <span class="mobile-nav-label">รายงานงาน</span>
         </button>
@@ -5425,8 +5432,23 @@
                         <i class="fa-solid fa-file-pen"></i>
                     </div>
                     <div class="sheet-action-info">
-                        <div class="sheet-action-title">ฟอร์มบันทึกความก้าวหน้า</div>
-                        <div class="sheet-action-desc">เลือกโครงการ/เสา กรอก % ผลงาน และตรวจคิวรูปภาพ</div>
+                        <div class="sheet-action-title">ฟอร์มบันทึกความก้าวหน้าโครงการ</div>
+                        <div class="sheet-action-desc">เลือกโครงการ กรอก % ผลงาน และตรวจคิวรูปภาพหน้างาน</div>
+                    </div>
+                    <i class="fa-solid fa-chevron-right sheet-action-arrow"></i>
+                </button>
+
+                <!-- บันทึกผลงานพนักงาน (Admin & Editor Only) -->
+                <button type="button" class="sheet-action-card sheet-action-empwork role-editor" onclick="window.openMobileEmployeeWork(true)">
+                    <div class="sheet-action-icon">
+                        <i class="fa-solid fa-user-check"></i>
+                    </div>
+                    <div class="sheet-action-info">
+                        <div class="sheet-action-title">
+                            บันทึกผลงานพนักงาน
+                            <span class="sheet-badge-tag">LINE แจ้งเตือน</span>
+                        </div>
+                        <div class="sheet-action-desc">รายงานผลงานรายบุคคลพร้อมถ่าย/แนบรูปภาพ ส่งให้ Admin อนุมัติ</div>
                     </div>
                     <i class="fa-solid fa-chevron-right sheet-action-arrow"></i>
                 </button>
@@ -6002,6 +6024,8 @@
 
     <!-- Global Thai B.E. Date Formatter & Date Picker Enhancer (วัน/เดือน/ปี พ.ศ.) -->
     <script src="thai-date.js?v=1"></script>
+    <!-- Field Form Auto-Save Draft Engine (#editorForm & #empwWorkForm) -->
+    <script src="draft-autosave.js?v=1"></script>
     <!-- PEA LINE Broadcast & Group Notification Engine (ผจส.กรย.(ก3)) -->
     <script src="line-notifier.js?v=2"></script>
 
@@ -6025,22 +6049,22 @@
 
     <!-- PSCTM Transmission & Substations Dashboard Engine -->
     <script src="psctm-supabase-config.js?v=4"></script>
-    <script src="psctm-storage.js?v=8"></script>
+    <script src="psctm-storage.js?v=9"></script>
     <script src="psctm-validator.js?v=3"></script>
     <script src="psctm-parser.js?v=4"></script>
     <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
     <script src="psctm-dashboard.js?v=24"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=41"></script>
+    <script src="app.js?v=43"></script>
     <script src="pdf-report.js?v=6"></script>
     <script src="admin-users.js?v=3"></script>
     <script src="disbursement.js?v=3"></script>
     <script src="ai-chat.js?v=3"></script>
     <script src="work-report.js?v=8"></script>
     <script src="clsd-closing.js?v=8"></script>
-    <script src="employee-work.js?v=6"></script>
-    <script src="mobile-nav.js?v=3"></script>
+    <script src="employee-work.js?v=7"></script>
+    <script src="mobile-nav.js?v=5"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {
             window.addEventListener('load', () => {

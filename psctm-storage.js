@@ -26,6 +26,9 @@ window.DashboardStorage = (function () {
 
   // ------------------------------------------------------------- Supabase Client
   function getSupabase() {
+    if (window.db && typeof window.db.from === 'function') {
+      return window.db;
+    }
     if (supabaseClient) return supabaseClient;
     if (window.supabase && window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.url && window.SUPABASE_CONFIG.anonKey) {
       try {
@@ -33,7 +36,7 @@ window.DashboardStorage = (function () {
           window.SUPABASE_CONFIG.url,
           window.SUPABASE_CONFIG.anonKey,
           {
-            auth: { persistSession: false }
+            auth: { persistSession: true }
           }
         );
       } catch (err) {

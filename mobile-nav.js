@@ -158,6 +158,9 @@
                 edProjSelect.value = window.currentProjectViewData.id;
                 edProjSelect.dispatchEvent(new Event('change'));
             }
+            if (window.PCTSDraftManager && typeof window.PCTSDraftManager.restoreEditorDraft === 'function') {
+                setTimeout(() => window.PCTSDraftManager.restoreEditorDraft(), 80);
+            }
         } else if (targetId === 'psctm-dashboard-view') {
             if (typeof window.renderPsctmDashboard === 'function') {
                 window.renderPsctmDashboard();
@@ -201,7 +204,7 @@
         const secId = activeSec ? activeSec.id : '';
         const isViewer = (btnProjects && btnProjects.style.display !== 'none');
 
-        if (secId === 'editor-view') {
+        if (secId === 'editor-view' || secId === 'employee-work-view') {
             if (btnReport) btnReport.classList.add('active');
         } else if (secId === 'admin-view') {
             if (btnAdmin) btnAdmin.classList.add('active');
@@ -268,6 +271,22 @@
             const edForm = document.getElementById('editorFormCard') || document.getElementById('editor-view');
             if (edForm) edForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }, 100);
+    };
+
+    // Jump to Employee Work Performance Form (Admin & Editor only)
+    window.openMobileEmployeeWork = function (openAddModal = false) {
+        window.closeMobileUploadSheet();
+        const effRole = String(window.currentRole || window.authenticatedRole || 'viewer').toLowerCase();
+        if (effRole !== 'admin' && effRole !== 'editor') return;
+        window.switchToViewSection('employee-work-view');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (openAddModal) {
+            setTimeout(() => {
+                if (window.EmployeeWork && typeof window.EmployeeWork.openAddWorkModal === 'function') {
+                    window.EmployeeWork.openAddWorkModal();
+                }
+            }, 180);
+        }
     };
 
     // 6. Personal Profile Modal / Bottom Sheet

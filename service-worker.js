@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pcts-pea-v8.1-cache';
+const CACHE_NAME = 'pcts-pea-v8.3-cache';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const STATIC_ASSETS = [
   './employee-work.css',
   './lazy-libs.js',
   './thai-date.js',
+  './draft-autosave.js',
   './line-notifier.js',
   './app.js',
   './clsd-closing.js',

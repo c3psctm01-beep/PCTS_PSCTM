@@ -181,7 +181,7 @@
         if (window.supabase && typeof window.supabase.createClient === 'function' && cfg && cfg.url && cfg.anonKey) {
             try {
                 empwSb = window.supabase.createClient(cfg.url, cfg.anonKey, {
-                    auth: { persistSession: false }
+                    auth: { persistSession: true }
                 });
             } catch (err) {
                 console.warn('[EmployeeWork] Main Supabase client init error:', err);
@@ -796,13 +796,73 @@
 
     function updateSidebarBadge() {
         const badge = el('badgeEmpWorkCount');
-        if (!badge) return;
+        const pendingBadge = el('badgeEmpWorkPending');
+        const mobileDot = el('mobileEmpWorkPendingDot');
         const yr = state.selectedYear;
-        const visibleApproved = allReports.filter(r => isReportVisibleToCurrentUser(r) && isApprovedWork(r));
-        const count = (yr && yr !== 'all')
-            ? visibleApproved.filter(r => getDateYearBeAndQuarter(r.work_date).yearBe === yr).length
-            : visibleApproved.length;
-        badge.textContent = count;
+
+        if (badge) {
+            const visibleApproved = allReports.filter(r => isReportVisibleToCurrentUser(r) && isApprovedWork(r));
+            const count = (yr && yr !== 'all')
+                ? visibleApproved.filter(r => getDateYearBeAndQuarter(r.work_date).yearBe === yr).length
+                : visibleApproved.length;
+            badge.textContent = count;
+        }
+
+        // Separate Amber Pending-Approval / Red Rejected Badge on Sidebar & Mobile Nav
+        if (!canAccessEmpWork()) {
+            if (pendingBadge) pendingBadge.style.display = 'none';
+            if (mobileDot) mobileDot.style.display = 'none';
+            return;
+        }
+
+        if (isAdminRole()) {
+            const pendingAll = allReports.filter(r => r.status === 'pending').length;
+            if (pendingBadge) {
+                if (pendingAll > 0) {
+                    pendingBadge.textContent = `รอ ${pendingAll}`;
+                    pendingBadge.className = 'sidebar-pending-badge';
+                    pendingBadge.title = `มีรายงานผลงานรออนุมัติ ${pendingAll} รายการ (คลิกเพื่อตรวจสอบและอนุมัติทันที)`;
+                    pendingBadge.style.display = 'inline-flex';
+                } else {
+                    pendingBadge.style.display = 'none';
+                }
+            }
+            if (mobileDot) {
+                if (pendingAll > 0) {
+                    mobileDot.textContent = pendingAll > 99 ? '99+' : String(pendingAll);
+                    mobileDot.style.display = 'inline-flex';
+                } else {
+                    mobileDot.style.display = 'none';
+                }
+            }
+        } else {
+            const myReports = allReports.filter(isReportVisibleToCurrentUser);
+            const myRejected = myReports.filter(r => r.status === 'rejected').length;
+            const myPending = myReports.filter(r => r.status === 'pending').length;
+            if (pendingBadge) {
+                if (myRejected > 0) {
+                    pendingBadge.textContent = `แก้ไข ${myRejected}`;
+                    pendingBadge.className = 'sidebar-pending-badge is-rejected';
+                    pendingBadge.title = `มีรายการส่งกลับให้แก้ไข ${myRejected} รายการ`;
+                    pendingBadge.style.display = 'inline-flex';
+                } else if (myPending > 0) {
+                    pendingBadge.textContent = `รอ ${myPending}`;
+                    pendingBadge.className = 'sidebar-pending-badge';
+                    pendingBadge.title = `รอ Admin อนุมัติ ${myPending} รายการ`;
+                    pendingBadge.style.display = 'inline-flex';
+                } else {
+                    pendingBadge.style.display = 'none';
+                }
+            }
+            if (mobileDot) {
+                if (myRejected > 0) {
+                    mobileDot.textContent = String(myRejected);
+                    mobileDot.style.display = 'inline-flex';
+                } else {
+                    mobileDot.style.display = 'none';
+                }
+            }
+        }
     }
 
     // --------------------------------------------------------------------------
@@ -1258,25 +1318,25 @@
                 : '';
 
             return `
-                <tr>
-                    <td class="num-center">${i + 1}</td>
-                    <td style="white-space:nowrap;">
+                <tr class="empw-log-row status-row-${esc(st)}">
+                    <td class="num-center empw-td-idx" data-label="ลำดับ">${i + 1}</td>
+                    <td class="empw-td-date" data-label="วันที่ปฏิบัติงาน" style="white-space:nowrap;">
                         <span class="empw-badge empw-badge-q">${quarter}</span>
-                        <div style="font-weight:600;margin-top:3px;">${formatThaiShortDate(r.work_date)}</div>
+                        <div class="empw-date-val" style="font-weight:600;margin-top:3px;">${formatThaiShortDate(r.work_date)}</div>
                     </td>
-                    <td style="white-space:nowrap;">
+                    <td class="empw-td-emp" data-label="ผู้ปฏิบัติงาน" style="white-space:nowrap;">
                         <strong>${esc(empName)}</strong>
                         ${emp && emp.position ? `<div style="font-size:11px;color:var(--text-secondary);">${esc(emp.position)}</div>` : ''}
                     </td>
-                    <td style="min-width:190px;">
+                    <td class="empw-td-title" data-label="ชื่องาน / ภารกิจ" style="min-width:190px;">
                         <div style="font-weight:700;">${esc(r.title || '-')}</div>
                         ${autoTagHtml}
                     </td>
-                    <td><span class="empw-badge ${cat.badgeClass}">${esc(cat.shortLabel)}</span></td>
-                    <td style="min-width:130px;">${esc(r.location || '-')}</td>
-                    <td style="min-width:250px;max-width:390px;white-space:pre-wrap;word-break:break-word;font-size:12px;">${esc(detailText || '-')}${rejectNoteHtml}${photosHtml}${docsHtml}</td>
-                    <td class="num-center">${statusBadge}</td>
-                    <td class="num-center" style="white-space:nowrap;">
+                    <td class="empw-td-cat" data-label="ประเภทงาน"><span class="empw-badge ${cat.badgeClass}">${esc(cat.shortLabel)}</span></td>
+                    <td class="empw-td-loc" data-label="สถานที่" style="min-width:130px;">${esc(r.location || '-')}</td>
+                    <td class="empw-td-detail" data-label="รายละเอียด" style="min-width:250px;max-width:390px;white-space:pre-wrap;word-break:break-word;font-size:12px;">${esc(detailText || '-')}${rejectNoteHtml}${photosHtml}${docsHtml}</td>
+                    <td class="num-center empw-td-status" data-label="สถานะ">${statusBadge}</td>
+                    <td class="num-center empw-td-actions" data-label="จัดการ" style="white-space:nowrap;">
                         ${approveBtn}
                         ${rejectBtn}
                         ${editBtn}
@@ -1425,6 +1485,10 @@
         if (el('empwFormAttachments')) el('empwFormAttachments').value = '';
         if (el('empwCameraInput')) el('empwCameraInput').value = '';
 
+        if (window.PCTSDraftManager && typeof window.PCTSDraftManager.restoreEmpwDraft === 'function') {
+            window.PCTSDraftManager.restoreEmpwDraft();
+        }
+
         el('empwWorkModal')?.classList.add('show');
     }
 
@@ -1459,6 +1523,10 @@
         if (el('empwFormStatus')) el('empwFormStatus').value = isAdmin ? (r.status || 'approved') : 'pending';
         if (el('empwFormAttachments')) el('empwFormAttachments').value = '';
         if (el('empwCameraInput')) el('empwCameraInput').value = '';
+
+        if (window.PCTSDraftManager && typeof window.PCTSDraftManager.hideEmpwBanner === 'function') {
+            window.PCTSDraftManager.hideEmpwBanner();
+        }
 
         el('empwWorkModal')?.classList.add('show');
     }
@@ -1566,6 +1634,9 @@
             }
 
             modalQueuedFiles = [];
+            if (!editId && window.PCTSDraftManager && typeof window.PCTSDraftManager.clearEmpwDraft === 'function') {
+                window.PCTSDraftManager.clearEmpwDraft(false);
+            }
             el('empwWorkModal')?.classList.remove('show');
             renderAll();
             updateSyncBadge(true);
@@ -2391,6 +2462,97 @@
         renderDirectoryTab();
     }
 
+    async function openPendingDirect() {
+        if (!canAccessEmpWork()) return;
+        if (typeof window.switchToViewSection === 'function') {
+            window.switchToViewSection('employee-work-view');
+        }
+        await fetchCloudData(false);
+        if (isAdminRole()) {
+            state.selectedYear = 'all';
+            state.filterEmp = 'all';
+            state.filterStatus = 'pending';
+        } else {
+            const myRej = allReports.filter(r => isReportVisibleToCurrentUser(r) && r.status === 'rejected').length;
+            state.filterEmp = getCurrentLoggedEmployee().id;
+            state.filterStatus = myRej > 0 ? 'rejected' : 'pending';
+        }
+        renderAll();
+        if (el('empwFilterStatus')) el('empwFilterStatus').value = state.filterStatus;
+        switchTab('logs');
+        renderDirectoryTab();
+    }
+
+    async function openRlsSetupModal() {
+        if (!isAdminRole()) return;
+        let modal = document.getElementById('empwRlsSetupModal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'empwRlsSetupModal';
+            modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.62);backdrop-filter:blur(4px);z-index:10060;display:none;align-items:center;justify-content:center;padding:16px;';
+            modal.innerHTML = `
+                <div style="background:var(--card-bg,#ffffff);color:var(--text-main,#0f172a);width:100%;max-width:680px;border-radius:18px;box-shadow:0 24px 50px rgba(15,23,42,0.35);border:1px solid rgba(116,44,129,0.3);overflow:hidden;font-family:'Prompt','Sarabun',sans-serif;">
+                    <div style="background:linear-gradient(135deg,#4A1554,#742C81);color:#fff;padding:15px 20px;display:flex;align-items:center;justify-content:space-between;">
+                        <div style="display:flex;align-items:center;gap:10px;">
+                            <i class="fa-solid fa-shield-halved" style="font-size:21px;color:#FDE68A;"></i>
+                            <div>
+                                <div style="font-size:15px;font-weight:700;">ความปลอดภัยระดับฐานข้อมูล (Supabase RLS สำหรับปี 2570)</div>
+                                <div style="font-size:11.5px;opacity:0.9;">บังคับสิทธิ์ที่ PostgreSQL โดยตรง: Editor อ่าน/เขียนได้เฉพาะของตัวเอง และบังคับสถานะรออนุมัติเสมอ</div>
+                            </div>
+                        </div>
+                        <button type="button" id="empwRlsCloseBtn" style="background:rgba(255,255,255,0.2);border:none;color:#fff;width:30px;height:30px;border-radius:50%;cursor:pointer;font-size:15px;">&times;</button>
+                    </div>
+                    <div style="padding:16px 20px;max-height:78vh;overflow-y:auto;">
+                        <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.28);border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:12.5px;line-height:1.6;">
+                            <strong>สิ่งที่สคริปต์ RLS นี้ปกป้องที่ระดับฐานข้อมูล Supabase:</strong>
+                            <ul style="margin:6px 0 0 18px;padding:0;">
+                                <li><strong>หน้าแดชบอร์ดผู้บริหาร (Viewer):</strong> ยังคงเข้าดูภาพรวมโครงการได้โดยไม่ต้องล็อกอิน แต่ถูกบล็อกการดึงข้อมูลผลงานพนักงาน 100%</li>
+                                <li><strong>Editor:</strong> อ่านและบันทึกได้เฉพาะแถว Shard ของรหัสพนักงานตัวเองเท่านั้น และ Trigger ของ PostgreSQL จะบังคับสถานะเป็น <code>pending (รออนุมัติ)</code> อัตโนมัติ</li>
+                                <li><strong>Admin:</strong> อ่าน แก้ไข และอนุมัติผลงานได้ทุกคนตามปกติ</li>
+                            </ul>
+                        </div>
+                        <div style="font-size:12px;color:var(--text-secondary,#475569);margin-bottom:8px;">
+                            <i class="fa-solid fa-circle-info" style="color:#742C81;"></i> คัดลอกคำสั่ง SQL ด้านล่างไปวางในเมนู <strong>Supabase Dashboard &rarr; SQL Editor &rarr; Run</strong> (ไฟล์ต้นฉบับ: <code>supabase/rls_employee_work_2570.sql</code>)
+                        </div>
+                        <textarea id="empwRlsSqlTextarea" readonly style="width:100%;height:240px;box-sizing:border-box;font-family:Consolas,monospace;font-size:11.5px;padding:10px 12px;border-radius:10px;border:1px solid var(--border-color,#cbd5e1);background:#0f172a;color:#e2e8f0;resize:vertical;">กำลังโหลดไฟล์ SQL...</textarea>
+                        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+                            <button type="button" id="empwRlsCancelBtn" class="empw-btn empw-btn-outline">ปิด</button>
+                            <button type="button" id="empwRlsCopyBtn" class="empw-btn empw-btn-purple"><i class="fa-regular fa-copy"></i> คัดลอกคำสั่ง SQL ทั้งหมด</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+            const closeFn = () => { modal.style.display = 'none'; };
+            modal.addEventListener('click', (e) => { if (e.target === modal) closeFn(); });
+            modal.querySelector('#empwRlsCloseBtn').addEventListener('click', closeFn);
+            modal.querySelector('#empwRlsCancelBtn').addEventListener('click', closeFn);
+            modal.querySelector('#empwRlsCopyBtn').addEventListener('click', async () => {
+                const ta = modal.querySelector('#empwRlsSqlTextarea');
+                try {
+                    await navigator.clipboard.writeText(ta.value);
+                    notify('คัดลอกคำสั่ง SQL สำหรับตั้งค่า Supabase RLS เรียบร้อยแล้ว');
+                } catch (_) {
+                    ta.select();
+                    document.execCommand('copy');
+                    notify('คัดลอกคำสั่ง SQL เรียบร้อยแล้ว');
+                }
+            });
+        }
+        modal.style.display = 'flex';
+        const ta = modal.querySelector('#empwRlsSqlTextarea');
+        try {
+            const res = await fetch('./supabase/rls_employee_work_2570.sql', { cache: 'no-cache' });
+            if (res.ok) {
+                ta.value = await res.text();
+            } else {
+                ta.value = '-- กรุณาเปิดไฟล์ supabase/rls_employee_work_2570.sql ในโฟลเดอร์โปรเจกต์';
+            }
+        } catch (_) {
+            ta.value = '-- กรุณาเปิดไฟล์ supabase/rls_employee_work_2570.sql ในโฟลเดอร์โปรเจกต์';
+        }
+    }
+
     function onRoleChanged() {
         if (!canAccessEmpWork()) return;
         if (!isAdminRole()) {
@@ -2490,6 +2652,8 @@
         viewEmployeePending,
         viewEmployeeRejected,
         filterByStatus,
+        openPendingDirect,
+        openRlsSetupModal,
         openAddWorkModal,
         openEditWorkModal,
         openAddStaffModal,

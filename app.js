@@ -1088,6 +1088,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         const sidebar = document.getElementById('appSidebar');
         const backdrop = document.getElementById('sidebarBackdrop');
         if (!sidebar) return;
+
+        // Desktop / Large Tablet (>= 1025px): collapse/expand left sidebar smoothly for full-width workspace
+        if (window.innerWidth >= 1025 && open === undefined) {
+            document.body.classList.toggle('sidebar-collapsed');
+            setTimeout(() => {
+                window.dispatchEvent(new Event('resize'));
+            }, 280);
+            return;
+        }
+
         const shouldOpen = (open !== undefined) ? open : !sidebar.classList.contains('open');
         if (shouldOpen) {
             sidebar.classList.add('open');
@@ -2948,6 +2958,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     window.filterByStatus = function (status) {
         window.currentStatusFilter = status;
+        document.querySelectorAll('#dashboard-view .stat-card').forEach(card => {
+            const cardStatus = card.getAttribute('data-status-filter') || '';
+            card.classList.toggle('active', cardStatus === status);
+        });
         const title = document.getElementById('dashboardTableTitle');
         if (title) {
             if (status === 'all') {
@@ -2962,13 +2976,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.filterDashboard = function (type, event) {
         window.currentDashboardFilter = type;
 
-        // Handle tab styles
-        if (event && event.currentTarget) {
-            const tabs = event.currentTarget.parentElement.getElementsByClassName("tablinks");
-            for (let i = 0; i < tabs.length; i++) {
-                tabs[i].classList.remove("active");
-            }
-            event.currentTarget.classList.add("active");
+        // Handle tab styles (.filter-tab-btn and legacy .tablinks)
+        if (event && event.currentTarget && event.currentTarget.parentElement) {
+            const tabs = event.currentTarget.parentElement.querySelectorAll('.filter-tab-btn, .tablinks');
+            tabs.forEach(tb => tb.classList.remove('active'));
+            event.currentTarget.classList.add('active');
         }
 
         // Update Title
@@ -2997,7 +3009,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         let total = yearFilteredProjects.length;
         let completed = yearFilteredProjects.filter(p => p.status === 'แล้วเสร็จ').length;
         let active = yearFilteredProjects.filter(p => p.status === 'อยู่ระหว่างก่อสร้าง').length;
-        let design = yearFilteredProjects.filter(p => p.status === 'อยู่ระหว่างออกแบบประมาณการ').length;
+        let design = yearFilteredProjects.filter(p => p.status === 'อยู่ระหว่างออกแบบประมาณการ' || p.status === 'ออกแบบประมาณการ').length;
         let budget = yearFilteredProjects.filter(p => p.status === 'รองบประมาณ').length;
         let procurement = yearFilteredProjects.filter(p => p.status === 'อยู่ระหว่างจัดจ้าง').length;
 
@@ -3028,7 +3040,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Filter projects by status (from stat cards)
         if (window.currentStatusFilter && window.currentStatusFilter !== 'all') {
-            filteredProjects = filteredProjects.filter(p => p.status === window.currentStatusFilter);
+            filteredProjects = filteredProjects.filter(p => {
+                if (window.currentStatusFilter === 'อยู่ระหว่างออกแบบประมาณการ' || window.currentStatusFilter === 'ออกแบบประมาณการ') {
+                    return p.status === 'อยู่ระหว่างออกแบบประมาณการ' || p.status === 'ออกแบบประมาณการ';
+                }
+                return p.status === window.currentStatusFilter;
+            });
         }
 
         // Instant Search filter
@@ -5680,6 +5697,9 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
             }
 
             const lastProjectId = projectId;
+            if (window.PCTSDraftManager && typeof window.PCTSDraftManager.clearEditorDraft === 'function') {
+                window.PCTSDraftManager.clearEditorDraft(false);
+            }
             document.getElementById('editorForm').reset();
             if (typeof window.syncUploaderIdentityFields === 'function') {
                 window.syncUploaderIdentityFields(true);

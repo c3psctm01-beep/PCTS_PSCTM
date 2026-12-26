@@ -1665,6 +1665,280 @@
         background: rgba(239, 68, 68, 0.18);
         color: #dc2626;
     }
+
+    /* ---------------- 14. Multi-Device UI Polish, Collapsible Desktop Sidebar & Card Alignment (v8.2) ---------------- */
+
+    /* 14.1 Collapsible Left Sidebar on Desktop & Laptop (>= 1025px) */
+    @media (min-width: 1025px) {
+        .app-sidebar {
+            transition: width 0.26s cubic-bezier(0.16, 1, 0.3, 1), min-width 0.26s cubic-bezier(0.16, 1, 0.3, 1), transform 0.26s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+        }
+
+        .top-header .sidebar-toggle-btn {
+            display: inline-flex !important;
+            align-items: center;
+            justify-content: center;
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            border: 1px solid rgba(203, 213, 225, 0.85);
+            background: rgba(255, 255, 255, 0.9);
+            color: #475569;
+            cursor: pointer;
+            margin-right: 6px;
+            transition: all 0.18s ease;
+            flex-shrink: 0;
+        }
+
+        .top-header .sidebar-toggle-btn:hover {
+            border-color: var(--pea-royal);
+            color: var(--pea-royal);
+            background: rgba(116, 44, 129, 0.06);
+        }
+
+        [data-theme="dark"] .top-header .sidebar-toggle-btn {
+            background: rgba(30, 41, 59, 0.85);
+            border-color: rgba(71, 85, 105, 0.75);
+            color: #cbd5e1;
+        }
+
+        body.sidebar-collapsed .app-sidebar {
+            width: 0 !important;
+            min-width: 0 !important;
+            max-width: 0 !important;
+            overflow: hidden !important;
+            border-right: none !important;
+            opacity: 0;
+            pointer-events: none;
+        }
+    }
+
+    /* 14.2 Status KPI Strip (#dashboard-view): Never truncate titles + Active filter highlight */
+    #dashboard-view .stats-cards {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 16px;
+    }
+
+    @media (max-width: 1480px) and (min-width: 901px) {
+        #dashboard-view .stats-cards {
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        }
+    }
+
+    @media (max-width: 900px) and (min-width: 541px) {
+        #dashboard-view .stats-cards {
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+            gap: 10px !important;
+        }
+    }
+
+    #dashboard-view .stat-card .stat-info {
+        min-width: 0;
+        flex: 1;
+    }
+
+    #dashboard-view .stat-card .stat-info h3 {
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        line-height: 1.3 !important;
+        font-size: 12px !important;
+    }
+
+    #dashboard-view .stat-card.active {
+        border-color: var(--pea-royal) !important;
+        background: linear-gradient(180deg, rgba(116, 44, 129, 0.05) 0%, #ffffff 100%);
+        box-shadow: 0 0 0 2.5px rgba(116, 44, 129, 0.16), 0 10px 22px -6px rgba(116, 44, 129, 0.18) !important;
+    }
+
+    #dashboard-view .stat-card.active::before {
+        background: linear-gradient(90deg, var(--pea-royal), #a855f7, var(--pea-gold-bright)) !important;
+    }
+
+    [data-theme="dark"] #dashboard-view .stat-card.active {
+        background: linear-gradient(180deg, rgba(168, 85, 247, 0.16) 0%, #121B2E 100%) !important;
+        border-color: #a855f7 !important;
+        box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.28) !important;
+    }
+
+    /* 14.3 Uniform Row Baseline Alignment across Project Cards */
+    .project-cards-grid {
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 18px;
+        align-items: stretch;
+    }
+
+    .project-card .project-card-header {
+        align-items: flex-start;
+        align-content: flex-start;
+        min-height: 62px;
+    }
+
+    .project-card .project-card-title {
+        min-height: 43px;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+
+    .project-card .project-meta-grid {
+        min-height: 102px;
+        align-content: start;
+    }
+
+    /* 14.4 Clean Responsive 2-Zone Filter Toolbar */
+    .dashboard-controls-bar {
+        padding: 12px 16px;
+        border-radius: 16px;
+    }
+
+    @media (max-width: 1360px) and (min-width: 901px) {
+        .dashboard-controls-bar {
+            gap: 10px 12px;
+        }
+        .dashboard-controls-left {
+            flex: 1 1 100%;
+        }
+        .search-box-wrapper {
+            max-width: none;
+            flex: 1 1 240px;
+        }
+    }
+
+    /* 14.5 Tablet Landscape & Portrait Ergonomics (769px - 1099px) */
+    @media (max-width: 1099px) and (min-width: 769px) {
+        .content-area {
+            padding: 14px 16px 28px !important;
+        }
+
+        #psctm-dashboard-view .kpi-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 12px !important;
+        }
+
+        .empw-kpi-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        }
+
+        .project-cards-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 14px !important;
+        }
+    }
+
+    /* 14.6 Horizontal Scroll Affordance & Touch Table Polish */
+    .table-responsive,
+    .empw-table-wrap,
+    .clsd-table-wrap {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+    }
+
+    .sheet-action-empwork .sheet-action-icon {
+        background: linear-gradient(135deg, rgba(116, 44, 129, 0.14), rgba(147, 51, 234, 0.1)) !important;
+        color: #742C81 !important;
+    }
+
+    /* 14.7 Sidebar Pending Approval Badge, Mobile Nav Dot & Auto-Save Draft Bar (v8.3) */
+    .sidebar-pending-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 2px 7px;
+        margin-left: 4px;
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 700;
+        background: linear-gradient(135deg, #f59e0b, #d97706);
+        color: #ffffff !important;
+        box-shadow: 0 2px 8px rgba(245, 158, 11, 0.4);
+        cursor: pointer;
+        white-space: nowrap;
+        animation: peaPendingPulse 2.2s infinite;
+    }
+
+    .sidebar-pending-badge.is-rejected {
+        background: linear-gradient(135deg, #ef4444, #dc2626);
+        box-shadow: 0 2px 8px rgba(239, 68, 68, 0.42);
+    }
+
+    @keyframes peaPendingPulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.05); }
+    }
+
+    .mobile-nav-icon-box {
+        position: relative;
+    }
+
+    .mobile-nav-pending-dot {
+        position: absolute;
+        top: -4px;
+        right: -6px;
+        min-width: 17px;
+        height: 17px;
+        padding: 0 4px;
+        border-radius: 999px;
+        background: #f59e0b;
+        color: #ffffff;
+        font-size: 10px;
+        font-weight: 800;
+        line-height: 1;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        border: 1.5px solid #ffffff;
+        box-shadow: 0 2px 6px rgba(217, 119, 6, 0.45);
+    }
+
+    .pcts-draft-status-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+        border-radius: 10px;
+        background: rgba(16, 185, 129, 0.1);
+        border: 1px dashed rgba(16, 185, 129, 0.42);
+        color: #065f46;
+        font-size: 12px;
+    }
+
+    [data-theme="dark"] .pcts-draft-status-bar {
+        background: rgba(16, 185, 129, 0.16);
+        color: #6ee7b7;
+    }
+
+    .pcts-draft-status-left {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-weight: 600;
+    }
+
+    .pcts-draft-clear-btn {
+        background: transparent;
+        border: 1px solid rgba(16, 185, 129, 0.45);
+        color: inherit;
+        border-radius: 6px;
+        padding: 2px 8px;
+        font-size: 11px;
+        font-weight: 600;
+        font-family: inherit;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+
+    .pcts-draft-clear-btn:hover {
+        background: rgba(239, 68, 68, 0.14);
+        border-color: rgba(239, 68, 68, 0.45);
+        color: #dc2626;
+    }
 }
 
 @media print {

@@ -937,7 +937,46 @@
 
 @media (max-width: 768px) {
     .empw-hero {
-        padding: 16px;
+        padding: 15px 14px;
+        border-radius: 16px;
+    }
+    .empw-hero-actions {
+        width: 100%;
+    }
+    .empw-hero-actions .empw-btn,
+    .empw-hero-actions .empw-year-box {
+        flex: 1 1 calc(50% - 6px);
+        justify-content: center;
+    }
+    .empw-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+    .empw-kpi-card {
+        padding: 12px 13px;
+        border-radius: 14px;
+    }
+    .empw-kpi-val {
+        font-size: 1.2rem;
+    }
+    .empw-kpi-icon {
+        width: 36px;
+        height: 36px;
+        font-size: 15px;
+    }
+    .empw-quarter-pills {
+        width: 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 2px;
+        scrollbar-width: none;
+    }
+    .empw-quarter-pills::-webkit-scrollbar {
+        display: none;
+    }
+    .empw-q-pill {
+        flex-shrink: 0;
+        padding: 7px 13px;
     }
     .empw-form-grid,
     .empw-filter-bar {
@@ -950,5 +989,134 @@
     .empw-modal {
         border-radius: 20px 20px 0 0;
         max-height: 90dvh;
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+}
+
+@media (max-width: 400px) {
+    .empw-hero-actions .empw-btn,
+    .empw-hero-actions .empw-year-box {
+        flex: 1 1 100%;
+    }
+}
+
+/* ============================================================================
+ * Mobile Card View (<= 680px) for Employee Work Performance Table
+ * Eliminates horizontal table scrolling on smartphones!
+ * ============================================================================ */
+@media (max-width: 680px) {
+    .empw-logs-table,
+    .empw-logs-table tbody {
+        display: block;
+        width: 100%;
+    }
+
+    .empw-logs-table thead {
+        display: none;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        background: var(--bg-card, #ffffff);
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-left: 4px solid #742c81;
+        border-radius: 14px;
+        padding: 13px 14px;
+        margin-bottom: 12px;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+        position: relative;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row.status-row-pending {
+        border-left-color: #f59e0b;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row.status-row-rejected {
+        border-left-color: #ef4444;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row td {
+        display: block;
+        padding: 0 !important;
+        border: none !important;
+        text-align: left !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        white-space: normal !important;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row td.empw-td-idx {
+        display: none;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row td.empw-td-date {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding-right: 92px !important;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row td.empw-td-date .empw-date-val {
+        margin-top: 0 !important;
+        font-size: 12.5px;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row td.empw-td-status {
+        position: absolute;
+        top: 12px;
+        right: 13px;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row td.empw-td-title {
+        font-size: 14px;
+        line-height: 1.4;
+        margin-top: 2px;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row td.empw-td-cat {
+        display: inline-flex;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row td.empw-td-emp,
+    .empw-logs-table tbody tr.empw-log-row td.empw-td-loc {
+        font-size: 12px;
+        color: var(--text-secondary, #475569);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row td.empw-td-loc::before {
+        content: "📍 สถานที่:";
+        font-weight: 600;
+        color: var(--text-primary, #334155);
+    }
+
+    .empw-logs-table tbody tr.empw-log-row td.empw-td-detail {
+        white-space: pre-wrap !important;
+        background: rgba(148, 163, 184, 0.08);
+        border-radius: 10px;
+        padding: 9px 11px !important;
+        font-size: 12.5px !important;
+        line-height: 1.5;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row td.empw-td-actions {
+        display: flex;
+        gap: 7px;
+        flex-wrap: wrap;
+        padding-top: 8px !important;
+        margin-top: 2px;
+        border-top: 1px dashed var(--border-color, #e2e8f0) !important;
+    }
+
+    .empw-logs-table tbody tr.empw-log-row td.empw-td-actions .empw-btn {
+        flex: 1 1 auto;
+        min-height: 36px;
+        justify-content: center;
+        font-size: 12px;
     }
 }
