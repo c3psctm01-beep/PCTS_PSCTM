@@ -42,7 +42,7 @@
     <meta name="theme-color" content="#742C81">
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="style.css?v=22">
+    <link rel="stylesheet" href="style.css?v=23">
     <!-- PSCTM Transmission & Substations Dashboard CSS -->
     <link rel="stylesheet" href="psctm-dashboard.css?v=7">
     <!-- PEA Aurora & Executive Bento Glass UI System -->
@@ -83,28 +83,24 @@
                 <div class="sidebar-section-title">เมนูระบบ</div>
                 <nav class="sidebar-nav">
                     <ul>
-                        <li class="sidebar-nav-group active open" id="sidebarGroupPsctm">
-                            <div class="sidebar-nav-parent" id="sidebarNavPsctm" onclick="handlePsctmParentClick(event)">
-                                <i class="fa-solid fa-gauge-high"></i>
-                                <span class="parent-title">ภาพรวมแดชบอร์ด (ผู้บริหาร)</span>
-                            </div>
-                            <ul class="sidebar-submenu" id="sidebarSubmenuPsctm">
-                                <li class="sidebar-subitem" id="sidebarSubTrans" data-subtab="tab-transmission" onclick="handlePsctmSubtabClick('tab-transmission', event)">
-                                    <i class="fa-solid fa-tower-broadcast"></i>
-                                    <span>งานก่อสร้างสายส่ง 115 kV</span>
-                                    <span class="sidebar-badge" id="badgeTransCount">0</span>
-                                </li>
-                                <li class="sidebar-subitem" id="sidebarSubStations" data-subtab="tab-substations" onclick="handlePsctmSubtabClick('tab-substations', event)">
-                                    <i class="fa-solid fa-industry"></i>
-                                    <span>งานก่อสร้างสถานีไฟฟ้า</span>
-                                    <span class="sidebar-badge" id="badgeSubCount">0</span>
-                                </li>
-                                <li class="sidebar-subitem" id="sidebarSubPermits" data-subtab="tab-permits" onclick="handlePsctmSubtabClick('tab-permits', event)">
-                                    <i class="fa-solid fa-file-circle-check"></i>
-                                    <span>งานขออนุญาตก่อสร้าง</span>
-                                    <span class="sidebar-badge" id="badgePermitCount">0</span>
-                                </li>
-                            </ul>
+                        <li class="active" id="sidebarNavPsctm" data-subtab="tab-overview" onclick="handlePsctmParentClick(event)">
+                            <i class="fa-solid fa-gauge-high"></i>
+                            <span>ภาพรวมแดชบอร์ด</span>
+                        </li>
+                        <li id="sidebarSubTrans" data-subtab="tab-transmission" onclick="handlePsctmSubtabClick('tab-transmission', event)">
+                            <i class="fa-solid fa-tower-broadcast"></i>
+                            <span>งานก่อสร้างสายส่ง 115 kV</span>
+                            <span class="sidebar-badge" id="badgeTransCount">0</span>
+                        </li>
+                        <li id="sidebarSubStations" data-subtab="tab-substations" onclick="handlePsctmSubtabClick('tab-substations', event)">
+                            <i class="fa-solid fa-industry"></i>
+                            <span>งานก่อสร้างสถานีไฟฟ้า</span>
+                            <span class="sidebar-badge" id="badgeSubCount">0</span>
+                        </li>
+                        <li id="sidebarSubPermits" data-subtab="tab-permits" onclick="handlePsctmSubtabClick('tab-permits', event)">
+                            <i class="fa-solid fa-file-circle-check"></i>
+                            <span>งานขออนุญาตก่อสร้าง</span>
+                            <span class="sidebar-badge" id="badgePermitCount">0</span>
                         </li>
                         <li data-target="dashboard-view" onclick="toggleSidebar(false)">
                             <i class="fa-solid fa-chart-pie"></i>
@@ -6133,7 +6129,7 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=6"></script>
     <script src="realtime-sync.js?v=7"></script>
-    <script src="pwa-setup.js?v=8"></script>
+    <script src="pwa-setup.js?v=9"></script>
     <script src="contract-eot.js?v=8"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
     <script src="tower-matrix.js?v=7"></script>
@@ -6152,10 +6148,10 @@
     <script src="psctm-validator.js?v=3"></script>
     <script src="psctm-parser.js?v=4"></script>
     <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
-    <script src="psctm-dashboard.js?v=25"></script>
+    <script src="psctm-dashboard.js?v=26"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=47"></script>
+    <script src="app.js?v=48"></script>
     <script src="pdf-report.js?v=6"></script>
     <script src="admin-users.js?v=3"></script>
     <script src="disbursement.js?v=3"></script>

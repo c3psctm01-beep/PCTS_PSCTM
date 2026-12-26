@@ -386,6 +386,7 @@ html, body {
     box-shadow: 0 0 6px var(--pea-purple);
 }
 
+.sidebar-nav li .sidebar-badge,
 .sidebar-subitem .sidebar-badge {
     margin-left: auto;
     font-size: 11px;
@@ -398,8 +399,14 @@ html, body {
     flex-shrink: 0;
 }
 
+.sidebar-nav li:hover .sidebar-badge,
 .sidebar-subitem:hover .sidebar-badge {
     background: rgba(116, 44, 129, 0.18);
+}
+
+.sidebar-nav li.active .sidebar-badge {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
 }
 
 .sidebar-subitem.active .sidebar-badge {

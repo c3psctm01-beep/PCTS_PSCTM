@@ -152,28 +152,16 @@
     }
   }
 
-  // Tabs Navigation
+  // Tabs Navigation (synced with flat top-level sidebar menu items)
   function syncSidebarWithTab(targetTab) {
-    const group = document.getElementById('sidebarGroupPsctm');
-    const subitems = document.querySelectorAll('.sidebar-subitem');
-    if (!group) return;
-
-    // Remove active from other top-level nav items
-    document.querySelectorAll('.sidebar-nav li:not(.sidebar-nav-group):not(.sidebar-subitem)').forEach(nav => {
+    document.querySelectorAll('.sidebar-nav li, .top-nav li').forEach(nav => {
       nav.classList.remove('active');
     });
 
-    group.classList.add('active');
-    subitems.forEach(sub => sub.classList.remove('active'));
-
-    if (targetTab === 'tab-overview') {
-      // Overview: parent is active, no subitem active
-    } else {
-      group.classList.add('open');
-      const targetSub = document.querySelector(`.sidebar-subitem[data-subtab="${targetTab}"]`);
-      if (targetSub) {
-        targetSub.classList.add('active');
-      }
+    const targetItem = document.querySelector(`.sidebar-nav li[data-subtab="${targetTab}"]`)
+      || (targetTab === 'tab-overview' ? document.getElementById('sidebarNavPsctm') : null);
+    if (targetItem) {
+      targetItem.classList.add('active');
     }
   }
 

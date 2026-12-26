@@ -1291,30 +1291,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         }, 80);
     };
 
-    // --- PSCTM Dashboard Sidebar Submenu Handlers ---
+    // --- PSCTM Dashboard Top-Level Sidebar Handlers ---
     window.handlePsctmParentClick = function (e) {
         if (e) {
             e.preventDefault();
             e.stopPropagation();
         }
-        const group = document.getElementById('sidebarGroupPsctm');
+        // 1. Remove active from all nav items, then highlight ภาพรวมแดชบอร์ด
+        document.querySelectorAll('.sidebar-nav li, .top-nav li').forEach(nav => nav.classList.remove('active'));
+        const overviewNav = document.getElementById('sidebarNavPsctm');
+        if (overviewNav) overviewNav.classList.add('active');
 
-        // 1. Remove active from all other top-level nav items
-        navItems.forEach(nav => {
-            if (nav !== group && !nav.classList.contains('sidebar-subitem')) {
-                nav.classList.remove('active');
-            }
-        });
-
-        // 2. Remove active from all subitems so the parent Overview is highlighted
-        document.querySelectorAll('.sidebar-subitem').forEach(sub => sub.classList.remove('active'));
-
-        if (group) {
-            group.classList.add('active');
-            group.classList.add('open');
-        }
-
-        // 3. Ensure psctm-dashboard-view section is active and displayed
+        // 2. Ensure psctm-dashboard-view section is active and displayed
         viewSections.forEach(section => section.classList.remove('active'));
         const targetEl = document.getElementById('psctm-dashboard-view');
         if (targetEl) targetEl.classList.add('active');
@@ -1326,7 +1314,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             window.renderPsctmDashboard();
         }
 
-        // 4. Always switch to Overview tab (tab-overview)
+        // 3. Always switch to Overview tab (tab-overview)
         if (window.psctmDashboard && typeof window.psctmDashboard.switchTab === 'function') {
             window.psctmDashboard.switchTab('tab-overview');
         } else {
@@ -1337,12 +1325,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (overviewPanel) {
                 overviewPanel.classList.add('active');
             }
-            document.querySelectorAll('.dashboard-nav-tabs .nav-tab').forEach(t => {
-                t.classList.toggle('active', t.getAttribute('data-tab') === 'tab-overview');
-            });
         }
 
-        // 5. Close sidebar on mobile
+        // 4. Close sidebar on mobile
         if (window.innerWidth <= 992 && typeof toggleSidebar === 'function') {
             toggleSidebar(false);
         }
@@ -1353,25 +1338,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             e.preventDefault();
             e.stopPropagation();
         }
-        const group = document.getElementById('sidebarGroupPsctm');
 
-        // Remove active from other top-level nav items
-        navItems.forEach(nav => {
-            if (nav !== group && !nav.classList.contains('sidebar-subitem')) {
-                nav.classList.remove('active');
-            }
-        });
-
-        if (group) {
-            group.classList.add('active');
-            group.classList.add('open');
-        }
-
-        // Highlight this subtab
-        document.querySelectorAll('.sidebar-subitem').forEach(sub => sub.classList.remove('active'));
-        const targetSub = document.querySelector(`.sidebar-subitem[data-subtab="${subtabId}"]`);
-        if (targetSub) {
-            targetSub.classList.add('active');
+        // Remove active from all nav items, then highlight the selected top-level PSCTM menu item
+        document.querySelectorAll('.sidebar-nav li, .top-nav li').forEach(nav => nav.classList.remove('active'));
+        const targetItem = document.querySelector(`.sidebar-nav li[data-subtab="${subtabId}"]`);
+        if (targetItem) {
+            targetItem.classList.add('active');
         }
 
         // Ensure psctm-dashboard-view is active
