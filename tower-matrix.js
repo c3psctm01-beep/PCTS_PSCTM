@@ -193,6 +193,10 @@
         const towers = window.initProjectTowers(p);
         if (!container) return;
 
+        const effectiveRole = String(window.currentRole || window.authenticatedRole || 'viewer').toLowerCase();
+        const canEdit = (effectiveRole === 'admin' || effectiveRole === 'editor');
+        const isAdmin = (effectiveRole === 'admin');
+
         // คำนวณสถิติความคืบหน้ารายเฟส
         const total = towers.length;
         const countPhase = (phase, status) => towers.filter(t => t[phase] === status).length;
@@ -220,24 +224,28 @@
                     </p>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                    <button type="button" class="btn btn-primary btn-sm role-editor" onclick="window.openDrawingUploadModal()" title="อัปโหลดแบบผังสายส่ง (PDF / รูปภาพ) ให้ AI อ่านจำนวนเสาและชนิดแบบเสาอัตโนมัติ" style="background: linear-gradient(135deg, #742C81 0%, #2563eb 100%); border: none;">
-                        <i class="fa-solid fa-file-pdf"></i> อัปโหลดแบบสายส่ง (AI อ่านเสา)
-                    </button>
+                    ${canEdit ? `
+                        <button type="button" class="btn btn-primary btn-sm role-editor" onclick="window.openDrawingUploadModal()" title="อัปโหลดแบบผังสายส่ง (PDF / รูปภาพ) ให้ AI อ่านจำนวนเสาและชนิดแบบเสาอัตโนมัติ" style="background: linear-gradient(135deg, #742C81 0%, #2563eb 100%); border: none;">
+                            <i class="fa-solid fa-file-pdf"></i> อัปโหลดแบบสายส่ง (AI อ่านเสา)
+                        </button>
+                    ` : ''}
                     <button type="button" class="btn btn-secondary btn-sm" onclick="window.exportTowerMatrixExcel()" title="ส่งออกตารางเป็นไฟล์ Excel (.xlsx)">
                         <i class="fa-solid fa-file-excel" style="color: #10b981;"></i> ส่งออก Excel
                     </button>
-                    <button type="button" class="btn btn-primary btn-sm role-editor" onclick="window.openAddNewTowerModal()" title="เพิ่มข้อมูลต้นเสาใหม่ (Add Pole)">
-                        <i class="fa-solid fa-plus"></i> เพิ่มต้นเสา (Add Pole)
-                    </button>
-                    ${total > 0 ? `
+                    ${canEdit ? `
+                        <button type="button" class="btn btn-primary btn-sm role-editor" onclick="window.openAddNewTowerModal()" title="เพิ่มข้อมูลต้นเสาใหม่ (Add Pole)">
+                            <i class="fa-solid fa-plus"></i> เพิ่มต้นเสา (Add Pole)
+                        </button>
+                    ` : ''}
+                    ${total > 0 ? (isAdmin ? `
                         <button type="button" class="btn btn-sm role-admin" onclick="window.deleteAllTowers()" title="ลบข้อมูลต้นเสาทั้งหมดในโครงการนี้" style="background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); color: white; border: none; padding: 6px 12px; font-weight: 500; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px;">
                             <i class="fa-solid fa-trash-can"></i> ลบเสาทั้งหมด
                         </button>
-                    ` : `
+                    ` : '') : (canEdit ? `
                         <button type="button" class="btn btn-sm btn-outline role-editor" onclick="window.resetDefaultTowers()" title="สร้างชุดเสามาตรฐานเริ่มต้น 24 ต้น (P01 - P24)" style="border: 1px dashed var(--pea-purple); color: var(--pea-purple); padding: 6px 12px; font-weight: 500; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px;">
                             <i class="fa-solid fa-rotate-right"></i> สร้างชุดเสาเริ่มต้น (24 ต้น)
                         </button>
-                    `}
+                    ` : '')}
                 </div>
             </div>
 
@@ -300,10 +308,10 @@
                     </div>
                     <div class="banner-items-list">
                         ${blockedTowers.map(t => `
-                            <div class="bottleneck-pill" onclick="window.openEditTowerModal('${escJsArg(t.id)}')">
+                            <div class="bottleneck-pill" ${canEdit ? `onclick="window.openEditTowerModal('${escJsArg(t.id)}')"` : 'style="cursor: default;"'}>
                                 <span class="t-badge">${escHtml(t.towerNo)}</span>
                                 <span class="t-obs">${escHtml(t.obstacle || 'ติดปัญหาคอขวดในขั้นตอนก่อสร้าง')}</span>
-                                <button type="button" class="btn-quick-view"><i class="fa-solid fa-pen-to-square"></i> แก้ไข</button>
+                                ${canEdit ? `<button type="button" class="btn-quick-view"><i class="fa-solid fa-pen-to-square"></i> แก้ไข</button>` : ''}
                             </div>
                         `).join('')}
                     </div>
@@ -423,7 +431,7 @@
                         <p style="margin: 0 0 ${total === 0 ? '16px' : '0'} 0; font-size: 12.5px; color: #94a3b8;">
                             ${total === 0 ? 'สามารถเพิ่มข้อมูลต้นเสาเองทีละต้น หรือสร้างชุดข้อมูลเสาสายส่ง 115 kV มาตรฐานเริ่มต้น (24 ต้น)' : 'ลองปรับเปลี่ยนเงื่อนไขตัวกรองสถานะหรือคำค้นหา'}
                         </p>
-                        ${total === 0 ? `
+                        ${(total === 0 && canEdit) ? `
                             <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
                                 <button type="button" class="btn btn-primary btn-sm role-editor" onclick="window.openDrawingUploadModal()" style="background: linear-gradient(135deg, #742C81 0%, #2563eb 100%); border: none;">
                                     <i class="fa-solid fa-file-pdf"></i> อัปโหลดแบบสายส่ง PDF / รูปภาพ (AI อ่านเสาอัตโนมัติ)
@@ -449,6 +457,13 @@
 
             const renderBadge = (phaseStatus, towerId, phaseName) => {
                 const b = badgeMap[phaseStatus] || badgeMap.pending;
+                if (!canEdit) {
+                    return `
+                        <span class="tower-phase-badge ${b.class}" style="cursor: default;">
+                            <i class="fa-solid ${b.icon}"></i> ${b.label}
+                        </span>
+                    `;
+                }
                 return `
                     <span class="tower-phase-badge ${b.class} role-editor" 
                           onclick="window.cycleTowerPhaseStatus('${escJsArg(towerId)}', '${phaseName}')" 
@@ -493,14 +508,18 @@
                             ` : '<span style="color: #94a3b8; font-size: 11.5px;">- ปกติ -</span>'}
                         </td>
                         <td style="text-align: center;">
-                            <div style="display: flex; gap: 4px; justify-content: center;">
-                                <button type="button" class="btn-icon-edit role-editor" onclick="window.openEditTowerModal('${escJsArg(t.id)}')" title="แก้ไขข้อมูลต้นนี้">
-                                    <i class="fa-solid fa-pen-to-square"></i>
-                                </button>
-                                <button type="button" class="btn-icon-danger role-admin" onclick="window.deleteTowerItem('${escJsArg(t.id)}')" title="ลบต้นนี้">
-                                    <i class="fa-solid fa-trash-can"></i>
-                                </button>
-                            </div>
+                            ${canEdit ? `
+                                <div style="display: flex; gap: 4px; justify-content: center;">
+                                    <button type="button" class="btn-icon-edit role-editor" onclick="window.openEditTowerModal('${escJsArg(t.id)}')" title="แก้ไขข้อมูลต้นนี้">
+                                        <i class="fa-solid fa-pen-to-square"></i>
+                                    </button>
+                                    ${isAdmin ? `
+                                        <button type="button" class="btn-icon-danger role-admin" onclick="window.deleteTowerItem('${escJsArg(t.id)}')" title="ลบต้นนี้">
+                                            <i class="fa-solid fa-trash-can"></i>
+                                        </button>
+                                    ` : ''}
+                                </div>
+                            ` : '<span style="color:#94a3b8;font-size:11px;">ดูอย่างเดียว</span>'}
                         </td>
                     </tr>
                 `;

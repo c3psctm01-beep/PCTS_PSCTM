@@ -1990,9 +1990,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             currentUserRoleText.innerHTML = '<i class="fa-solid fa-shield-halved"></i> Admin (ผู้ดูแลระบบ)';
         }
 
-        // If currently in Project Details Gallery view, refresh gallery to update Admin buttons
+        // If currently in Project Details view, refresh Gallery & Pole Matrix to update role-restricted buttons
         if (document.getElementById('project-detail-view')?.classList.contains('active') && window.currentProjectViewData) {
             window.renderGalleryTab(window.currentProjectViewData, window.currentGalleryFilterTaskId || 'all');
+            if (typeof window.renderTowerMatrixTab === 'function' && (typeof window.isTransmissionLineProject !== 'function' || window.isTransmissionLineProject(window.currentProjectViewData))) {
+                window.renderTowerMatrixTab(window.currentProjectViewData);
+            }
         }
 
         // Synchronize PSCTM Dashboard Excel upload button based on role

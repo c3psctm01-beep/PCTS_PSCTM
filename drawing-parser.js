@@ -63,10 +63,19 @@
         return 'คอร. 22 ม.';
     }
 
+    function canUploadDrawingRole() {
+        const effRole = String(window.currentRole || window.authenticatedRole || 'viewer').toLowerCase();
+        return effRole === 'admin' || effRole === 'editor';
+    }
+
     /**
      * เปิด Modal อัปโหลดแบบก่อสร้างสายส่ง 115 kV
      */
     window.openDrawingUploadModal = function () {
+        if (!canUploadDrawingRole()) {
+            alert('สิทธิ์ Viewer ไม่สามารถอัปโหลดแบบสายส่งได้ (เฉพาะ Editor และ Admin เท่านั้น)');
+            return;
+        }
         const p = window.currentProjectViewData;
         if (!p) {
             alert('กรุณาเปิดหน้ารายละเอียดโครงการสายส่งก่อนใช้งาน');
@@ -705,6 +714,10 @@
      * นำเข้าเสาทั้งหมดที่ตรวจสอบแล้วลง Pole Matrix และบันทึกลง Supabase
      */
     window.confirmImportDrawingTowers = async function () {
+        if (!canUploadDrawingRole()) {
+            alert('สิทธิ์ Viewer ไม่สามารถนำเข้าข้อมูลเสาได้');
+            return;
+        }
         const p = window.currentProjectViewData;
         if (!p || !state.extractedPoles.length) return;
 
