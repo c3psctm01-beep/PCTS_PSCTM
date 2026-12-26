@@ -31,6 +31,27 @@
             .replace(/\r?\n/g, ' ');
     }
 
+    function compareTowerNoAsc(a, b) {
+        const strA = String(a?.towerNo || a?.id || '').trim().toUpperCase();
+        const strB = String(b?.towerNo || b?.id || '').trim().toUpperCase();
+        const mA = strA.match(/^([A-Z]*)(\d+)(.*)$/);
+        const mB = strB.match(/^([A-Z]*)(\d+)(.*)$/);
+        if (mA && mB) {
+            if (mA[1] !== mB[1]) return mA[1].localeCompare(mB[1]);
+            const numDiff = parseInt(mA[2], 10) - parseInt(mB[2], 10);
+            if (numDiff !== 0) return numDiff;
+            return (mA[3] || '').localeCompare(mB[3] || '');
+        }
+        return strA.localeCompare(strB, undefined, { numeric: true, sensitivity: 'base' });
+    }
+
+    function sortTowersAsc(list) {
+        if (!Array.isArray(list)) return [];
+        list.sort(compareTowerNoAsc);
+        return list;
+    }
+    window.sortTowersAsc = sortTowersAsc;
+
     /**
      * คืนค่ารายการต้นเสาของโครงการ (ไม่สร้างข้อมูลจำลองอัตโนมัติลงฐานข้อมูลเว้นแต่ผู้ใช้กดสร้างเอง)
      * @param {Object} project
@@ -51,7 +72,7 @@
                     t.id = 'P' + t.id.substring(1);
                 }
             });
-            return project.towers;
+            return sortTowersAsc(project.towers);
         }
 
         if (!forceCreateDefaults) {
@@ -346,8 +367,8 @@
             </div>
         `;
 
-        // Filter and Search logic
-        let filteredTowers = towers;
+        // Filter and Search logic (เรียง Pxx จากน้อยไปมากทุกครั้ง)
+        let filteredTowers = [...towers].sort(compareTowerNoAsc);
         if (window.currentTowerFilterStatus === 'blocked') {
             filteredTowers = filteredTowers.filter(t => 
                 t.foundation === 'blocked' || t.erection === 'blocked' || 
@@ -528,6 +549,9 @@
         tower[phase] = nextStatus;
         tower.updatedAt = new Date().toISOString().split('T')[0];
 
+        // Sort Pxx ascending before syncing & saving
+        sortTowersAsc(p.towers);
+
         // Synchronize immediately to window.projects
         if (Array.isArray(window.projects)) {
             const match = window.projects.find(proj => String(proj.id) === String(p.id));
@@ -681,6 +705,9 @@
             });
         }
 
+        // Sort Pxx ascending before syncing & saving
+        sortTowersAsc(p.towers);
+
         // Synchronize immediately to window.projects
         if (Array.isArray(window.projects)) {
             const match = window.projects.find(proj => String(proj.id) === String(p.id));
@@ -731,6 +758,9 @@
         if (!confirm(`ยืนยันการลบต้นเสา ${towerNo}?`)) return;
 
         p.towers.splice(idx, 1);
+
+        // Sort Pxx ascending before syncing & saving
+        sortTowersAsc(p.towers);
 
         // Synchronize immediately to window.projects
         if (Array.isArray(window.projects)) {
@@ -919,7 +949,7 @@
             ['ลำดับ', 'เบอร์ต้นเสา (Pole No.)', 'ชนิดแบบเสา (Structure)', 'ชนิด/ความสูงเสา', 'แบบฐานราก', 'ช่วงสแปน', 'ละติจูด (Lat)', 'ลองจิจูด (Lng)', '1. ฐานราก (Foundation)', '2. ตั้งเสา (Erection)', '3. พาดสาย (Stringing)', '4. ตรวจรับ (Testing)', 'ข้อสังเกต / คอขวด (ROW)']
         ];
 
-        p.towers.forEach((t, i) => {
+        [...p.towers].sort(compareTowerNoAsc).forEach((t, i) => {
             rows.push([
                 i + 1,
                 t.towerNo,
