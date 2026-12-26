@@ -1271,6 +1271,8 @@
   justify-content: center;
   z-index: 10050;
   padding: 1rem;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .clsd-modal-backdrop.show {
@@ -1284,11 +1286,20 @@
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.38);
   max-width: 600px;
   width: 100%;
-  max-height: 88vh;
+  max-height: 90vh;
+  max-height: 90dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--clsd-border);
+}
+
+.clsd-modal > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .clsd-modal.modal-lg { max-width: 880px; }
@@ -1301,6 +1312,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .clsd-modal-header.header-danger {
@@ -1331,6 +1343,9 @@
   padding: 1.2rem 1.4rem;
   overflow-y: auto;
   flex: 1 1 auto;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .clsd-modal-footer {
@@ -1341,6 +1356,7 @@
   justify-content: flex-end;
   gap: 0.65rem;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 /* Dropzone & Status Option Cards inside Modals */
@@ -1425,5 +1441,22 @@
   }
   #clsd-closing-view .target-closing-panel {
     min-width: 100%;
+  }
+  .clsd-modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .clsd-modal {
+    max-width: 100% !important;
+    max-height: 92vh;
+    max-height: 92dvh;
+    border-radius: 18px 18px 0 0;
+  }
+  .clsd-modal-body {
+    padding: 1rem;
+  }
+  .clsd-modal-footer {
+    padding: 0.75rem 1rem;
+    padding-bottom: max(0.85rem, calc(0.65rem + env(safe-area-inset-bottom, 0px)));
   }
 }

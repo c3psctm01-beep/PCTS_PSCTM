@@ -1939,6 +1939,24 @@
         border-color: rgba(239, 68, 68, 0.45);
         color: #dc2626;
     }
+
+    /* 14.8 Mobile Vertical Scroll Safety across All Active Views & Forms (v8.4) */
+    @media (max-width: 1024px) {
+        .main-content,
+        .content-area,
+        .view-section.active {
+            overflow-y: visible !important;
+            height: auto !important;
+        }
+
+        body.has-mobile-nav #editor-view {
+            padding-bottom: calc(175px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+
+        body.has-mobile-nav #employee-work-view {
+            padding-bottom: calc(105px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+    }
 }
 
 @media print {

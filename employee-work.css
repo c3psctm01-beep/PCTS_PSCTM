@@ -757,11 +757,14 @@
     inset: 0;
     background: rgba(15, 23, 42, 0.6);
     backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
     z-index: 10060;
     display: none;
     align-items: center;
     justify-content: center;
     padding: 16px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
 }
 
 .empw-modal-backdrop.show {
@@ -775,19 +778,32 @@
     max-width: 680px;
     width: 100%;
     max-height: 90vh;
+    max-height: 90dvh;
     display: flex;
     flex-direction: column;
     box-shadow: 0 24px 48px rgba(15, 23, 42, 0.28);
     overflow: hidden;
+    margin: auto;
+}
+
+/* Critical flex constraint so <form> inside .empw-modal lets .empw-modal-body scroll and keeps footer submit button visible! */
+.empw-modal > form {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
 }
 
 .empw-modal-hdr {
-    padding: 16px 20px;
+    padding: 14px 18px;
     background: linear-gradient(135deg, #742c81 0%, #581c68 100%);
     color: #ffffff;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
 }
 
 .empw-modal-hdr h3 {
@@ -812,8 +828,12 @@
 }
 
 .empw-modal-body {
-    padding: 18px 20px;
+    padding: 16px 20px;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 13px;
@@ -834,12 +854,16 @@
 }
 
 .empw-modal-ftr {
-    padding: 13px 20px;
+    padding: 12px 20px;
     border-top: 1px solid var(--border-color, #e2e8f0);
+    background: var(--bg-card, #ffffff);
     display: flex;
     justify-content: flex-end;
+    align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+    flex-shrink: 0;
+    z-index: 2;
 }
 
 /* Pending Approval Alert Banner & Editor Approval Notice */
@@ -988,8 +1012,27 @@
     }
     .empw-modal {
         border-radius: 20px 20px 0 0;
-        max-height: 90dvh;
-        padding-bottom: env(safe-area-inset-bottom);
+        max-height: 92vh;
+        max-height: 92dvh;
+        margin: 0;
+    }
+    .empw-modal-body {
+        padding: 14px 16px 20px;
+    }
+    .empw-modal-ftr {
+        padding: 11px 16px max(14px, calc(10px + env(safe-area-inset-bottom, 0px)));
+        box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+    }
+    .empw-modal-ftr .empw-btn {
+        min-height: 44px;
+        justify-content: center;
+        font-size: 13.5px;
+    }
+    .empw-modal-ftr .empw-btn-outline {
+        flex: 1 1 32%;
+    }
+    .empw-modal-ftr .empw-btn-purple {
+        flex: 2 1 60%;
     }
 }
 

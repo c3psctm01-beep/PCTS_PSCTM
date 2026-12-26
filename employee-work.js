@@ -111,8 +111,10 @@
     let modalExistingAtts = [];
     let modalQueuedFiles = []; // [{ id, file, previewUrl, isImage, name }]
 
+    const CURRENT_YEAR_BE = String(new Date().getFullYear() + 543);
+
     const state = {
-        selectedYear: '2569',
+        selectedYear: CURRENT_YEAR_BE,
         selectedQuarter: 'all',
         activeTab: 'summary',
         filterEmp: 'all',
@@ -257,6 +259,8 @@
         if (!sb || !sb.storage) return [];
         const { yearBe } = getDateYearBeAndQuarter(workDate);
         const uploaded = [];
+        const UPLOAD_TIMEOUT_MS = 15000;
+        let failedCount = 0;
 
         for (let i = 0; i < queuedList.length; i++) {
             const item = queuedList[i];
@@ -268,11 +272,18 @@
             const safeExt = rawExt.toLowerCase().replace(/[^.a-z0-9]/g, '') || '.jpg';
             const storagePath = `employee-work/${yearBe}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}${safeExt}`;
 
+            let timerId = null;
             try {
-                const { error } = await sb.storage.from(STORAGE_BUCKET).upload(storagePath, prepared.blob, {
+                const uploadPromise = sb.storage.from(STORAGE_BUCKET).upload(storagePath, prepared.blob, {
                     contentType: prepared.contentType || 'application/octet-stream',
                     upsert: true
                 });
+                const timeoutPromise = new Promise((_, reject) => {
+                    timerId = setTimeout(() => reject(new Error('Upload timeout (15s)')), UPLOAD_TIMEOUT_MS);
+                });
+                const { error } = await Promise.race([uploadPromise, timeoutPromise]);
+                if (timerId) clearTimeout(timerId);
+
                 if (!error) {
                     const { data: pub } = sb.storage.from(STORAGE_BUCKET).getPublicUrl(storagePath);
                     if (pub && pub.publicUrl) {
@@ -288,10 +299,19 @@
                             uploadedAt: new Date().toISOString()
                         });
                     }
+                } else {
+                    failedCount++;
+                    console.warn('[EmployeeWork] Upload attachment error:', error);
                 }
             } catch (err) {
+                if (timerId) clearTimeout(timerId);
+                failedCount++;
                 console.warn('[EmployeeWork] Upload attachment warning:', err);
             }
+        }
+
+        if (failedCount > 0) {
+            notify(`อัปโหลดไฟล์แนบไม่สำเร็จ ${failedCount} ไฟล์ (สัญญาณขัดข้องหรือเกิน 15 วินาที) แต่บันทึกข้อมูลผลงานได้ตามปกติ`, 'warning');
         }
         return uploaded;
     }
@@ -538,12 +558,13 @@
     }
 
     function getDateYearBeAndQuarter(dateStr) {
-        if (!dateStr) return { yearBe: '2569', quarter: 'Q1' };
+        const fallbackYear = String(new Date().getFullYear() + 543);
+        if (!dateStr) return { yearBe: fallbackYear, quarter: 'Q1' };
         const iso = (typeof window.parseDateToISO === 'function' ? window.parseDateToISO(dateStr) : '') || String(dateStr);
         const parts = String(iso).split('-');
         const y = parseInt(parts[0], 10);
         const m = parseInt(parts[1], 10) || 1;
-        if (isNaN(y)) return { yearBe: '2569', quarter: 'Q1' };
+        if (isNaN(y)) return { yearBe: fallbackYear, quarter: 'Q1' };
         const yearBe = String(y > 2400 ? y : (y + 543));
         const quarter = m <= 3 ? 'Q1' : (m <= 6 ? 'Q2' : (m <= 9 ? 'Q3' : 'Q4'));
         return { yearBe, quarter };
@@ -948,16 +969,23 @@
     function populateYearOptions() {
         const sel = el('empwYearSelect');
         if (!sel) return;
-        const years = new Set(['2570', '2569', '2568']);
+        const curYearNum = new Date().getFullYear() + 543;
+        const curYearStr = String(curYearNum);
+        const nextYearStr = String(curYearNum + 1);
+        const years = new Set([nextYearStr, curYearStr, '2570', '2569', '2568']);
         allReports.forEach(r => {
             if (r.work_date) years.add(getDateYearBeAndQuarter(r.work_date).yearBe);
         });
         const sorted = Array.from(years).sort((a, b) => Number(b) - Number(a));
         sel.innerHTML = sorted.map(y => {
-            const tag = y === '2570' ? ' (ใช้งานจริง)' : (y === '2569' ? ' (ข้อมูลฐาน)' : '');
+            const tags = [];
+            if (y === curYearStr) tags.push('ปีปัจจุบัน');
+            else if (y === nextYearStr) tags.push('ปีถัดไป');
+            if (y === '2569') tags.push('ข้อมูลฐาน');
+            const tag = tags.length ? ` (${tags.join(' • ')})` : '';
             return `<option value="${y}">ปี ${y}${tag}</option>`;
         }).join('') + `<option value="all">ทุกปี พ.ศ. (ทั้งหมด)</option>`;
-        sel.value = (state.selectedYear === 'all' || years.has(state.selectedYear)) ? state.selectedYear : '2569';
+        sel.value = (state.selectedYear === 'all' || years.has(state.selectedYear)) ? state.selectedYear : curYearStr;
     }
 
     function renderApprovalBanner(scopedAll) {
@@ -1359,6 +1387,21 @@
     // --------------------------------------------------------------------------
     // Modal Photo / File Staging & Preview
     // --------------------------------------------------------------------------
+    function revokePreviewUrl(url) {
+        if (url && typeof url === 'string' && url.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+            try { URL.revokeObjectURL(url); } catch (_) { }
+        }
+    }
+
+    function clearQueuedModalFiles() {
+        if (Array.isArray(modalQueuedFiles)) {
+            modalQueuedFiles.forEach(q => {
+                if (q && q.previewUrl) revokePreviewUrl(q.previewUrl);
+            });
+        }
+        modalQueuedFiles = [];
+    }
+
     function queueFilesForModal(fileList) {
         if (!fileList || !fileList.length) return;
         Array.from(fileList).forEach(file => {
@@ -1373,12 +1416,16 @@
             };
             modalQueuedFiles.push(entry);
             if (isImg) {
-                const reader = new FileReader();
-                reader.onload = e => {
-                    entry.previewUrl = e.target?.result || '';
-                    renderModalPhotoPreviewGrid();
-                };
-                reader.readAsDataURL(file);
+                if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+                    entry.previewUrl = URL.createObjectURL(file);
+                } else {
+                    const reader = new FileReader();
+                    reader.onload = e => {
+                        entry.previewUrl = e.target?.result || '';
+                        renderModalPhotoPreviewGrid();
+                    };
+                    reader.readAsDataURL(file);
+                }
             }
         });
         renderModalPhotoPreviewGrid();
@@ -1392,6 +1439,8 @@
     }
 
     function removeQueuedModalFile(qId) {
+        const target = modalQueuedFiles.find(x => x.id === qId);
+        if (target && target.previewUrl) revokePreviewUrl(target.previewUrl);
         modalQueuedFiles = modalQueuedFiles.filter(x => x.id !== qId);
         renderModalPhotoPreviewGrid();
     }
@@ -1459,7 +1508,7 @@
         syncModalRoleFields();
 
         modalExistingAtts = [];
-        modalQueuedFiles = [];
+        clearQueuedModalFiles();
         renderModalPhotoPreviewGrid();
 
         el('empwEditId').value = '';
@@ -1490,6 +1539,8 @@
         }
 
         el('empwWorkModal')?.classList.add('show');
+        const mBody = document.querySelector('#empwWorkForm .empw-modal-body');
+        if (mBody) mBody.scrollTop = 0;
     }
 
     function openEditWorkModal(reportId) {
@@ -1504,7 +1555,7 @@
         syncModalRoleFields();
 
         modalExistingAtts = Array.isArray(r.attachments) ? r.attachments.map(a => ({ ...a })) : [];
-        modalQueuedFiles = [];
+        clearQueuedModalFiles();
         renderModalPhotoPreviewGrid();
 
         el('empwEditId').value = r.id;
@@ -1529,6 +1580,8 @@
         }
 
         el('empwWorkModal')?.classList.add('show');
+        const mBody = document.querySelector('#empwWorkForm .empw-modal-body');
+        if (mBody) mBody.scrollTop = 0;
     }
 
     async function saveWorkFromModal(e) {
@@ -1559,12 +1612,18 @@
         }
 
         const submitBtn = document.querySelector('#empwWorkForm button[type="submit"]');
+        const hdrSubmitBtn = document.querySelector('button[type="submit"][form="empwWorkForm"]');
         const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+        const origHdrHtml = hdrSubmitBtn ? hdrSubmitBtn.innerHTML : '';
         if (submitBtn) {
             submitBtn.disabled = true;
             submitBtn.innerHTML = modalQueuedFiles.length > 0
                 ? `<i class="fa-solid fa-spinner fa-spin"></i> กำลังอัปโหลดรูป (${modalQueuedFiles.length} ไฟล์)...`
                 : `<i class="fa-solid fa-spinner fa-spin"></i> กำลังบันทึก...`;
+        }
+        if (hdrSubmitBtn) {
+            hdrSubmitBtn.disabled = true;
+            hdrSubmitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> บันทึก...`;
         }
 
         try {
@@ -1633,7 +1692,7 @@
                 state.selectedYear = yearBe;
             }
 
-            modalQueuedFiles = [];
+            clearQueuedModalFiles();
             if (!editId && window.PCTSDraftManager && typeof window.PCTSDraftManager.clearEmpwDraft === 'function') {
                 window.PCTSDraftManager.clearEmpwDraft(false);
             }
@@ -1660,6 +1719,10 @@
             if (submitBtn) {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = origBtnHtml;
+            }
+            if (hdrSubmitBtn) {
+                hdrSubmitBtn.disabled = false;
+                hdrSubmitBtn.innerHTML = origHdrHtml;
             }
         }
     }
@@ -2410,7 +2473,7 @@
     }
 
     function setYear(yearVal, syncOther = true) {
-        state.selectedYear = yearVal || '2569';
+        state.selectedYear = yearVal || String(new Date().getFullYear() + 543);
         const sel = el('empwYearSelect');
         if (sel && sel.value !== state.selectedYear) {
             populateYearOptions();
@@ -2611,9 +2674,19 @@
 
         document.querySelectorAll('.empw-modal-backdrop').forEach(bd => {
             bd.addEventListener('click', (e) => {
-                if (e.target === bd) bd.classList.remove('show');
+                if (e.target === bd) {
+                    if (bd.id === 'empwWorkModal') clearQueuedModalFiles();
+                    bd.classList.remove('show');
+                }
             });
         });
+    }
+
+    function closeWorkOrStaffModal(id) {
+        if (id === 'empwWorkModal') {
+            clearQueuedModalFiles();
+        }
+        el(id)?.classList.remove('show');
     }
 
     async function onActivate() {
@@ -2668,6 +2741,6 @@
         syncFromPctsProjectLogs,
         exportExcel,
         printReport: (empId = null) => printReport(empId),
-        closeModal: (id) => el(id)?.classList.remove('show')
+        closeModal: closeWorkOrStaffModal
     };
 })();

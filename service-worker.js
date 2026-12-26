@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pcts-pea-v8.3-cache';
+const CACHE_NAME = 'pcts-pea-v8.5-cache';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -40,20 +40,13 @@ const STATIC_ASSETS = [
   './psctm-parser.js',
   './psctm-dashboard.js',
   './mascot.jpg',
-  './manifest.json',
-  './assets/manual/ch1_dashboard.png',
-  './assets/manual/ch2_gis_map.png',
-  './assets/manual/ch3_scurve.png',
-  './assets/manual/ch4_signatures.png',
-  './assets/manual/ch5_admin.png',
-  './assets/manual/ch6_pwa.png'
+  './manifest.json'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      console.log('[ServiceWorker] Caching app shell');
-      return cache.addAll(STATIC_ASSETS);
+      return Promise.allSettled(STATIC_ASSETS.map((asset) => cache.add(asset)));
     })
   );
   self.skipWaiting();
@@ -65,7 +58,6 @@ self.addEventListener('activate', (event) => {
       return Promise.all(
         keyList.map((key) => {
           if (key !== CACHE_NAME) {
-            console.log('[ServiceWorker] Removing old cache', key);
             return caches.delete(key);
           }
         })
@@ -76,15 +68,24 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // ไม่แคชคำขอ Supabase, Local API, ไฟล์ข้อมูล หรือ API ภายนอก เพื่อให้ข้อมูลเป็นปัจจุบันเสมอ
-  if (event.request.url.includes('/api/') || event.request.url.includes('/data/') || event.request.url.includes('supabase.co') || event.request.url.includes('googleapis.com')) {
+  // Only handle same-origin GET requests; never intercept POST, Supabase, Google Apps Script, or external CDNs
+  if (event.request.method !== 'GET') return;
+
+  let reqUrl;
+  try {
+    reqUrl = new URL(event.request.url);
+  } catch (_) {
+    return;
+  }
+
+  if (reqUrl.origin !== self.location.origin) return;
+  if (reqUrl.pathname.includes('/api/') || reqUrl.pathname.includes('/data/') || reqUrl.pathname.includes('/supabase/')) {
     return;
   }
 
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        // อัปเดตแคชเมื่อได้ response ที่ถูกต้อง
         if (response && response.status === 200 && response.type === 'basic') {
           const responseToCache = response.clone();
           caches.open(CACHE_NAME).then((cache) => {
@@ -93,9 +94,15 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => {
-        // Fallback จากแคชเมื่อออฟไลน์
-        return caches.match(event.request);
+      .catch(async () => {
+        // Match ignoring ?v=... cache-busting query strings so offline fallback never resolves to undefined
+        const cached = await caches.match(event.request, { ignoreSearch: true });
+        if (cached) return cached;
+        if (event.request.mode === 'navigate') {
+          const shell = await caches.match('./index.html', { ignoreSearch: true });
+          if (shell) return shell;
+        }
+        return Response.error();
       })
   );
 });

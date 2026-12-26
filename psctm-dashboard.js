@@ -677,12 +677,15 @@
 
             // ==================== SECTION 2: TRANSMISSION LINES ====================
             if (wantSection('tab-transmission')) {
+              const transMonthlyTitle = (!appState.selectedYear || appState.selectedYear === 'all')
+                ? 'แนวโน้มผลงานสายส่งรายเดือน (ทุกปีโครงการ)'
+                : `แนวโน้มผลงานสายส่งรายเดือน ประจำปี ${appState.selectedYear}`;
               pagePayloads.push({
                 sectionBanner: 'ส่วนที่ 2: รายละเอียดสถานะงานก่อสร้างสายส่ง 115 kV (กราฟสรุปผลงาน)',
                 bodyHtml: `
                   <div class="pdf-charts-2col">
                     ${renderChartBox('เปรียบเทียบระยะทาง (วงจร-กม.) และผลงานสะสม (%)', chartImgs.transKmProgress, 275)}
-                    ${renderChartBox('แนวโน้มผลงานสายส่งรายเดือน ประจำปี 2569', chartImgs.transMonthly, 275)}
+                    ${renderChartBox(transMonthlyTitle, chartImgs.transMonthly, 275)}
                   </div>
                 `
               });
@@ -1643,20 +1646,15 @@
     const currentYear = new Date().getFullYear() + 543;
     const nextYear = currentYear + 1;
 
-    const targetVals = [...years.map(y => y.toString()), 'all'].join(',');
-    const currentVals = Array.from(select.options).map(o => o.value).join(',');
-
-    if (currentVals !== targetVals) {
-      let html = '';
-      years.forEach(yr => {
-        let label = `ปี ${yr}`;
-        if (yr === currentYear) label = `ปี ${yr} (ปีปัจจุบัน)`;
-        else if (yr === nextYear) label = `ปี ${yr} (ปีถัดไป)`;
-        html += `<option value="${yr}">${label}</option>`;
-      });
-      html += `<option value="all">ทุกปีโครงการ (ทั้งหมด)</option>`;
-      select.innerHTML = html;
-    }
+    let html = '';
+    years.forEach(yr => {
+      let label = `ปี ${yr}`;
+      if (yr === currentYear) label = `ปี ${yr} (ปีปัจจุบัน)`;
+      else if (yr === nextYear) label = `ปี ${yr} (ปีถัดไป)`;
+      html += `<option value="${yr}">${label}</option>`;
+    });
+    html += `<option value="all">ทุกปีโครงการ (ทั้งหมด)</option>`;
+    select.innerHTML = html;
 
     const activeYear = appState.selectedYear || currentYear.toString();
     if (activeYear === 'all' || years.includes(parseInt(activeYear, 10))) {
@@ -3090,6 +3088,12 @@
     }
 
     // Chart 2B: Transmission Monthly / Cumulative Chart (Distinct Colors, Crisp Lines / Monthly Bars)
+    const transTitleEl = document.getElementById('transMonthlyChartTitle');
+    if (transTitleEl) {
+      transTitleEl.textContent = (!appState.selectedYear || appState.selectedYear === 'all')
+        ? 'แนวโน้มผลงานสายส่งรายเดือน (ทุกปีโครงการ)'
+        : `แนวโน้มผลงานสายส่งรายเดือน ประจำปี ${appState.selectedYear}`;
+    }
     const ctxMonthly = document.getElementById('transMonthlyChart');
     if (ctxMonthly) {
       if (appState.charts.transMonthly) appState.charts.transMonthly.destroy();

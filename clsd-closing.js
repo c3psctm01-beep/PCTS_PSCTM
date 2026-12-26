@@ -1180,8 +1180,8 @@ window.CLSDClosing = (function () {
       officer: officerName,
       officer_id: officerId,
       print_date: printDate,
-      target_month: 'กันยายน 2569',
-      target_year_be: 2569,
+      target_month: `กันยายน ${new Date().getFullYear() + 543}`,
+      target_year_be: new Date().getFullYear() + 543,
       target_month_num: 9,
       status: (siteDeficits.length > 0 || networks.some(n => n.has_deficit)) ? 'CANNOT_CLOSE' : 'READY_TO_CLOSE',
       networks,
@@ -1335,10 +1335,11 @@ window.CLSDClosing = (function () {
     renderProjectsCardsAndDirectory();
   }
 
-  let selectedClsdYear = '2569';
+  let selectedClsdYear = String(new Date().getFullYear() + 543);
 
   function extractClsdProjectYear(p) {
-    if (!p) return '2569';
+    const currentBe = String(new Date().getFullYear() + 543);
+    if (!p) return currentBe;
     if (p.target_year_be && /^\d{4}$/.test(String(p.target_year_be).trim())) {
       return String(p.target_year_be).trim();
     }
@@ -1348,14 +1349,15 @@ window.CLSDClosing = (function () {
     const wbs = String(p.wbs || p.id || '');
     const mWbs = wbs.match(/^I-(\d{2})-/i);
     if (mWbs) return '25' + mWbs[1];
-    return String(new Date().getFullYear() + 543);
+    return currentBe;
   }
 
   function populateClsdYearOptions() {
     const sel = el('clsdYearFilterSelect');
     if (!sel) return;
     const currentBe = String(new Date().getFullYear() + 543);
-    const years = new Set(['2570', '2569', '2568', currentBe]);
+    const nextBe = String(Number(currentBe) + 1);
+    const years = new Set([nextBe, currentBe, '2570', '2569', '2568']);
     allProjects.forEach(p => {
       const y = extractClsdProjectYear(p);
       if (y) years.add(y);
@@ -1365,7 +1367,9 @@ window.CLSDClosing = (function () {
       selectedClsdYear = 'all';
     }
     sel.innerHTML = sorted.map(y => {
-      const label = y === '2569' ? `ปี ${y} (ปีปัจจุบัน)` : `ปี ${y}`;
+      const label = y === currentBe
+        ? `ปี ${y} (ปีปัจจุบัน)`
+        : (y === nextBe ? `ปี ${y} (ปีถัดไป)` : `ปี ${y}`);
       return `<option value="${y}" style="color:#1e293b;">${label}</option>`;
     }).join('') + `<option value="all" style="color:#1e293b;">ทุกปี (ทั้งหมด)</option>`;
     sel.value = selectedClsdYear;
@@ -2222,7 +2226,7 @@ window.CLSDClosing = (function () {
   async function saveTargetMonth() {
     if (!currentProject) return;
     const m = el('clsdTargetMonthSelect')?.value || 'กันยายน';
-    const y = el('clsdTargetYearSelect')?.value || '2569';
+    const y = el('clsdTargetYearSelect')?.value || String(new Date().getFullYear() + 543);
     const newTarget = `${m} ${y}`;
     currentProject.target_month = newTarget;
     if (el('clsdTargetMonthDisplay')) el('clsdTargetMonthDisplay').textContent = newTarget;
@@ -2563,9 +2567,10 @@ window.CLSDClosing = (function () {
       lines += `    3.${idx + 1} ${r.reason}\n`;
       sumAmt += Number(r.amount || 0);
     });
+    const memoYear = extractClsdProjectYear(p);
     const text = `บันทึกข้อความ
 ส่วนงาน: กรย.(ก3) แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า การไฟฟ้าส่วนภูมิภาค
-ที่: ก.3 กรย.(จส)          /2569                  วันที่: ${typeof window.formatDateBE === 'function' ? window.formatDateBE(p.print_date || new Date()) : (p.print_date || new Date().toLocaleDateString('th-TH'))}
+ที่: ก.3 กรย.(จส)          /${memoYear}                  วันที่: ${typeof window.formatDateBE === 'function' ? window.formatDateBE(p.print_date || new Date()) : (p.print_date || new Date().toLocaleDateString('th-TH'))}
 เรื่อง: ขออนุมัติโอนงบประมาณค่าใช้จ่ายหน้างานเพื่อปิดงานก่อสร้าง ${p.name}
 
 เรียน  ผชก.(ก3) ผ่าน อฝ.วบ.(ก3)
