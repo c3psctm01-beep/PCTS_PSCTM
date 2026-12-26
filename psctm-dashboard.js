@@ -5868,14 +5868,27 @@
     }
   };
 
-  // Export dropdown menu toggle
+  // Export dropdown menu toggle (auto-aligns left/right so it never clips off-screen or behind sidebar)
   window.togglePsctmExportMenu = function (e) {
     if (e) e.stopPropagation();
     const wrap = document.getElementById('psctmExportDropdown');
     const btn = document.getElementById('btnExportMenuToggle');
+    const menu = document.getElementById('psctmExportMenu');
     if (!wrap) return;
     const isOpen = wrap.classList.toggle('open');
     if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    if (isOpen && menu && btn) {
+      menu.classList.remove('align-right');
+      const btnRect = btn.getBoundingClientRect();
+      const menuW = menu.offsetWidth || 280;
+      const mainEl = document.querySelector('.main-content') || document.body;
+      const containerLeft = mainEl ? mainEl.getBoundingClientRect().left : 0;
+      const wouldOverflowRight = (btnRect.left + menuW) > (window.innerWidth - 16);
+      const fitsOnLeft = (btnRect.right - menuW) >= (containerLeft + 8);
+      if (wouldOverflowRight && fitsOnLeft) {
+        menu.classList.add('align-right');
+      }
+    }
   };
 
   window.closePsctmExportMenu = function () {
