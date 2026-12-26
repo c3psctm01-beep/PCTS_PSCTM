@@ -91,77 +91,102 @@
                     let updatedProject = null;
 
                     if (eventType === 'UPDATE' && newRecord) {
-                        const idx = window.projects.findIndex(p => String(p.id) === String(newRecord.id));
-                        if (idx !== -1) {
-                            // อัปเดตข้อมูลโครงการในหน่วยความจำ
-                            window.projects[idx].name = newRecord.name || window.projects[idx].name;
-                            window.projects[idx].status = newRecord.status || window.projects[idx].status;
-                            window.projects[idx].tasks = newRecord.tasks || window.projects[idx].tasks;
-                            window.projects[idx].gallery = newRecord.gallery || window.projects[idx].gallery;
-                            window.projects[idx].disbursement = newRecord.disbursement || window.projects[idx].disbursement;
-                            if (newRecord.work_type) window.projects[idx].workType = newRecord.work_type;
-                            if (newRecord.contractor !== undefined) window.projects[idx].contractor = newRecord.contractor;
-                            if (newRecord.supervisor !== undefined) window.projects[idx].supervisor = newRecord.supervisor;
-                            if (newRecord.duration !== undefined) window.projects[idx].duration = newRecord.duration;
-                            if (newRecord.start_date) window.projects[idx].startDate = newRecord.start_date;
-                            if (newRecord.end_date) window.projects[idx].endDate = newRecord.end_date;
-                            if (Array.isArray(newRecord.eot)) window.projects[idx].eot = newRecord.eot;
-                            if (Array.isArray(newRecord.punch_list)) window.projects[idx].punchList = newRecord.punch_list;
-                            if (Array.isArray(newRecord.before_after)) window.projects[idx].beforeAfter = newRecord.before_after;
-                            if (Array.isArray(newRecord.towers)) window.projects[idx].towers = newRecord.towers;
-                            if (newRecord.latitude) window.projects[idx].latitude = parseFloat(newRecord.latitude);
-                            if (newRecord.longitude) window.projects[idx].longitude = parseFloat(newRecord.longitude);
-                            if (newRecord.details) {
-                                const latM = newRecord.details.match(/\[LAT:(.*?)\]/);
-                                if (latM && latM[1]) window.projects[idx].latitude = parseFloat(latM[1]);
-                                const lngM = newRecord.details.match(/\[LNG:(.*?)\]/);
-                                if (lngM && lngM[1]) window.projects[idx].longitude = parseFloat(lngM[1]);
-
-                                if (!Array.isArray(newRecord.punch_list) && newRecord.details.includes('[PUNCH:')) {
-                                    try {
-                                        const mP = newRecord.details.match(/\[PUNCH:([\s\S]*?)\]/);
-                                        if (mP && mP[1]) window.projects[idx].punchList = JSON.parse(decodeURIComponent(mP[1]));
-                                    } catch (_) {}
-                                }
-                                if (!Array.isArray(newRecord.before_after) && newRecord.details.includes('[BA:')) {
-                                    try {
-                                        const mB = newRecord.details.match(/\[BA:([\s\S]*?)\]/);
-                                        if (mB && mB[1]) window.projects[idx].beforeAfter = JSON.parse(decodeURIComponent(mB[1]));
-                                    } catch (_) {}
-                                }
-                                if (!Array.isArray(newRecord.eot) && newRecord.details.includes('[EOT:')) {
-                                    try {
-                                        const mE = newRecord.details.match(/\[EOT:([\s\S]*?)\]/);
-                                        if (mE && mE[1]) window.projects[idx].eot = JSON.parse(decodeURIComponent(mE[1]));
-                                    } catch (_) {}
-                                }
-                                if (!Array.isArray(newRecord.towers) && newRecord.details.includes('[TOWERS:')) {
-                                    try {
-                                        const mT = newRecord.details.match(/\[TOWERS:([\s\S]*?)\]/);
-                                        if (mT && mT[1]) window.projects[idx].towers = JSON.parse(decodeURIComponent(mT[1]));
-                                    } catch (_) {}
-                                }
-                            }
-
-                            // ซิงค์ต่อไปยังหน้าต่างแสดงผลปัจจุบัน หากเปิดดูโครงการนี้อยู่
-                            if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(newRecord.id)) {
-                                window.currentProjectViewData.punchList = window.projects[idx].punchList;
-                                window.currentProjectViewData.beforeAfter = window.projects[idx].beforeAfter;
-                                window.currentProjectViewData.eot = window.projects[idx].eot;
-                                window.currentProjectViewData.towers = window.projects[idx].towers;
-                            }
-                            if (newRecord.updated_at) window.projects[idx].updatedAt = newRecord.updated_at;
-                            if (typeof window.captureProjectSyncSnapshot === 'function') {
-                                window.captureProjectSyncSnapshot(window.projects[idx]);
-                            }
-                            updatedProject = window.projects[idx];
-                        }
-
                         // ตรวจสอบว่าเป็นการบันทึกจากอุปกรณ์/แท็บนี้เองหรือไม่
                         const lastSave = window._pctsLastLocalSave;
                         const isSelfSave = lastSave &&
                             (String(lastSave.projectId) === String(newRecord.id) || lastSave.projectId === null) &&
                             (Date.now() - lastSave.timestamp < 5000);
+
+                        const idx = Array.isArray(window.projects)
+                            ? window.projects.findIndex(p => String(p.id) === String(newRecord.id))
+                            : -1;
+                        if (idx !== -1) {
+                            if (!isSelfSave) {
+                                // อัปเดตข้อมูลโครงการในหน่วยความจำเมื่อมีการแก้ไขจากผู้ใช้อื่น/อุปกรณ์อื่น
+                                const proj = window.projects[idx];
+                                proj.name = newRecord.name || proj.name;
+                                proj.status = newRecord.status || proj.status;
+                                if (Array.isArray(newRecord.tasks)) proj.tasks = newRecord.tasks;
+                                if (Array.isArray(newRecord.gallery)) proj.gallery = newRecord.gallery;
+                                if (newRecord.disbursement !== undefined && newRecord.disbursement !== null) proj.disbursement = newRecord.disbursement;
+                                if (newRecord.work_type) proj.workType = newRecord.work_type;
+                                if (newRecord.project_year) proj.projectYear = newRecord.project_year;
+                                if (newRecord.type) proj.type = newRecord.type;
+                                if (newRecord.contractor !== undefined) proj.contractor = newRecord.contractor;
+                                if (newRecord.supervisor !== undefined) proj.supervisor = newRecord.supervisor;
+                                if (newRecord.committee !== undefined) proj.committee = newRecord.committee;
+                                if (newRecord.committee1 !== undefined) proj.committee1 = newRecord.committee1;
+                                if (newRecord.committee2 !== undefined) proj.committee2 = newRecord.committee2;
+                                if (newRecord.committee3 !== undefined) proj.committee3 = newRecord.committee3;
+                                if (newRecord.duration !== undefined) proj.duration = newRecord.duration;
+                                if (newRecord.start_date) proj.startDate = newRecord.start_date;
+                                if (newRecord.end_date) proj.endDate = newRecord.end_date;
+                                if (Array.isArray(newRecord.eot)) proj.eot = newRecord.eot;
+                                if (Array.isArray(newRecord.punch_list)) proj.punchList = newRecord.punch_list;
+                                if (Array.isArray(newRecord.before_after)) proj.beforeAfter = newRecord.before_after;
+                                if (Array.isArray(newRecord.towers)) proj.towers = newRecord.towers;
+                                if (newRecord.latitude !== undefined && newRecord.latitude !== null && newRecord.latitude !== '') {
+                                    proj.latitude = parseFloat(newRecord.latitude);
+                                }
+                                if (newRecord.longitude !== undefined && newRecord.longitude !== null && newRecord.longitude !== '') {
+                                    proj.longitude = parseFloat(newRecord.longitude);
+                                }
+                                if (newRecord.details) {
+                                    const wtM = newRecord.details.match(/\[WORKTYPE:(.*?)\]/);
+                                    if (wtM && wtM[1] && !newRecord.work_type) proj.workType = wtM[1].trim();
+                                    const typeM = newRecord.details.match(/\[TYPE:(.*?)\]/);
+                                    if (typeM && typeM[1]) {
+                                        const tagType = typeM[1].trim();
+                                        if (tagType && (!newRecord.type || (newRecord.type === 'จ้างเหมา' && tagType !== 'จ้างเหมา'))) {
+                                            proj.type = tagType;
+                                        }
+                                    }
+                                    const yrM = newRecord.details.match(/\[YEAR:(.*?)\]/);
+                                    if (yrM && yrM[1] && !newRecord.project_year) proj.projectYear = yrM[1].trim();
+                                    const latM = newRecord.details.match(/\[LAT:(.*?)\]/);
+                                    if (latM && latM[1]) proj.latitude = parseFloat(latM[1]);
+                                    const lngM = newRecord.details.match(/\[LNG:(.*?)\]/);
+                                    if (lngM && lngM[1]) proj.longitude = parseFloat(lngM[1]);
+
+                                    if (!Array.isArray(newRecord.punch_list) && newRecord.details.includes('[PUNCH:')) {
+                                        try {
+                                            const mP = newRecord.details.match(/\[PUNCH:([\s\S]*?)\]/);
+                                            if (mP && mP[1]) proj.punchList = JSON.parse(decodeURIComponent(mP[1]));
+                                        } catch (_) {}
+                                    }
+                                    if (!Array.isArray(newRecord.before_after) && newRecord.details.includes('[BA:')) {
+                                        try {
+                                            const mB = newRecord.details.match(/\[BA:([\s\S]*?)\]/);
+                                            if (mB && mB[1]) proj.beforeAfter = JSON.parse(decodeURIComponent(mB[1]));
+                                        } catch (_) {}
+                                    }
+                                    if (!Array.isArray(newRecord.eot) && newRecord.details.includes('[EOT:')) {
+                                        try {
+                                            const mE = newRecord.details.match(/\[EOT:([\s\S]*?)\]/);
+                                            if (mE && mE[1]) proj.eot = JSON.parse(decodeURIComponent(mE[1]));
+                                        } catch (_) {}
+                                    }
+                                    if (!Array.isArray(newRecord.towers) && newRecord.details.includes('[TOWERS:')) {
+                                        try {
+                                            const mT = newRecord.details.match(/\[TOWERS:([\s\S]*?)\]/);
+                                            if (mT && mT[1]) proj.towers = JSON.parse(decodeURIComponent(mT[1]));
+                                        } catch (_) {}
+                                    }
+                                    if (typeof window.cleanProjectDetails === 'function') {
+                                        proj.details = window.cleanProjectDetails(newRecord.details);
+                                    }
+                                }
+                            }
+
+                            if (newRecord.updated_at) window.projects[idx].updatedAt = newRecord.updated_at;
+                            if (!isSelfSave && typeof window.captureProjectSyncSnapshot === 'function') {
+                                window.captureProjectSyncSnapshot(window.projects[idx]);
+                            }
+                            if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(newRecord.id)) {
+                                window.currentProjectViewData = window.projects[idx];
+                            }
+                            updatedProject = window.projects[idx];
+                        }
 
                         // หากไม่ใช่การเซฟจากตนเอง จึงจะแจ้งเตือนการอัปเดตข้อมูลสด
                         if (!isSelfSave) {
@@ -172,13 +197,27 @@
                         const isSelfSave = lastSave && (Date.now() - lastSave.timestamp < 5000);
                         if (!isSelfSave) {
                             showRealtimeToast(`✨ มีการเพิ่มโครงการใหม่: "${newRecord.name}"`, 'success');
-                        }
-                        if (typeof window.loadProjects === 'function') {
-                            await window.loadProjects();
+                            if (typeof window.loadProjects === 'function') {
+                                await window.loadProjects();
+                            }
+                        } else if (Array.isArray(window.projects)) {
+                            const insIdx = window.projects.findIndex(p => String(p.id) === String(newRecord.id));
+                            if (insIdx !== -1 && newRecord.updated_at) {
+                                window.projects[insIdx].updatedAt = newRecord.updated_at;
+                            }
                         }
                     } else if (eventType === 'DELETE' && oldRecord) {
-                        window.projects = window.projects.filter(p => String(p.id) !== String(oldRecord.id));
-                        showRealtimeToast(`🗑️ มีการลบโครงการออกจากระบบ`, 'info');
+                        if (Array.isArray(window.projects)) {
+                            const delIdx = window.projects.findIndex(p => String(p.id) === String(oldRecord.id));
+                            if (delIdx !== -1) {
+                                window.projects.splice(delIdx, 1);
+                            }
+                        }
+                        const lastSave = window._pctsLastLocalSave;
+                        const isSelfDelete = lastSave && (Date.now() - lastSave.timestamp < 5000);
+                        if (!isSelfDelete) {
+                            showRealtimeToast(`🗑️ มีการลบโครงการออกจากระบบ`, 'info');
+                        }
                     }
 
                     // ดีบาวน์การรีเฟรชมุมมองเพื่อประสิทธิภาพ ไม่กระตุกหรือทำงานซ้ำซ้อน
@@ -194,13 +233,18 @@
                         }
                         if (window.currentProjectViewData && newRecord && String(window.currentProjectViewData.id) === String(newRecord.id)) {
                             const currentTarget = updatedProject || window.projects.find(p => String(p.id) === String(newRecord.id)) || window.currentProjectViewData;
-                            if (typeof window.renderPunchListTab === 'function') window.renderPunchListTab(currentTarget);
-                            if (typeof window.renderBeforeAfterTab === 'function') window.renderBeforeAfterTab(currentTarget);
-                            if (typeof window.renderTowerMatrixTab === 'function' && (typeof window.isTransmissionLineProject !== 'function' || window.isTransmissionLineProject(currentTarget))) {
-                                window.renderTowerMatrixTab(currentTarget);
-                            }
-                            if (typeof window.renderGalleryTab === 'function') {
-                                window.renderGalleryTab(currentTarget, window.currentGalleryFilterTaskId || 'all');
+                            const detailSection = document.getElementById('project-detail-view');
+                            if (detailSection && detailSection.classList.contains('active')) {
+                                // Preserve active tab inside project-detail-view while refreshing WBS, Gantt, S-Curve, badges & sub-tabs
+                                const activeTabPane = detailSection.querySelector('.tabcontent[style*="block"], .tabcontent.active');
+                                const activeTabId = activeTabPane ? activeTabPane.id : 'tabWBS';
+                                if (typeof window.viewProjectDetails === 'function') {
+                                    window.viewProjectDetails(currentTarget.id);
+                                    if (activeTabId && activeTabId !== 'tabWBS' && typeof window.openProjectTab === 'function') {
+                                        const tabBtn = detailSection.querySelector(`.project-tabs .tablinks[onclick*="${activeTabId}"]`);
+                                        window.openProjectTab({ currentTarget: tabBtn }, activeTabId);
+                                    }
+                                }
                             }
                         }
                     }, 200);

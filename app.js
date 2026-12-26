@@ -402,7 +402,13 @@ window.loadProjects = async function () {
                 }
                 if (pDetails.includes('[TYPE:')) {
                     const match = pDetails.match(/\[TYPE:(.*?)\]/);
-                    if (match) { if (!dbProj.type) pType = match[1]; pDetails = pDetails.replace(match[0], ''); }
+                    if (match) {
+                        const tagType = (match[1] || '').trim();
+                        if (tagType && (!dbProj.type || (dbProj.type === 'จ้างเหมา' && tagType !== 'จ้างเหมา'))) {
+                            pType = tagType;
+                        }
+                        pDetails = pDetails.replace(match[0], '');
+                    }
                 }
                 if (pDetails.includes('[SUP:')) {
                     const match = pDetails.match(/\[SUP:(.*?)\]/);
@@ -705,6 +711,12 @@ window.loadProjects = async function () {
         }
         projects.forEach(p => window.captureProjectSyncSnapshot(p));
         window.projects = projects;
+        if (window.currentProjectViewData && window.currentProjectViewData.id !== undefined) {
+            const refreshedView = projects.find(p => String(p.id) === String(window.currentProjectViewData.id));
+            if (refreshedView) {
+                window.currentProjectViewData = refreshedView;
+            }
+        }
         if (typeof window.renderDashboardYearOptions === 'function') {
             window.renderDashboardYearOptions();
         }
@@ -718,7 +730,10 @@ window.loadProjects = async function () {
                 projects = cached;
             }
         } catch (_) { }
-        window.projects = (projects && projects.length > 0) ? projects : defaultProjects;
+        if (!projects || projects.length === 0) {
+            projects = defaultProjects;
+        }
+        window.projects = projects;
         console.error('Supabase Load Error:', e);
         alert('โหลดข้อมูลจาก Supabase ไม่สำเร็จ: ' + (e.message || ''));
         renderAdminProjects();
@@ -732,30 +747,36 @@ window.saveProjects = async function (projectId = null) {
         // Stamp local save to let realtime-sync know this client initiated the change
         window._pctsLastLocalSave = { projectId: projectId, timestamp: Date.now() };
 
-        // Ensure memory synchronization from currentProjectViewData
+        // Ensure memory synchronization from currentProjectViewData WITHOUT clobbering newer edits on projects[idx]
         if (window.currentProjectViewData && projectId !== null && projectId !== undefined) {
             const currentProj = window.currentProjectViewData;
             if (String(currentProj.id) === String(projectId)) {
                 const idx = projects.findIndex(p => String(p.id) === String(projectId));
-                if (idx !== -1) {
-                    projects[idx].punchList = currentProj.punchList;
-                    projects[idx].beforeAfter = currentProj.beforeAfter;
-                    projects[idx].eot = currentProj.eot;
-                    projects[idx].towers = currentProj.towers;
-                    projects[idx].gallery = currentProj.gallery;
-                    projects[idx].tasks = currentProj.tasks;
-                    projects[idx].details = currentProj.details;
+                if (idx !== -1 && projects[idx] !== currentProj) {
+                    const targetProj = projects[idx];
+                    const targetSnap = targetProj._syncSnapshot;
+                    const viewSnap = currentProj._syncSnapshot;
+                    const syncFields = ['punchList', 'beforeAfter', 'eot', 'towers', 'gallery', 'tasks', 'details'];
+                    syncFields.forEach(key => {
+                        const curVal = currentProj[key];
+                        const tgtVal = targetProj[key];
+                        if (curVal === tgtVal) return;
+                        const curSer = JSON.stringify(curVal ?? null);
+                        const tgtSer = JSON.stringify(tgtVal ?? null);
+                        const targetChanged = targetSnap && targetSnap[key] !== undefined ? (tgtSer !== targetSnap[key]) : false;
+                        const viewChanged = viewSnap && viewSnap[key] !== undefined ? (curSer !== viewSnap[key]) : false;
+                        // Only pull from currentProj if currentProj was modified and targetProj was NOT modified
+                        if (viewChanged && !targetChanged) {
+                            targetProj[key] = curVal;
+                        }
+                    });
+                    // Re-bind currentProjectViewData to the canonical projects[idx] object
+                    window.currentProjectViewData = targetProj;
                 }
                 if (window.projects && window.projects !== projects) {
                     const wIdx = window.projects.findIndex(p => String(p.id) === String(projectId));
-                    if (wIdx !== -1) {
-                        window.projects[wIdx].punchList = currentProj.punchList;
-                        window.projects[wIdx].beforeAfter = currentProj.beforeAfter;
-                        window.projects[wIdx].eot = currentProj.eot;
-                        window.projects[wIdx].towers = currentProj.towers;
-                        window.projects[wIdx].gallery = currentProj.gallery;
-                        window.projects[wIdx].tasks = currentProj.tasks;
-                        window.projects[wIdx].details = currentProj.details;
+                    if (wIdx !== -1 && idx !== -1) {
+                        window.projects[wIdx] = projects[idx];
                     }
                 }
             }
@@ -930,37 +951,97 @@ window.saveProjects = async function (projectId = null) {
             return row;
         });
 
-        let err = null;
-        if (projectId && dbProjects.length > 0) {
-            let res = await db.from('projects').upsert([dbProjects[0]], { onConflict: 'id' });
-            if (res.error && (res.error.message?.includes('column') || res.error.message?.includes('schema cache') || res.error.code === 'PGRST204')) {
-                // If columns not added in DB yet, strip new columns and save with legacy schema (which embeds stripped tags in details)
-                const legacy = { ...dbProjects[0], details: dbProjects[0]._legacyDetails || dbProjects[0].details };
-                delete legacy.work_type; delete legacy.project_year;
-                delete legacy.type; delete legacy.supervisor; delete legacy.committee;
-                delete legacy.committee1; delete legacy.committee2; delete legacy.committee3;
-                delete legacy.latitude; delete legacy.longitude;
-                delete legacy.eot; delete legacy.punch_list; delete legacy.before_after;
-                delete legacy.towers;
-                res = await db.from('projects').upsert([legacy], { onConflict: 'id' });
-            }
-            err = res.error;
-        } else {
-            let res = await db.from('projects').upsert(dbProjects);
-            if (res.error && (res.error.message?.includes('column') || res.error.message?.includes('schema cache') || res.error.code === 'PGRST204')) {
-                const legacyProjects = dbProjects.map(dp => {
+        if (!window._pctsMissingDbColumns) {
+            window._pctsMissingDbColumns = new Set();
+        }
+        const tagBackedCols = new Set(['eot', 'punch_list', 'before_after', 'towers']);
+        const extractMissingColName = (errorObj) => {
+            const msg = String(errorObj?.message || '');
+            const m1 = msg.match(/Could not find the '([^']+)' column/i);
+            if (m1 && m1[1]) return m1[1];
+            const m2 = msg.match(/column "([^"]+)" of relation/i);
+            if (m2 && m2[1]) return m2[1];
+            const m3 = msg.match(/column '([^']+)' of relation/i);
+            if (m3 && m3[1]) return m3[1];
+            return null;
+        };
+        const buildPayloadForSchema = (rows) => {
+            const needLegacyTags = Array.from(window._pctsMissingDbColumns).some(c => tagBackedCols.has(c));
+            return rows.map(r => {
+                const copy = { ...r };
+                if (needLegacyTags && r._legacyDetails) {
+                    copy.details = r._legacyDetails;
+                }
+                window._pctsMissingDbColumns.forEach(col => {
+                    delete copy[col];
+                });
+                return copy;
+            });
+        };
+        const runSchemaSafeWrite = async (rows, singleProjectId) => {
+            let res = null;
+            for (let attempt = 0; attempt < 16; attempt++) {
+                const payload = buildPayloadForSchema(rows);
+                if (singleProjectId !== null && singleProjectId !== undefined && payload.length === 1) {
+                    // 1. Try UPDATE first so both Editor and Admin pass UPDATE RLS without triggering INSERT RLS
+                    res = await db.from('projects').update(payload[0]).eq('id', singleProjectId).select('id');
+                    if (!res.error && Array.isArray(res.data) && res.data.length > 0) {
+                        return res;
+                    }
+                    // 2. If 0 rows matched (brand-new project not yet in DB, or RLS filtered), fall back to UPSERT
+                    if (!res.error && (!res.data || res.data.length === 0)) {
+                        res = await db.from('projects').upsert(payload, { onConflict: 'id' }).select('id');
+                        if (!res.error && (!res.data || res.data.length === 0)) {
+                            return {
+                                data: null,
+                                error: new Error('ไม่สามารถบันทึกขึ้นฐานข้อมูล Cloud ได้ (ไม่มีสิทธิ์แก้ไขหรือเซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่)')
+                            };
+                        }
+                        if (!res.error) return res;
+                    }
+                } else {
+                    res = await db.from('projects').upsert(payload, { onConflict: 'id' }).select('id');
+                    if (!res.error) return res;
+                }
+
+                const isSchemaErr = res.error.code === 'PGRST204' ||
+                    res.error.message?.includes('column') ||
+                    res.error.message?.includes('schema cache');
+                if (!isSchemaErr) return res;
+
+                const missingCol = extractMissingColName(res.error);
+                if (missingCol && !window._pctsMissingDbColumns.has(missingCol)) {
+                    window._pctsMissingDbColumns.add(missingCol);
+                    console.warn(`[saveProjects] Column '${missingCol}' not in DB schema, stripping only this column and retrying.`);
+                    continue;
+                }
+                // Unknown schema error without a specific column name -> fall back to legacy column strip
+                const legacyRows = rows.map(dp => {
                     const legacy = { ...dp, details: dp._legacyDetails || dp.details };
                     delete legacy.work_type; delete legacy.project_year;
-                    delete legacy.type; delete legacy.supervisor; delete legacy.committee;
+                    delete legacy.supervisor; delete legacy.committee;
                     delete legacy.committee1; delete legacy.committee2; delete legacy.committee3;
                     delete legacy.latitude; delete legacy.longitude;
                     delete legacy.eot; delete legacy.punch_list; delete legacy.before_after;
                     delete legacy.towers;
                     return legacy;
                 });
-                res = await db.from('projects').upsert(legacyProjects);
+                if (singleProjectId !== null && singleProjectId !== undefined && legacyRows.length === 1) {
+                    const updRes = await db.from('projects').update(legacyRows[0]).eq('id', singleProjectId).select('id');
+                    if (!updRes.error && Array.isArray(updRes.data) && updRes.data.length > 0) return updRes;
+                }
+                return await db.from('projects').upsert(legacyRows, { onConflict: 'id' }).select('id');
             }
-            err = res.error;
+            return res;
+        };
+
+        let err = null;
+        if (projectId && dbProjects.length > 0) {
+            const res = await runSchemaSafeWrite([dbProjects[0]], projectId);
+            err = res?.error || null;
+        } else {
+            const res = await runSchemaSafeWrite(dbProjects, null);
+            err = res?.error || null;
         }
 
         if (err) throw err;
@@ -3351,10 +3432,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
         }
 
-        // Populate Project Selects
+        // Populate Project Selects (preserve active selection so realtime/saves don't blank user's chosen project)
         const adminSelect = document.getElementById('adminProjectSelect');
         const editorSelect = document.getElementById('editorProjectSelect');
         if (adminSelect && editorSelect) {
+            const prevAdminVal = adminSelect.value;
+            const prevEditorVal = editorSelect.value;
             adminSelect.innerHTML = '<option value="" disabled selected>-- เลือกโครงการ --</option>';
             editorSelect.innerHTML = '<option value="" disabled selected>-- เลือกโครงการ --</option>';
             projects.forEach(p => {
@@ -3368,6 +3451,60 @@ document.addEventListener('DOMContentLoaded', async () => {
                 opt2.text = p.name;
                 editorSelect.appendChild(opt2);
             });
+            if (prevAdminVal && projects.some(p => String(p.id) === String(prevAdminVal))) {
+                adminSelect.value = prevAdminVal;
+                const selAdminProj = projects.find(p => String(p.id) === String(prevAdminVal));
+                const hint = document.getElementById('weightHint');
+                if (selAdminProj && hint) {
+                    const total = (selAdminProj.tasks || []).reduce((sum, t) => sum + (parseFloat(t.weight) || 0), 0);
+                    const remain = Math.max(0, 100 - total);
+                    hint.innerText = `(รวมแล้ว ${total.toFixed(2)}% เหลือ ${remain.toFixed(2)}%)`;
+                    hint.style.color = remain === 0 ? 'red' : 'var(--primary-color)';
+                }
+                const datalist = document.getElementById('existingTasksList');
+                if (datalist && selAdminProj) {
+                    datalist.innerHTML = '';
+                    (selAdminProj.tasks || []).forEach(t => {
+                        const opt = document.createElement('option');
+                        opt.value = t.name;
+                        datalist.appendChild(opt);
+                    });
+                }
+                if (typeof window.renderAdminWbsTable === 'function') {
+                    window.renderAdminWbsTable(prevAdminVal);
+                }
+            }
+            if (prevEditorVal && projects.some(p => String(p.id) === String(prevEditorVal))) {
+                editorSelect.value = prevEditorVal;
+                const taskSelect = document.getElementById('editorTaskSelect');
+                const selEditorProj = projects.find(p => String(p.id) === String(prevEditorVal));
+                if (taskSelect && selEditorProj) {
+                    const prevTaskVal = taskSelect.value;
+                    const searchVal = (document.getElementById('editorTaskSearch')?.value || '').trim().toLowerCase();
+                    const countBadge = document.getElementById('editorTaskCountBadge');
+                    taskSelect._allTasks = (selEditorProj.tasks || []).map(t => ({
+                        id: t.id,
+                        name: t.name || '',
+                        actual: (t.actual !== undefined && t.actual !== null && t.actual !== '') ? parseFloat(t.actual) : 0
+                    }));
+                    const matched = taskSelect._allTasks.filter(t => !searchVal || t.name.toLowerCase().includes(searchVal));
+                    taskSelect.innerHTML = '<option value="" disabled selected>-- เลือกแผนงานย่อย --</option>';
+                    matched.forEach(t => {
+                        const opt = document.createElement('option');
+                        opt.value = t.id;
+                        opt.text = `${t.name} (ปัจจุบัน: ${t.actual.toFixed(2)}%)`;
+                        opt.dataset.actual = t.actual;
+                        opt.dataset.taskName = t.name;
+                        taskSelect.appendChild(opt);
+                    });
+                    if (prevTaskVal && matched.some(t => String(t.id) === String(prevTaskVal))) {
+                        taskSelect.value = prevTaskVal;
+                    }
+                    if (countBadge) {
+                        countBadge.textContent = searchVal ? `พบ ${matched.length} รายการ` : `${taskSelect._allTasks.length} รายการ`;
+                    }
+                }
+            }
         }
     };
 
@@ -4733,7 +4870,8 @@ window.deleteProject = async function (id) {
             const { error } = await db.from('projects').delete().eq('id', id);
             if (error) throw error;
 
-            projects = projects.filter(p => p.id !== id);
+            projects = projects.filter(p => String(p.id) !== String(id));
+            window.projects = projects;
             window.renderTables();
         } catch (e) {
             console.error('Delete Error:', e);
@@ -4812,7 +4950,8 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
                 initialTasks = templateProj.tasks.map(t => ({
                     id: startTaskId++,
                     name: t.name,
-                    desc: t.desc || '',
+                    description: t.description || t.desc || '',
+                    desc: t.desc || t.description || '',
                     startDate: t.startDate || '',
                     endDate: t.endDate || '',
                     weight: parseFloat(t.weight) || 0,
@@ -4844,6 +4983,7 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
             towers: []
         };
         projects.push(targetProject);
+        window.captureProjectSyncSnapshot(targetProject);
         window.projects = projects;
     }
 
@@ -4894,14 +5034,16 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
         window.renderDashboardYearOptions();
     }
 
-    // Re-render GIS map and project detail view if opened
+    // Re-render GIS map and project detail view ONLY if detail view is currently open
     if (typeof window.renderGisMap === 'function') {
         window.renderGisMap();
     }
-    if (window.currentProjectViewData?.id === targetProjectId && typeof window.viewProjectDetails === 'function') {
-        window.viewProjectDetails(targetProjectId);
-    } else if (typeof window.renderProjectDetailMap === 'function' && window.currentProjectViewData?.id === targetProjectId) {
-        window.renderProjectDetailMap(targetProject);
+    const isDetailActive = document.getElementById('project-detail-view')?.classList.contains('active');
+    if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(targetProjectId)) {
+        window.currentProjectViewData = targetProject || window.currentProjectViewData;
+        if (isDetailActive && typeof window.viewProjectDetails === 'function') {
+            window.viewProjectDetails(targetProjectId);
+        }
     }
 
     if (savedOk && typeof Toastify === 'function') {
@@ -4996,7 +5138,8 @@ document.getElementById('copyTasksForm')?.addEventListener('submit', async funct
     const clonedTasks = sourceProj.tasks.map(t => ({
         id: startTaskId++,
         name: t.name,
-        desc: t.desc || '',
+        description: t.description || t.desc || '',
+        desc: t.desc || t.description || '',
         startDate: t.startDate || '',
         endDate: t.endDate || '',
         weight: parseFloat(t.weight) || 0,
@@ -5009,16 +5152,25 @@ document.getElementById('copyTasksForm')?.addEventListener('submit', async funct
         targetProj.tasks = (targetProj.tasks || []).concat(clonedTasks);
     }
 
-    await saveProjects(targetProj.id);
+    if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(targetProj.id)) {
+        window.currentProjectViewData.tasks = targetProj.tasks;
+    }
+
+    const savedOk = await saveProjects(targetProj.id);
     closeCopyTasksModal();
-    alert(`คัดลอกแผนงานย่อย ${clonedTasks.length} รายการไปยังโครงการ "${targetProj.name}" เรียบร้อยแล้ว!`);
+    if (!savedOk) {
+        alert(`คัดลอกแผนงานย่อยในเครื่องแล้ว แต่บันทึกขึ้นฐานข้อมูลไม่สำเร็จ: ${window._pctsLastSaveError || 'กรุณาตรวจสอบการเข้าสู่ระบบหรืออินเทอร์เน็ต'}`);
+    } else {
+        alert(`คัดลอกแผนงานย่อย ${clonedTasks.length} รายการไปยังโครงการ "${targetProj.name}" เรียบร้อยแล้ว!`);
+    }
 
     window.renderTables();
-    if (window.currentProjectViewData && window.currentProjectViewData.id === targetProj.id) {
+    if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(targetProj.id) &&
+        document.getElementById('project-detail-view')?.classList.contains('active')) {
         window.viewProjectDetails(targetProj.id);
     }
     const adminSelect = document.getElementById('adminProjectSelect');
-    if (adminSelect && parseInt(adminSelect.value) === targetProj.id) {
+    if (adminSelect && String(adminSelect.value) === String(targetProj.id)) {
         adminSelect.dispatchEvent(new Event('change'));
     }
 });
@@ -5244,9 +5396,9 @@ document.getElementById('taskActualInput')?.addEventListener('input', function (
 function renderAdminWbsTable(projectId) {
     const tbody = document.getElementById('adminWbsTableBody');
     if (!tbody) return;
-    const p = projects.find(proj => proj.id === projectId);
+    const p = projects.find(proj => String(proj.id) === String(projectId));
     if (!p || !p.tasks || p.tasks.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">ยังไม่มีแผนงานย่อย</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">ยังไม่มีแผนงานย่อย</td></tr>';
         return;
     }
     tbody.innerHTML = '';
@@ -5271,15 +5423,20 @@ function renderAdminWbsTable(projectId) {
         tbody.appendChild(tr);
     });
 }
+window.renderAdminWbsTable = renderAdminWbsTable;
 
 window.editWbsTask = function (projectId, taskId) {
-    const p = projects.find(proj => proj.id === projectId);
+    const p = projects.find(proj => String(proj.id) === String(projectId));
     if (!p || !p.tasks) return;
-    const t = p.tasks.find(tk => tk.id === taskId);
+    const t = p.tasks.find(tk => String(tk.id) === String(taskId));
     if (!t) return;
 
+    const adminFormEl = document.getElementById('adminForm');
+    if (adminFormEl) {
+        adminFormEl.dataset.editingTaskId = String(t.id);
+    }
     document.getElementById('taskNameInput').value = t.name || '';
-    document.getElementById('taskDescInput').value = t.description || '';
+    document.getElementById('taskDescInput').value = t.description || t.desc || '';
     document.getElementById('taskStartDate').value = t.startDate || '';
     document.getElementById('taskEndDate').value = t.endDate || '';
     document.getElementById('taskWeightInput').value = t.weight || '';
@@ -5300,24 +5457,45 @@ window.editWbsTask = function (projectId, taskId) {
     document.getElementById('adminForm').scrollIntoView({ behavior: 'smooth' });
 };
 
-window.deleteWbsTask = function (projectId, taskId) {
+window.deleteWbsTask = async function (projectId, taskId) {
     if (confirm('คุณต้องการลบแผนงานย่อยนี้ใช่หรือไม่? (ความก้าวหน้าของงานนี้จะถูกลบด้วย)')) {
-        const p = projects.find(proj => proj.id === projectId);
+        const p = projects.find(proj => String(proj.id) === String(projectId));
         if (p) {
-            p.tasks = p.tasks.filter(t => t.id !== taskId);
+            p.tasks = (p.tasks || []).filter(t => String(t.id) !== String(taskId));
+            if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(p.id)) {
+                window.currentProjectViewData.tasks = p.tasks;
+            }
             window._pctsLastLocalSave = { projectId: p.id, timestamp: Date.now() };
-            saveProjects(p.id);
-            renderAdminWbsTable(projectId);
+            const savedOk = await saveProjects(p.id);
+            if (!savedOk) {
+                alert(`ลบในหน้าจอแล้ว แต่บันทึกขึ้นฐานข้อมูลไม่สำเร็จ: ${window._pctsLastSaveError || ''}`);
+            }
+            renderAdminWbsTable(p.id);
             // Trigger change event to update weight hint
-            document.getElementById('adminProjectSelect').dispatchEvent(new Event('change'));
+            const adminSel = document.getElementById('adminProjectSelect');
+            if (adminSel) {
+                adminSel.value = String(p.id);
+                adminSel.dispatchEvent(new Event('change'));
+            }
+            const adminFormEl = document.getElementById('adminForm');
+            if (adminFormEl && String(adminFormEl.dataset.editingTaskId || '') === String(taskId)) {
+                adminFormEl.dataset.editingTaskId = '';
+            }
             window.renderTables(); // Update dashboard
+            if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(p.id) &&
+                document.getElementById('project-detail-view')?.classList.contains('active') &&
+                typeof window.viewProjectDetails === 'function') {
+                window.viewProjectDetails(p.id);
+            }
         }
     }
 };
 
 document.getElementById('adminProjectSelect')?.addEventListener('change', function (e) {
-    const projectId = parseInt(this.value);
-    const p = projects.find(proj => proj.id === projectId);
+    const projectId = this.value;
+    const p = projects.find(proj => String(proj.id) === String(projectId));
+    const adminFormEl = document.getElementById('adminForm');
+    if (adminFormEl) adminFormEl.dataset.editingTaskId = '';
     const hint = document.getElementById('weightHint');
     if (p && hint) {
         let total = 0;
@@ -5353,8 +5531,10 @@ document.getElementById('adminProjectSelect')?.addEventListener('change', functi
 });
 
 document.getElementById('taskNameInput')?.addEventListener('input', function (e) {
-    const projectId = parseInt(document.getElementById('adminProjectSelect').value);
-    const p = projects.find(proj => proj.id === projectId);
+    const projectId = document.getElementById('adminProjectSelect').value;
+    const p = projects.find(proj => String(proj.id) === String(projectId));
+    const adminFormEl = document.getElementById('adminForm');
+    const editingId = adminFormEl?.dataset?.editingTaskId || '';
     const adminInput = document.getElementById('taskActualAdminInput');
     const badge = document.getElementById('adminCurrentProgressBadge');
     const valEl = document.getElementById('adminCurrentVal');
@@ -5362,9 +5542,13 @@ document.getElementById('taskNameInput')?.addEventListener('input', function (e)
     const warnValEl = document.getElementById('adminWarnPrevVal');
 
     if (p && p.tasks) {
-        const existingTask = p.tasks.find(t => t.name === this.value);
+        if (editingId) {
+            return;
+        }
+        const typedName = (this.value || '').trim();
+        const existingTask = p.tasks.find(t => (t.name || '').trim() === typedName);
         if (existingTask) {
-            document.getElementById('taskDescInput').value = existingTask.description || '';
+            document.getElementById('taskDescInput').value = existingTask.description || existingTask.desc || '';
             document.getElementById('taskStartDate').value = existingTask.startDate || '';
             document.getElementById('taskEndDate').value = existingTask.endDate || '';
             document.getElementById('taskWeightInput').value = existingTask.weight || '';
@@ -5420,83 +5604,168 @@ document.getElementById('taskActualAdminInput')?.addEventListener('input', funct
 document.getElementById('adminForm')?.addEventListener('submit', async function (e) {
     e.preventDefault();
     const projectId = document.getElementById('adminProjectSelect').value;
-    const taskName = document.getElementById('taskNameInput').value;
-    const taskDesc = document.getElementById('taskDescInput')?.value || '';
+    const taskName = (document.getElementById('taskNameInput').value || '').trim();
+    const taskDesc = (document.getElementById('taskDescInput')?.value || '').trim();
     const startDate = document.getElementById('taskStartDate').value;
     const endDate = document.getElementById('taskEndDate').value;
     const weight = parseFloat(document.getElementById('taskWeightInput').value);
     const actualVal = document.getElementById('taskActualAdminInput').value;
     const actual = actualVal !== "" ? parseFloat(actualVal) : 0;
 
+    if (!projectId || !taskName || !startDate || !endDate || isNaN(weight) || weight <= 0) {
+        alert('กรุณากรอกข้อมูลให้ครบถ้วน (และระบุน้ำหนักงานมากกว่า 0%)');
+        return;
+    }
+
     if (new Date(endDate) < new Date(startDate)) {
         alert("ข้อผิดพลาด: วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่มต้น");
         return;
     }
 
-    if (projectId && taskName && startDate && endDate && weight) {
-        const p = projects.find(proj => proj.id === parseInt(projectId));
-        if (p) {
-            const existingTaskIndex = p.tasks ? p.tasks.findIndex(t => t.name === taskName) : -1;
+    const p = projects.find(proj => String(proj.id) === String(projectId));
+    if (!p) {
+        alert('ไม่พบข้อมูลโครงการที่เลือกในระบบ');
+        return;
+    }
 
-            let currentTotal = 0;
-            if (p.tasks) {
-                currentTotal = p.tasks.reduce((sum, t, idx) => {
-                    // If editing, exclude the old weight of this task from the check
-                    if (idx === existingTaskIndex) return sum;
-                    return sum + (parseFloat(t.weight) || 0);
-                }, 0);
-            }
+    const editingTaskId = this.dataset.editingTaskId || '';
+    let existingTaskIndex = -1;
+    if (editingTaskId && Array.isArray(p.tasks)) {
+        existingTaskIndex = p.tasks.findIndex(t => String(t.id) === String(editingTaskId));
+    }
+    if (existingTaskIndex === -1 && Array.isArray(p.tasks)) {
+        existingTaskIndex = p.tasks.findIndex(t => (t.name || '').trim() === taskName);
+    }
 
-            if (currentTotal + weight > 100.01) {
-                alert(`ข้อผิดพลาด: ค่าน้ำหนักรวมจะเกิน 100% (ปัจจุบัน ${currentTotal}%, ใส่เพิ่มได้อีก ${Math.max(0, 100 - currentTotal).toFixed(2)}%)`);
+    let currentTotal = 0;
+    if (p.tasks) {
+        currentTotal = p.tasks.reduce((sum, t, idx) => {
+            // If editing, exclude the old weight of this task from the check
+            if (idx === existingTaskIndex) return sum;
+            return sum + (parseFloat(t.weight) || 0);
+        }, 0);
+    }
+
+    if (currentTotal + weight > 100.01) {
+        alert(`ข้อผิดพลาด: ค่าน้ำหนักรวมจะเกิน 100% (ปัจจุบัน ${currentTotal.toFixed(2)}%, ใส่เพิ่มได้อีก ${Math.max(0, 100 - currentTotal).toFixed(2)}%)`);
+        return;
+    }
+
+    const isEditingTask = existingTaskIndex !== -1;
+    if (isEditingTask) {
+        // Check if new actual is less than previous actual
+        const oldActual = (p.tasks[existingTaskIndex].actual !== undefined && p.tasks[existingTaskIndex].actual !== null && p.tasks[existingTaskIndex].actual !== "")
+            ? parseFloat(p.tasks[existingTaskIndex].actual)
+            : 0;
+        if (actual < oldActual) {
+            const confirmed = confirm(`⚠️ คำเตือน: เปอร์เซ็นต์ความก้าวหน้าน้อยกว่าเดิม!\n\nแผนงาน: "${taskName}"\nความก้าวหน้าปัจจุบัน: ${oldActual.toFixed(2)}%\nค่าใหม่ที่ระบุ: ${actual.toFixed(2)}%\n\nคุณแน่ใจหรือไม่ว่าต้องการปรับลด % ความก้าวหน้าลง?`);
+            if (!confirmed) {
                 return;
             }
+        }
 
-            if (existingTaskIndex !== -1) {
-                // Check if new actual is less than previous actual
-                const oldActual = (p.tasks[existingTaskIndex].actual !== undefined && p.tasks[existingTaskIndex].actual !== null && p.tasks[existingTaskIndex].actual !== "")
-                    ? parseFloat(p.tasks[existingTaskIndex].actual)
-                    : 0;
-                if (actual < oldActual) {
-                    const confirmed = confirm(`⚠️ คำเตือน: เปอร์เซ็นต์ความก้าวหน้าน้อยกว่าเดิม!\n\nแผนงาน: "${taskName}"\nความก้าวหน้าปัจจุบัน: ${oldActual.toFixed(2)}%\nค่าใหม่ที่ระบุ: ${actual.toFixed(2)}%\n\nคุณแน่ใจหรือไม่ว่าต้องการปรับลด % ความก้าวหน้าลง?`);
-                    if (!confirmed) {
-                        return;
-                    }
-                }
+        // Update existing task
+        p.tasks[existingTaskIndex].name = taskName;
+        p.tasks[existingTaskIndex].description = taskDesc;
+        p.tasks[existingTaskIndex].startDate = startDate;
+        p.tasks[existingTaskIndex].endDate = endDate;
+        p.tasks[existingTaskIndex].weight = weight;
+        p.tasks[existingTaskIndex].actual = actual;
+    } else {
+        // Add new task
+        if (!Array.isArray(p.tasks)) p.tasks = [];
+        const newTaskId = p.tasks.length > 0 ? Math.max(...p.tasks.map(t => parseInt(t.id, 10) || 0)) + 1 : 1;
+        p.tasks.push({
+            id: newTaskId,
+            name: taskName,
+            description: taskDesc,
+            startDate: startDate,
+            endDate: endDate,
+            weight: weight,
+            actual: actual
+        });
+    }
 
-                // Update existing task
-                p.tasks[existingTaskIndex].description = taskDesc;
-                p.tasks[existingTaskIndex].startDate = startDate;
-                p.tasks[existingTaskIndex].endDate = endDate;
-                p.tasks[existingTaskIndex].weight = weight;
-                p.tasks[existingTaskIndex].actual = actual;
-                alert(`แก้ไขข้อมูลแผนงานย่อย "${taskName}" เรียบร้อยแล้ว!`);
-            } else {
-                // Add new task
-                if (!p.tasks) p.tasks = [];
-                const newTaskId = p.tasks.length > 0 ? Math.max(...p.tasks.map(t => t.id)) + 1 : 1;
-                p.tasks.push({
-                    id: newTaskId, name: taskName, description: taskDesc, startDate: startDate, endDate: endDate, weight: weight, actual: actual
-                });
-                alert(`เพิ่มแผนงานย่อย "${taskName}" ให้โครงการ "${p.name}" เรียบร้อยแล้ว!`);
-            }
+    // Keep currentProjectViewData synchronized before saving so saveProjects never sees stale tasks
+    if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(p.id)) {
+        window.currentProjectViewData.tasks = p.tasks;
+    }
 
-            window._pctsLastLocalSave = { projectId: p.id, timestamp: Date.now() };
-            await saveProjects(p.id);
-            window.renderTables();
-            this.reset();
-            document.getElementById('weightHint').innerText = '';
-            const adminInput = document.getElementById('taskActualAdminInput');
-            if (adminInput) adminInput.dataset.currentActual = '';
-            const badge = document.getElementById('adminCurrentProgressBadge');
-            if (badge) badge.style.display = 'none';
-            const warn = document.getElementById('adminProgressWarn');
-            if (warn) warn.style.display = 'none';
-            renderAdminWbsTable(p.id);
+    const submitBtn = this.querySelector('button[type="submit"]');
+    const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังบันทึกแผนงานย่อย...';
+    }
+
+    window._pctsLastLocalSave = { projectId: p.id, timestamp: Date.now() };
+    const savedOk = await saveProjects(p.id);
+
+    if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = origBtnHtml || '<i class="fa-solid fa-save"></i> บันทึกแผนงานย่อย';
+    }
+
+    if (!savedOk) {
+        const errMsg = `บันทึกแผนงานย่อยขึ้นฐานข้อมูลไม่สำเร็จ: ${window._pctsLastSaveError || 'กรุณาตรวจสอบการเข้าสู่ระบบหรืออินเทอร์เน็ต'}`;
+        if (typeof Toastify === 'function') {
+            Toastify({
+                text: errMsg,
+                duration: 5000,
+                gravity: 'top',
+                position: 'right',
+                backgroundColor: 'linear-gradient(to right, #ef4444, #b91c1c)',
+                stopOnFocus: true
+            }).showToast();
+        } else {
+            alert(errMsg);
         }
     } else {
-        alert('กรุณากรอกข้อมูลให้ครบถ้วน');
+        const okMsg = isEditingTask
+            ? `แก้ไขข้อมูลแผนงานย่อย "${taskName}" และบันทึกลงฐานข้อมูลเรียบร้อยแล้ว!`
+            : `เพิ่มแผนงานย่อย "${taskName}" ให้โครงการ "${p.name}" และบันทึกลงฐานข้อมูลเรียบร้อยแล้ว!`;
+        if (typeof Toastify === 'function') {
+            Toastify({
+                text: okMsg,
+                duration: 3500,
+                gravity: 'top',
+                position: 'right',
+                backgroundColor: 'linear-gradient(to right, #10B981, #059669)',
+                stopOnFocus: true
+            }).showToast();
+        } else {
+            alert(okMsg);
+        }
     }
+
+    window.renderTables();
+    // Preserve selected project while clearing task inputs so user can add more tasks seamlessly
+    this.dataset.editingTaskId = '';
+    this.reset();
+    const adminSel = document.getElementById('adminProjectSelect');
+    if (adminSel) {
+        adminSel.value = String(p.id);
+        adminSel.dispatchEvent(new Event('change'));
+    } else {
+        renderAdminWbsTable(p.id);
+    }
+
+    const adminInput = document.getElementById('taskActualAdminInput');
+    if (adminInput) adminInput.dataset.currentActual = '';
+    const badge = document.getElementById('adminCurrentProgressBadge');
+    if (badge) badge.style.display = 'none';
+    const warn = document.getElementById('adminProgressWarn');
+    if (warn) warn.style.display = 'none';
+
+    if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(p.id) &&
+        document.getElementById('project-detail-view')?.classList.contains('active') &&
+        typeof window.viewProjectDetails === 'function') {
+        window.viewProjectDetails(p.id);
+    }
+});
+
+document.getElementById('adminForm')?.addEventListener('reset', function () {
+    this.dataset.editingTaskId = '';
 });
 
 // Editor Form (Actual Progress Entry & Mobile Multi-Photo Watermark Engine)
@@ -5526,12 +5795,12 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
         return;
     }
 
-    const p = projects.find(proj => proj.id === parseInt(projectId));
+    const p = projects.find(proj => String(proj.id) === String(projectId));
     if (!p) {
         alert("⚠️ ไม่พบข้อมูลโครงการก่อสร้างที่เลือกในระบบ");
         return;
     }
-    const t = p.tasks ? p.tasks.find(tk => tk.id === parseInt(taskId)) : null;
+    const t = p.tasks ? p.tasks.find(tk => String(tk.id) === String(taskId)) : null;
     if (!t) {
         alert("⚠️ ไม่พบข้อมูลแผนงานย่อย (Task) ที่เลือกในโครงการนี้");
         return;
@@ -5595,20 +5864,13 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                 console.warn('localStorage save warning:', lsErr);
             }
 
-            // Keep currentProjectViewData synchronized and refresh detail view if active
-            if (window.currentProjectViewData && window.currentProjectViewData.id === p.id) {
+            // Keep currentProjectViewData synchronized and refresh detail view ONLY if active
+            if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(p.id)) {
                 window.currentProjectViewData.gallery = p.gallery;
                 window.currentProjectViewData.tasks = p.tasks;
                 window.currentProjectViewData.status = p.status;
-                if (typeof window.viewProjectDetails === 'function') {
+                if (document.getElementById('project-detail-view')?.classList.contains('active') && typeof window.viewProjectDetails === 'function') {
                     window.viewProjectDetails(p.id);
-                } else {
-                    if (typeof window.renderGalleryTab === 'function') {
-                        window.renderGalleryTab(p, window.currentGalleryFilterTaskId || 'all');
-                    }
-                    if (typeof window.initProjectCalendar === 'function') {
-                        window.initProjectCalendar();
-                    }
                 }
             }
 
@@ -5616,9 +5878,9 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                 submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังซิงค์ขึ้น Cloud...';
             }
 
-            let cloudSavedOk = true;
+            let cloudSavedOk = false;
             try {
-                await saveProjects(p.id);
+                cloudSavedOk = await saveProjects(p.id);
             } catch (saveErr) {
                 cloudSavedOk = false;
                 console.warn('Cloud sync note in editor submit:', saveErr);
@@ -6474,7 +6736,7 @@ window.openAdminTab = function (evt, tabName) {
         activeTab.style.display = "flex";
         activeTab.style.flexDirection = "column";
         activeTab.style.flex = "1";
-        activeTab.style.overflow = (tabName === 'adminTabUser') ? "auto" : "hidden";
+        activeTab.style.overflow = (tabName === 'adminTabUser' || tabName === 'adminTabWBS') ? "auto" : "hidden";
     }
 
     if (evt && evt.currentTarget) {
