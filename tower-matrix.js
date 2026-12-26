@@ -746,18 +746,6 @@
             }
             window.closeEditTowerModal();
             window.renderTowerMatrixTab(p);
-
-            if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyConstructionProgress === 'function') {
-                const phTxt = { pending: 'รอทำ', in_progress: 'กำลังทำ', done: 'เสร็จ', blocked: 'ติดปัญหา' };
-                window.PEALineNotifier.notifyConstructionProgress({
-                    kind: 'pole_matrix',
-                    projectName: p.name,
-                    towerNo: towerNo,
-                    towerType: type,
-                    phaseSummary: `ฐานราก:${phTxt[foundation] || foundation} | ตั้งเสา:${phTxt[erection] || erection} | พาดสาย:${phTxt[stringing] || stringing} | ตรวจรับ:${phTxt[testing] || testing}`,
-                    obstacle: obstacle
-                });
-            }
         } catch (err) {
             alert('เกิดข้อผิดพลาดในการบันทึก: ' + err.message);
         }
