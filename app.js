@@ -1298,13 +1298,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             e.stopPropagation();
         }
         const group = document.getElementById('sidebarGroupPsctm');
-        const isArrowClick = e && e.target && e.target.closest('.submenu-arrow');
-
-        // If clicking specifically on the chevron arrow, toggle submenu open/collapse
-        if (isArrowClick) {
-            if (group) group.classList.toggle('open');
-            return;
-        }
 
         // 1. Remove active from all other top-level nav items
         navItems.forEach(nav => {

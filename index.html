@@ -42,7 +42,7 @@
     <meta name="theme-color" content="#742C81">
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="style.css?v=21">
+    <link rel="stylesheet" href="style.css?v=22">
     <!-- PSCTM Transmission & Substations Dashboard CSS -->
     <link rel="stylesheet" href="psctm-dashboard.css?v=7">
     <!-- PEA Aurora & Executive Bento Glass UI System -->
@@ -83,11 +83,10 @@
                 <div class="sidebar-section-title">เมนูระบบ</div>
                 <nav class="sidebar-nav">
                     <ul>
-                        <li class="sidebar-nav-group active" id="sidebarGroupPsctm">
+                        <li class="sidebar-nav-group active open" id="sidebarGroupPsctm">
                             <div class="sidebar-nav-parent" id="sidebarNavPsctm" onclick="handlePsctmParentClick(event)">
                                 <i class="fa-solid fa-gauge-high"></i>
                                 <span class="parent-title">ภาพรวมแดชบอร์ด (ผู้บริหาร)</span>
-                                <i class="fa-solid fa-chevron-down submenu-arrow"></i>
                             </div>
                             <ul class="sidebar-submenu" id="sidebarSubmenuPsctm">
                                 <li class="sidebar-subitem" id="sidebarSubTrans" data-subtab="tab-transmission" onclick="handlePsctmSubtabClick('tab-transmission', event)">
@@ -616,29 +615,7 @@
       </div>
     </section>
 
-    <!-- Segmented Quick Navigation Tabs -->
-    <nav class="dashboard-nav-tabs" aria-label="หมวดหมู่ข้อมูลแดชบอร์ด">
-      <button type="button" class="nav-tab active" data-tab="tab-overview">
-        <i class="fa-solid fa-chart-pie"></i>
-        <span>ภาพรวมโครงการ (Overview)</span>
-      </button>
-      <button type="button" class="nav-tab" data-tab="tab-transmission">
-        <i class="fa-solid fa-tower-broadcast"></i>
-        <span>สายส่ง 115 kV</span>
-      </button>
-      <button type="button" class="nav-tab" data-tab="tab-substations">
-        <i class="fa-solid fa-industry"></i>
-        <span>สถานีไฟฟ้า</span>
-      </button>
-      <button type="button" class="nav-tab" data-tab="tab-permits">
-        <i class="fa-solid fa-file-circle-check"></i>
-        <span>การขออนุญาตพื้นที่</span>
-      </button>
-    </nav>
-
-
-
-    <!-- Tab 1: Executive Overview -->
+    <!-- Tab 1: Executive Overview (สลับหมวดหมู่จากแถบเมนูด้านซ้ายโดยตรง) -->
     <section class="tab-content-panel active" id="tab-overview">
       <div class="print-only print-section-banner">
         <h2>ส่วนที่ 1: ภาพรวมความก้าวหน้าโครงการ (Executive Summary & Overview)</h2>
@@ -6156,7 +6133,7 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=6"></script>
     <script src="realtime-sync.js?v=7"></script>
-    <script src="pwa-setup.js?v=7"></script>
+    <script src="pwa-setup.js?v=8"></script>
     <script src="contract-eot.js?v=8"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
     <script src="tower-matrix.js?v=7"></script>
@@ -6178,7 +6155,7 @@
     <script src="psctm-dashboard.js?v=25"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=46"></script>
+    <script src="app.js?v=47"></script>
     <script src="pdf-report.js?v=6"></script>
     <script src="admin-users.js?v=3"></script>
     <script src="disbursement.js?v=3"></script>
