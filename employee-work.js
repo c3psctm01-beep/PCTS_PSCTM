@@ -1,6 +1,6 @@
 /**
  * ==============================================================================
- * PCTS VER 5.0 — Employee Work Performance & Photo Reporting Module
+ * PCTS v8.1 — Employee Work Performance & Photo Reporting Module
  * Module: employee-work.js
  * ==============================================================================
  * - Strictly visible to & operable by Admin & Editor roles ONLY (hidden from Viewer).
@@ -326,6 +326,37 @@
                 });
             }
         });
+
+        // Auto-discover any reporter present in allReports so Admin always sees every employee's card
+        allReports.forEach(r => {
+            if (!r) return;
+            const mCode = String(r.notes || '').match(/\[EMP_CODE:([^\]]*)\]/);
+            const mName = String(r.notes || '').match(/\[EMP_NAME:([^\]]+)\]/);
+            const code = mCode && mCode[1] ? mCode[1].trim() : '';
+            const name = mName && mName[1] ? mName[1].trim() : '';
+            const rawEmpId = String(r.employee_id || '').trim();
+            if (!code && !name) return;
+            const found = list.find(x =>
+                (rawEmpId && (x.id === rawEmpId || x.supabaseId === rawEmpId)) ||
+                (code && x.empCode === code) ||
+                (name && normalizePersonName(x.name) === normalizePersonName(name))
+            );
+            if (!found && name) {
+                const newId = rawEmpId || (code ? `emp_${code}` : `emp_${normalizePersonName(name)}`);
+                list.push({
+                    id: newId,
+                    supabaseId: newId,
+                    empCode: code,
+                    name,
+                    position: 'ผจส.กรย.(ก3)',
+                    roleTitle: 'พนักงานสังกัด ผจส.กรย.(ก3)',
+                    initials: makeInitials(name),
+                    emails: [],
+                    isCustom: true
+                });
+            }
+        });
+
         return list;
     }
 
@@ -401,13 +432,68 @@
     }
 
     function getCurrentLoggedEmployee() {
-        const info = (typeof window.getCurrentUserInfo === 'function') ? window.getCurrentUserInfo() : {};
+        const info = (typeof window.getCurrentUserInfo === 'function') ? (window.getCurrentUserInfo() || {}) : {};
+        const code = String(info.employee_id || window.currentUserEmpId || '').trim();
+        const email = String(info.email || window.currentUserEmail || '').trim().toLowerCase();
+        const rawName = String(info.name || window.currentUserName || '').replace(/\s*\(.*?\)\s*$/, '').trim();
+        const pos = String(info.position || window.currentUserPosition || 'ผจส.กรย.(ก3)').trim();
+
         const matched = resolveEmployee({
-            empId: info.employee_id || window.currentUserEmpId || '',
-            email: info.email || window.currentUserEmail || '',
-            name: info.name || window.currentUserName || ''
+            empId: code,
+            email: email,
+            name: rawName
         });
-        return matched || CORE_EMPLOYEES[0];
+        if (matched) return matched;
+
+        // Admin fallback
+        if (isAdminRole()) return CORE_EMPLOYEES[0];
+
+        // Editor not yet in CORE_EMPLOYEES/customStaff: return dedicated personal identity (never fallback to Admin!)
+        const slug = code || (email ? email.split('@')[0].replace(/[^a-z0-9]/gi, '_') : 'self');
+        const displayName = (rawName && !/Editor|Viewer|ผู้ตรวจงาน/i.test(rawName))
+            ? rawName
+            : (email ? `พนักงาน (${email.split('@')[0]})` : 'พนักงานผู้ปฏิบัติงาน');
+        return {
+            id: `emp_${slug}`,
+            supabaseId: `emp_${slug}`,
+            empCode: code,
+            name: displayName,
+            position: pos || 'ผจส.กรย.(ก3)',
+            roleTitle: pos || 'ผู้ควบคุมงาน (Editor)',
+            initials: makeInitials(displayName),
+            emails: email ? [email] : [],
+            isCustom: true
+        };
+    }
+
+    function isApprovedWork(r) {
+        return (r?.status || 'approved') === 'approved';
+    }
+
+    function isReportOwnedBy(r, emp) {
+        if (!r || !emp) return false;
+        const resolved = resolveEmployee(r.employee_id, r.notes);
+        if (resolved && resolved.id === emp.id) return true;
+        if (String(r.employee_id || '') === String(emp.id)) return true;
+        if (emp.empCode && String(r.notes || '').includes(`[EMP_CODE:${emp.empCode}]`)) return true;
+        return false;
+    }
+
+    function isReportVisibleToCurrentUser(r) {
+        if (!canAccessEmpWork()) return false;
+        if (isAdminRole()) return true;
+        return isReportOwnedBy(r, getCurrentLoggedEmployee());
+    }
+
+    function canModifyReport(r) {
+        if (!canAccessEmpWork() || !r) return false;
+        if (isAdminRole()) return true;
+        return isReportOwnedBy(r, getCurrentLoggedEmployee());
+    }
+
+    function getVisibleEmployeesDirectory() {
+        if (isAdminRole()) return getEmployeesDirectory();
+        return [getCurrentLoggedEmployee()];
     }
 
     async function resolveOrRegisterReporter(reporter) {
@@ -698,19 +784,24 @@
     function updateSyncBadge(online) {
         const pill = el('empwSyncText');
         if (!pill) return;
-        const totPhotos = allReports.reduce((acc, r) => acc + countPhotosInReport(r), 0);
+        const visible = allReports.filter(isReportVisibleToCurrentUser);
+        const approvedList = visible.filter(isApprovedWork);
+        const pendingCnt = visible.filter(r => r.status === 'pending').length;
+        const totPhotos = approvedList.reduce((acc, r) => acc + countPhotosInReport(r), 0);
+        const pendingSuffix = pendingCnt > 0 ? ` • รออนุมัติ ${pendingCnt}` : '';
         pill.textContent = online
-            ? `Supabase หลัก (${allReports.length} งาน • ${totPhotos} รูป)`
-            : `โหมดออฟไลน์ (${allReports.length} งาน)`;
+            ? `${isAdminRole() ? 'Supabase หลัก' : 'ผลงานของฉัน'} (${approvedList.length} ผลงาน • ${totPhotos} รูป${pendingSuffix})`
+            : `โหมดออฟไลน์ (${approvedList.length} ผลงาน${pendingSuffix})`;
     }
 
     function updateSidebarBadge() {
         const badge = el('badgeEmpWorkCount');
         if (!badge) return;
         const yr = state.selectedYear;
+        const visibleApproved = allReports.filter(r => isReportVisibleToCurrentUser(r) && isApprovedWork(r));
         const count = (yr && yr !== 'all')
-            ? allReports.filter(r => getDateYearBeAndQuarter(r.work_date).yearBe === yr).length
-            : allReports.length;
+            ? visibleApproved.filter(r => getDateYearBeAndQuarter(r.work_date).yearBe === yr).length
+            : visibleApproved.length;
         badge.textContent = count;
     }
 
@@ -719,6 +810,7 @@
     // --------------------------------------------------------------------------
     function getScopedReports() {
         return allReports.filter(r => {
+            if (!isReportVisibleToCurrentUser(r)) return false;
             const { yearBe, quarter } = getDateYearBeAndQuarter(r.work_date);
             if (state.selectedYear !== 'all' && yearBe !== state.selectedYear) return false;
             if (state.selectedQuarter !== 'all' && quarter !== state.selectedQuarter) return false;
@@ -757,13 +849,24 @@
     // Rendering
     // --------------------------------------------------------------------------
     function populateEmployeeDropdowns() {
-        const dir = getEmployeesDirectory();
+        const isAdmin = isAdminRole();
+        const dir = getVisibleEmployeesDirectory();
+        const me = getCurrentLoggedEmployee();
+
         const filterSel = el('empwFilterEmployee');
         if (filterSel) {
-            const prev = state.filterEmp;
-            filterSel.innerHTML = `<option value="all">พนักงานทั้งหมด (${dir.length} ท่าน)</option>` +
-                dir.map(e => `<option value="${esc(e.id)}">${esc(e.name)}${e.empCode ? ' (' + esc(e.empCode) + ')' : ''}</option>`).join('');
-            filterSel.value = dir.some(e => e.id === prev) ? prev : 'all';
+            if (isAdmin) {
+                filterSel.style.display = '';
+                const prev = state.filterEmp;
+                filterSel.innerHTML = `<option value="all">พนักงานทั้งหมด (${dir.length} ท่าน)</option>` +
+                    dir.map(e => `<option value="${esc(e.id)}">${esc(e.name)}${e.empCode ? ' (' + esc(e.empCode) + ')' : ''}</option>`).join('');
+                filterSel.value = dir.some(e => e.id === prev) ? prev : 'all';
+            } else {
+                state.filterEmp = me.id;
+                filterSel.innerHTML = `<option value="${esc(me.id)}">${esc(me.name)}${me.empCode ? ' (' + esc(me.empCode) + ')' : ''}</option>`;
+                filterSel.value = me.id;
+                filterSel.style.display = 'none';
+            }
         }
 
         const formEmpSel = el('empwFormEmployee');
@@ -772,7 +875,13 @@
             formEmpSel.innerHTML = dir.map(e =>
                 `<option value="${esc(e.id)}">${esc(e.name)} — ${esc(e.position)}${e.empCode ? ' (รหัส ' + esc(e.empCode) + ')' : ''}</option>`
             ).join('');
-            if (curVal && dir.some(e => e.id === curVal)) formEmpSel.value = curVal;
+            if (isAdmin) {
+                formEmpSel.disabled = false;
+                if (curVal && dir.some(e => e.id === curVal)) formEmpSel.value = curVal;
+            } else {
+                formEmpSel.value = me.id;
+                formEmpSel.disabled = true;
+            }
         }
     }
 
@@ -791,60 +900,151 @@
         sel.value = (state.selectedYear === 'all' || years.has(state.selectedYear)) ? state.selectedYear : '2569';
     }
 
-    function renderKPIsAndBadges() {
-        const scoped = getScopedReports();
-        const total = scoped.length;
-        const photoTotal = scoped.reduce((acc, r) => acc + countPhotosInReport(r), 0);
-        const autoCnt = scoped.filter(isAutoSyncedReport).length;
+    function renderApprovalBanner(scopedAll) {
+        const banner = el('empwApprovalBanner');
+        if (!banner) return;
+        const isAdmin = isAdminRole();
+        const pendingList = scopedAll.filter(r => r.status === 'pending');
+        const rejectedList = scopedAll.filter(r => r.status === 'rejected');
 
-        const cTrans = scoped.filter(r => normalizeCategoryValue(r.category) === 'transmission_line').length;
-        const cSub = scoped.filter(r => normalizeCategoryValue(r.category) === 'substation').length;
-        const cPermit = scoped.filter(r => normalizeCategoryValue(r.category) === 'permit').length;
-        const cMeet = scoped.filter(r => normalizeCategoryValue(r.category) === 'meeting').length;
-        const cOther = scoped.filter(r => normalizeCategoryValue(r.category) === 'other').length;
+        if (isAdmin) {
+            if (pendingList.length === 0) {
+                banner.style.display = 'none';
+                banner.innerHTML = '';
+                return;
+            }
+            banner.className = 'empw-approval-banner';
+            banner.style.display = 'flex';
+            banner.innerHTML = `
+                <div class="empw-approval-banner-left">
+                    <div class="empw-approval-banner-icon"><i class="fa-solid fa-bell"></i></div>
+                    <div>
+                        <div style="font-weight:700;">มีรายงานผลงานพนักงานรอการอนุมัติ ${pendingList.length} รายการ</div>
+                        <div style="font-size:11.5px;color:var(--text-secondary);">รายการที่รออนุมัติจะยังไม่ถูกนับรวมเป็นผลงานจนกว่า Admin จะกดอนุมัติ</div>
+                    </div>
+                </div>
+                <div class="empw-approval-banner-actions">
+                    <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.filterByStatus('pending')">
+                        <i class="fa-solid fa-magnifying-glass"></i> ตรวจสอบรายการรออนุมัติ
+                    </button>
+                    <button type="button" class="empw-btn empw-btn-xs" style="background:#059669;color:#ffffff;border:none;" onclick="window.EmployeeWork.approveAllPending()">
+                        <i class="fa-solid fa-check-double"></i> อนุมัติทั้งหมด (${pendingList.length})
+                    </button>
+                </div>
+            `;
+        } else {
+            if (pendingList.length === 0 && rejectedList.length === 0) {
+                banner.style.display = 'none';
+                banner.innerHTML = '';
+                return;
+            }
+            banner.className = 'empw-approval-banner is-editor-info';
+            banner.style.display = 'flex';
+            const msgParts = [];
+            if (pendingList.length > 0) msgParts.push(`รอ Admin อนุมัติ <strong>${pendingList.length} รายการ</strong>`);
+            if (rejectedList.length > 0) msgParts.push(`<span style="color:#dc2626;">ส่งกลับให้แก้ไข <strong>${rejectedList.length} รายการ</strong></span>`);
+            const targetFilter = rejectedList.length > 0 ? 'rejected' : 'pending';
+            banner.innerHTML = `
+                <div class="empw-approval-banner-left">
+                    <div class="empw-approval-banner-icon"><i class="fa-solid fa-user-clock"></i></div>
+                    <div>
+                        <div>สถานะรายงานของคุณ: ${msgParts.join(' • ')}</div>
+                        <div style="font-size:11.5px;color:var(--text-secondary);">รายการที่รายงานแล้วจะต้องผ่านการอนุมัติจาก Admin ก่อน จึงจะนับรวมในการ์ดผลงานของคุณ</div>
+                    </div>
+                </div>
+                <div class="empw-approval-banner-actions">
+                    <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.filterByStatus('${targetFilter}')">
+                        <i class="fa-solid fa-list-check"></i> ดูรายการของฉัน
+                    </button>
+                </div>
+            `;
+        }
+    }
+
+    function renderKPIsAndBadges() {
+        const scopedAll = getScopedReports();
+        // Official work performance counts ONLY approved items!
+        const approved = scopedAll.filter(isApprovedWork);
+        const pendingCnt = scopedAll.filter(r => r.status === 'pending').length;
+        const isAdmin = isAdminRole();
+
+        const total = approved.length;
+        const photoTotal = approved.reduce((acc, r) => acc + countPhotosInReport(r), 0);
+        const autoCnt = approved.filter(isAutoSyncedReport).length;
+
+        const cTrans = approved.filter(r => normalizeCategoryValue(r.category) === 'transmission_line').length;
+        const cSub = approved.filter(r => normalizeCategoryValue(r.category) === 'substation').length;
+        const cPermit = approved.filter(r => normalizeCategoryValue(r.category) === 'permit').length;
+        const cMeet = approved.filter(r => normalizeCategoryValue(r.category) === 'meeting').length;
+        const cOther = approved.filter(r => normalizeCategoryValue(r.category) === 'other').length;
 
         const transPct = total > 0 ? Math.round((cTrans / total) * 100) : 0;
         const subPct = total > 0 ? Math.round((cSub / total) * 100) : 0;
 
+        if (el('empwKpiTotalLabel')) {
+            el('empwKpiTotalLabel').textContent = isAdmin ? 'ผลงานที่อนุมัติแล้ว (ทั้งแผนก)' : 'ผลงานของฉัน (อนุมัติแล้ว)';
+        }
         if (el('empwKpiTotal')) el('empwKpiTotal').textContent = `${total} รายการ`;
         if (el('empwKpiTotalSub')) {
-            el('empwKpiTotalSub').textContent = `รูปภาพแนบ ${photoTotal} รูป • พนักงาน ${getEmployeesDirectory().length} ท่าน${autoCnt > 0 ? ` • ซิงค์ PCTS ${autoCnt}` : ''}`;
+            const pendTxt = pendingCnt > 0 ? `⏳ รออนุมัติ ${pendingCnt} รายการ • ` : '';
+            const staffTxt = isAdmin ? ` • พนักงาน ${getVisibleEmployeesDirectory().length} ท่าน` : '';
+            const autoTxt = autoCnt > 0 ? ` • ซิงค์ PCTS ${autoCnt}` : '';
+            el('empwKpiTotalSub').textContent = `${pendTxt}รูปภาพแนบ ${photoTotal} รูป${staffTxt}${autoTxt}`;
         }
 
         if (el('empwKpiField')) el('empwKpiField').textContent = `${cTrans} รายการ`;
-        if (el('empwKpiFieldSub')) el('empwKpiFieldSub').textContent = `คิดเป็น ${transPct}% ของผลงานทั้งหมด`;
+        if (el('empwKpiFieldSub')) el('empwKpiFieldSub').textContent = `คิดเป็น ${transPct}% ของผลงานที่อนุมัติ`;
 
         if (el('empwKpiSubstation')) el('empwKpiSubstation').textContent = `${cSub} รายการ`;
-        if (el('empwKpiSubstationSub')) el('empwKpiSubstationSub').textContent = `คิดเป็น ${subPct}% ของผลงานทั้งหมด`;
+        if (el('empwKpiSubstationSub')) el('empwKpiSubstationSub').textContent = `คิดเป็น ${subPct}% ของผลงานที่อนุมัติ`;
 
         if (el('empwKpiSupport')) el('empwKpiSupport').textContent = `${cPermit + cMeet + cOther} รายการ`;
         if (el('empwKpiSupportSub')) el('empwKpiSupportSub').textContent = `ขออนุญาต ${cPermit} | ประชุม ${cMeet} | อื่นๆ ${cOther}`;
 
-        if (el('empwTabCountLogs')) el('empwTabCountLogs').textContent = total;
+        if (el('empwTabCountLogs')) el('empwTabCountLogs').textContent = scopedAll.length;
+        renderApprovalBanner(scopedAll);
         updateSidebarBadge();
     }
 
     function renderSummaryTab() {
-        const dir = getEmployeesDirectory();
-        const scoped = getScopedReports();
+        const isAdmin = isAdminRole();
+        const dir = getVisibleEmployeesDirectory();
+        const scopedAll = getScopedReports();
+
+        // Toggle Admin-only toolbar & update section headings for Editor vs Admin
+        if (el('empwAdminSummaryTools')) {
+            el('empwAdminSummaryTools').style.display = isAdmin ? 'flex' : 'none';
+        }
+        if (el('empwCardsSectionTitle')) {
+            el('empwCardsSectionTitle').innerHTML = isAdmin
+                ? `<i class="fa-solid fa-users" style="color: #742c81;"></i> การ์ดสรุปผลงานพนักงานสังกัด ผจส.กรย.(ก3)`
+                : `<i class="fa-solid fa-id-card-clip" style="color: #742c81;"></i> การ์ดผลงานของคุณ (แสดงเฉพาะข้อมูลของคุณ • นับเฉพาะที่ Admin อนุมัติแล้ว)`;
+        }
+        if (el('empwSummaryTableTitle')) {
+            el('empwSummaryTableTitle').innerHTML = isAdmin
+                ? `<i class="fa-solid fa-table" style="color: #742c81;"></i> ส่วนที่ 1: ตารางสรุปภาพรวมผลการปฏิบัติงานที่อนุมัติแล้ว (Executive Summary)`
+                : `<i class="fa-solid fa-table" style="color: #742c81;"></i> สรุปผลงานตามประเภทงานของคุณ`;
+        }
 
         const statsByEmp = dir.map((emp, idx) => {
-            const mine = scoped.filter(r => {
-                const resolved = resolveEmployee(r.employee_id, r.notes);
-                return resolved && resolved.id === emp.id;
-            });
+            const mineAll = scopedAll.filter(r => isReportOwnedBy(r, emp));
+            const mineApproved = mineAll.filter(isApprovedWork);
+            const pending = mineAll.filter(r => r.status === 'pending').length;
+            const rejected = mineAll.filter(r => r.status === 'rejected').length;
 
-            const trans = mine.filter(r => normalizeCategoryValue(r.category) === 'transmission_line').length;
-            const sub = mine.filter(r => normalizeCategoryValue(r.category) === 'substation').length;
-            const permit = mine.filter(r => normalizeCategoryValue(r.category) === 'permit').length;
-            const meeting = mine.filter(r => normalizeCategoryValue(r.category) === 'meeting').length;
-            const other = mine.length - (trans + sub + permit + meeting);
-            const photos = mine.reduce((acc, r) => acc + countPhotosInReport(r), 0);
+            const trans = mineApproved.filter(r => normalizeCategoryValue(r.category) === 'transmission_line').length;
+            const sub = mineApproved.filter(r => normalizeCategoryValue(r.category) === 'substation').length;
+            const permit = mineApproved.filter(r => normalizeCategoryValue(r.category) === 'permit').length;
+            const meeting = mineApproved.filter(r => normalizeCategoryValue(r.category) === 'meeting').length;
+            const other = mineApproved.length - (trans + sub + permit + meeting);
+            const photos = mineApproved.reduce((acc, r) => acc + countPhotosInReport(r), 0);
 
             return {
                 idx: idx + 1,
                 emp,
-                total: mine.length,
+                total: mineApproved.length,
+                pending,
+                rejected,
                 trans,
                 sub,
                 permit,
@@ -854,13 +1054,20 @@
             };
         });
 
-        // 1. Staff visual cards
+        // 1. Staff visual cards (Editor sees ONLY their own card; Admin sees all)
         const cardsBox = el('empwStaffCardsGrid');
         if (cardsBox) {
+            cardsBox.classList.toggle('single-self-card', !isAdmin);
             cardsBox.innerHTML = statsByEmp.map(s => {
                 const photoBadge = s.photos > 0
                     ? `<span class="empw-badge empw-badge-approved"><i class="fa-solid fa-camera"></i> รูปภาพ ${s.photos} ภาพ</span>`
-                    : `<span style="color:var(--text-secondary);font-size:11px;"><i class="fa-regular fa-image"></i> ยังไม่มีรูปภาพแนบ</span>`;
+                    : `<span style="color:var(--text-secondary);font-size:11px;"><i class="fa-regular fa-image"></i> ยังไม่มีรูปภาพในผลงานอนุมัติ</span>`;
+                const pendingPill = s.pending > 0
+                    ? `<button type="button" class="empw-badge empw-badge-pending" style="border:none;cursor:pointer;" onclick="window.EmployeeWork.viewEmployeePending('${esc(s.emp.id)}')" title="คลิกเพื่อดูรายการรออนุมัติ"><i class="fa-solid fa-hourglass-half"></i> รออนุมัติ ${s.pending}</button>`
+                    : '';
+                const rejectedPill = s.rejected > 0
+                    ? `<button type="button" class="empw-badge empw-badge-rejected" style="border:none;cursor:pointer;" onclick="window.EmployeeWork.viewEmployeeRejected('${esc(s.emp.id)}')" title="คลิกเพื่อดูรายการส่งกลับแก้ไข"><i class="fa-solid fa-rotate-left"></i> แก้ไข ${s.rejected}</button>`
+                    : '';
                 return `
                     <div class="empw-staff-card">
                         <div class="empw-staff-top">
@@ -869,9 +1076,9 @@
                                 <div class="empw-staff-name">${esc(s.emp.name)}</div>
                                 <div class="empw-staff-pos">${esc(s.emp.position)}${s.emp.empCode ? ` • รหัส ${esc(s.emp.empCode)}` : ''}</div>
                             </div>
-                            <div class="empw-staff-total">
+                            <div class="empw-staff-total" title="นับเฉพาะรายการที่ Admin อนุมัติแล้ว">
                                 <strong>${s.total}</strong>
-                                <small>รายการ</small>
+                                <small>ผลงานอนุมัติ</small>
                             </div>
                         </div>
                         <div class="empw-cat-chips">
@@ -881,13 +1088,14 @@
                             <span class="empw-cat-chip">ประชุม: <strong>${s.meeting}</strong></span>
                             <span class="empw-cat-chip">อื่นๆ: <strong>${s.other}</strong></span>
                         </div>
+                        ${(pendingPill || rejectedPill) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">${pendingPill}${rejectedPill}</div>` : ''}
                         <div class="empw-staff-ftr">
                             ${photoBadge}
                             <div style="display:inline-flex;gap:5px;">
                                 <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.viewEmployeeLogs('${esc(s.emp.id)}')">
-                                    <i class="fa-solid fa-images"></i> ดูผลงาน/รูป
+                                    <i class="fa-solid fa-images"></i> ดูรายการทั้งหมด
                                 </button>
-                                <button type="button" class="empw-btn empw-btn-purple empw-btn-xs" onclick="window.EmployeeWork.printReport('${esc(s.emp.id)}')" title="พิมพ์รายงานสรุปผลงานรายบุคคล">
+                                <button type="button" class="empw-btn empw-btn-purple empw-btn-xs" onclick="window.EmployeeWork.printReport('${esc(s.emp.id)}')" title="พิมพ์รายงานสรุปผลงานที่อนุมัติแล้ว">
                                     <i class="fa-solid fa-print"></i> พิมพ์
                                 </button>
                             </div>
@@ -897,10 +1105,10 @@
             }).join('');
         }
 
-        // 2. Executive Summary Table (Grouped purely by the 5 Work Categories + Attached Photos)
+        // 2. Executive Summary Table
         const tbody = el('empwExecSummaryBody');
         if (tbody) {
-            let sumTotal = 0, sumTrans = 0, sumSub = 0, sumPermit = 0, sumMeet = 0, sumOther = 0, sumPhotos = 0;
+            let sumTotal = 0, sumTrans = 0, sumSub = 0, sumPermit = 0, sumMeet = 0, sumOther = 0, sumPending = 0, sumPhotos = 0;
             const rowsHtml = statsByEmp.map(s => {
                 sumTotal += s.total;
                 sumTrans += s.trans;
@@ -908,8 +1116,12 @@
                 sumPermit += s.permit;
                 sumMeet += s.meeting;
                 sumOther += s.other;
+                sumPending += s.pending;
                 sumPhotos += s.photos;
 
+                const pendingCell = s.pending > 0
+                    ? `<button type="button" class="empw-badge empw-badge-pending" style="border:none;cursor:pointer;" onclick="window.EmployeeWork.viewEmployeePending('${esc(s.emp.id)}')">${s.pending} รายการ</button>`
+                    : '-';
                 const photoCell = s.photos > 0
                     ? `<span class="empw-badge empw-badge-approved"><i class="fa-solid fa-image"></i> ${s.photos}</span>`
                     : '-';
@@ -928,10 +1140,11 @@
                         <td class="num-center">${s.permit}</td>
                         <td class="num-center">${s.meeting}</td>
                         <td class="num-center">${s.other}</td>
+                        <td class="num-center">${pendingCell}</td>
                         <td class="num-center">${photoCell}</td>
                         <td class="num-center" style="white-space:nowrap;">
                             <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.openAddWorkModal('${esc(s.emp.id)}')">
-                                <i class="fa-solid fa-camera"></i> เพิ่มงาน/รูป
+                                <i class="fa-solid fa-camera"></i> รายงานผลงาน
                             </button>
                             <button type="button" class="empw-btn empw-btn-purple empw-btn-xs" onclick="window.EmployeeWork.printReport('${esc(s.emp.id)}')">
                                 <i class="fa-solid fa-print"></i> พิมพ์
@@ -941,7 +1154,7 @@
                 `;
             }).join('');
 
-            const totalRow = `
+            const totalRow = isAdmin ? `
                 <tr style="background:rgba(116,44,129,0.07);font-weight:700;">
                     <td colspan="3" style="text-align:right;">รวมทั้งสิ้น (${dir.length} ท่าน):</td>
                     <td class="num-center" style="color:#742c81;font-size:14px;">${sumTotal}</td>
@@ -950,10 +1163,11 @@
                     <td class="num-center">${sumPermit}</td>
                     <td class="num-center">${sumMeet}</td>
                     <td class="num-center">${sumOther}</td>
+                    <td class="num-center" style="color:#d97706;">${sumPending > 0 ? sumPending : '-'}</td>
                     <td class="num-center" style="color:#059669;">${sumPhotos} รูป</td>
                     <td></td>
                 </tr>
-            `;
+            ` : '';
             tbody.innerHTML = rowsHtml + totalRow;
         }
     }
@@ -1024,9 +1238,23 @@
 
             const cleanNotes = cleanDisplayNotes(r.notes);
             const detailText = [r.description || '', cleanNotes ? `(${cleanNotes})` : ''].filter(Boolean).join('\n');
+            const rejectNoteHtml = (st === 'rejected' && r.reject_reason)
+                ? `<div style="margin-top:5px;padding:5px 8px;border-radius:7px;background:rgba(239,68,68,0.1);color:#b91c1c;font-size:11.5px;"><i class="fa-solid fa-comment-dots"></i> <strong>เหตุผลส่งกลับแก้ไข:</strong> ${esc(r.reject_reason)}</div>`
+                : '';
 
-            const approveBtn = (isAdminRole() && st !== 'approved')
-                ? `<button type="button" class="empw-btn empw-btn-xs" style="background:#dcfce7;color:#166534;" onclick="window.EmployeeWork.approveReport('${esc(r.id)}')" title="อนุมัติผลงาน"><i class="fa-solid fa-check"></i></button>`
+            const isAdmin = isAdminRole();
+            const canMod = canModifyReport(r);
+            const approveBtn = (isAdmin && st !== 'approved')
+                ? `<button type="button" class="empw-btn empw-btn-xs" style="background:#dcfce7;color:#166534;border-color:#86efac;" onclick="window.EmployeeWork.approveReport('${esc(r.id)}')" title="อนุมัติให้นับเป็นผลงาน"><i class="fa-solid fa-check"></i> อนุมัติ</button>`
+                : '';
+            const rejectBtn = (isAdmin && st === 'pending')
+                ? `<button type="button" class="empw-btn empw-btn-outline empw-btn-xs" style="color:#d97706;border-color:#fcd34d;" onclick="window.EmployeeWork.rejectReport('${esc(r.id)}')" title="ส่งกลับให้พนักงานแก้ไขเพิ่มเติม"><i class="fa-solid fa-rotate-left"></i></button>`
+                : '';
+            const editBtn = canMod
+                ? `<button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.openEditWorkModal('${esc(r.id)}')" title="แก้ไข / เพิ่มรูปภาพ"><i class="fa-solid fa-pen"></i></button>`
+                : '';
+            const delBtn = canMod
+                ? `<button type="button" class="empw-btn empw-btn-outline empw-btn-xs" style="color:#dc2626;" onclick="window.EmployeeWork.deleteReport('${esc(r.id)}')" title="ลบ"><i class="fa-solid fa-trash-can"></i></button>`
                 : '';
 
             return `
@@ -1046,12 +1274,13 @@
                     </td>
                     <td><span class="empw-badge ${cat.badgeClass}">${esc(cat.shortLabel)}</span></td>
                     <td style="min-width:130px;">${esc(r.location || '-')}</td>
-                    <td style="min-width:250px;max-width:390px;white-space:pre-wrap;word-break:break-word;font-size:12px;">${esc(detailText || '-')}${photosHtml}${docsHtml}</td>
+                    <td style="min-width:250px;max-width:390px;white-space:pre-wrap;word-break:break-word;font-size:12px;">${esc(detailText || '-')}${rejectNoteHtml}${photosHtml}${docsHtml}</td>
                     <td class="num-center">${statusBadge}</td>
                     <td class="num-center" style="white-space:nowrap;">
                         ${approveBtn}
-                        <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.openEditWorkModal('${esc(r.id)}')" title="แก้ไข / เพิ่มรูปภาพ"><i class="fa-solid fa-pen"></i></button>
-                        <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" style="color:#dc2626;" onclick="window.EmployeeWork.deleteReport('${esc(r.id)}')" title="ลบ"><i class="fa-solid fa-trash-can"></i></button>
+                        ${rejectBtn}
+                        ${editBtn}
+                        ${delBtn}
                     </td>
                 </tr>
             `;
@@ -1154,9 +1383,20 @@
     // --------------------------------------------------------------------------
     // Add / Edit / Delete Work Performance
     // --------------------------------------------------------------------------
+    function syncModalRoleFields() {
+        const isAdmin = isAdminRole();
+        if (el('empwFormStatusField')) {
+            el('empwFormStatusField').style.display = isAdmin ? '' : 'none';
+        }
+        if (el('empwEditorApprovalNotice')) {
+            el('empwEditorApprovalNotice').style.display = isAdmin ? 'none' : 'flex';
+        }
+    }
+
     function openAddWorkModal(preselectEmpId = null) {
         if (!canAccessEmpWork()) return;
         populateEmployeeDropdowns();
+        syncModalRoleFields();
 
         modalExistingAtts = [];
         modalQueuedFiles = [];
@@ -1166,7 +1406,8 @@
         if (el('empwFormAssignmentId')) el('empwFormAssignmentId').value = '';
         el('empwWorkModalTitle').innerHTML = `<i class="fa-solid fa-camera"></i> บันทึกผลการปฏิบัติงานและรูปภาพ`;
 
-        const targetEmp = preselectEmpId
+        const isAdmin = isAdminRole();
+        const targetEmp = (isAdmin && preselectEmpId)
             ? (resolveEmployee(preselectEmpId) || getCurrentLoggedEmployee())
             : getCurrentLoggedEmployee();
         if (el('empwFormEmployee') && targetEmp) {
@@ -1180,7 +1421,7 @@
         if (el('empwFormLocation')) el('empwFormLocation').value = '';
         if (el('empwFormDescription')) el('empwFormDescription').value = '';
         if (el('empwFormVehicle')) el('empwFormVehicle').value = '';
-        if (el('empwFormStatus')) el('empwFormStatus').value = 'approved';
+        if (el('empwFormStatus')) el('empwFormStatus').value = isAdmin ? 'approved' : 'pending';
         if (el('empwFormAttachments')) el('empwFormAttachments').value = '';
         if (el('empwCameraInput')) el('empwCameraInput').value = '';
 
@@ -1191,7 +1432,12 @@
         if (!canAccessEmpWork()) return;
         const r = allReports.find(x => x.id === reportId);
         if (!r) return;
+        if (!canModifyReport(r)) {
+            notify('คุณสามารถแก้ไขได้เฉพาะรายการผลงานของตัวเองเท่านั้น', 'warning');
+            return;
+        }
         populateEmployeeDropdowns();
+        syncModalRoleFields();
 
         modalExistingAtts = Array.isArray(r.attachments) ? r.attachments.map(a => ({ ...a })) : [];
         modalQueuedFiles = [];
@@ -1201,7 +1447,8 @@
         if (el('empwFormAssignmentId')) el('empwFormAssignmentId').value = '';
         el('empwWorkModalTitle').innerHTML = `<i class="fa-solid fa-pen-to-square"></i> แก้ไขผลการปฏิบัติงาน / รูปภาพประกอบ`;
 
-        const emp = resolveEmployee(r.employee_id, r.notes);
+        const isAdmin = isAdminRole();
+        const emp = isAdmin ? (resolveEmployee(r.employee_id, r.notes) || getCurrentLoggedEmployee()) : getCurrentLoggedEmployee();
         if (emp && el('empwFormEmployee')) el('empwFormEmployee').value = emp.id;
         if (el('empwFormDate')) el('empwFormDate').value = (r.work_date || '').slice(0, 10);
         if (el('empwFormCategory')) el('empwFormCategory').value = normalizeCategoryValue(r.category);
@@ -1209,7 +1456,7 @@
         if (el('empwFormLocation')) el('empwFormLocation').value = r.location || '';
         if (el('empwFormDescription')) el('empwFormDescription').value = r.description || '';
         if (el('empwFormVehicle')) el('empwFormVehicle').value = cleanDisplayNotes(r.notes);
-        if (el('empwFormStatus')) el('empwFormStatus').value = r.status || 'approved';
+        if (el('empwFormStatus')) el('empwFormStatus').value = isAdmin ? (r.status || 'approved') : 'pending';
         if (el('empwFormAttachments')) el('empwFormAttachments').value = '';
         if (el('empwCameraInput')) el('empwCameraInput').value = '';
 
@@ -1220,7 +1467,14 @@
         if (e) e.preventDefault();
         if (!canAccessEmpWork()) return;
 
+        const isAdmin = isAdminRole();
         const editId = el('empwEditId')?.value.trim();
+        const existing = editId ? allReports.find(x => x.id === editId) : null;
+        if (existing && !canModifyReport(existing)) {
+            notify('ไม่อนุญาตให้แก้ไขรายการผลงานของพนักงานท่านอื่น', 'error');
+            return;
+        }
+
         const empIdSel = el('empwFormEmployee')?.value;
         const workDate = el('empwFormDate')?.value;
         const category = normalizeCategoryValue(el('empwFormCategory')?.value || 'other');
@@ -1228,7 +1482,8 @@
         const location = el('empwFormLocation')?.value.trim() || '-';
         const description = el('empwFormDescription')?.value.trim();
         const extraNotes = el('empwFormVehicle')?.value.trim() || '';
-        const status = el('empwFormStatus')?.value || 'approved';
+        // Editor submissions MUST require Admin approval first ('pending') before counting as work performance
+        const status = isAdmin ? (el('empwFormStatus')?.value || 'approved') : 'pending';
 
         if (!workDate || !title) {
             notify('กรุณาระบุวันที่ปฏิบัติงาน และชื่องาน/ภารกิจ', 'warning');
@@ -1245,12 +1500,30 @@
         }
 
         try {
-            const emp = resolveEmployee(empIdSel) || getCurrentLoggedEmployee();
+            let emp = isAdmin
+                ? (resolveEmployee(empIdSel) || getCurrentLoggedEmployee())
+                : getCurrentLoggedEmployee();
+
+            // Ensure non-core Editor identity is persisted to customStaff so Admin sees their card immediately
+            if (emp && emp.isCustom && !customStaff.some(cs => cs.id === emp.id || (emp.empCode && cs.empCode === emp.empCode))) {
+                customStaff.push({
+                    id: emp.id,
+                    supabaseId: emp.supabaseId || emp.id,
+                    empCode: emp.empCode || '',
+                    name: emp.name,
+                    position: emp.position || 'ผจส.กรย.(ก3)',
+                    roleTitle: emp.roleTitle || emp.position || 'ผจส.กรย.(ก3)',
+                    initials: emp.initials || makeInitials(emp.name),
+                    emails: emp.emails || [],
+                    isCustom: true
+                });
+                await persistMetaRow();
+            }
+
             const dbEmpId = emp.id;
             const metaTags = `[EMP_CODE:${emp.empCode || ''}][EMP_NAME:${emp.name}]`;
             const nowIso = new Date().toISOString();
 
-            const existing = editId ? allReports.find(x => x.id === editId) : null;
             const preservedSyncTag = (existing && /\[PCTS_SYNC:[^\]]+\]/.test(String(existing.notes || '')))
                 ? (String(existing.notes).match(/\[PCTS_SYNC:[^\]]+\]/)?.[0] || '')
                 : '';
@@ -1270,6 +1543,7 @@
                 location,
                 notes: [extraNotes, metaTags, preservedSyncTag].filter(Boolean).join(' '),
                 status,
+                reject_reason: status === 'rejected' ? (existing?.reject_reason || '') : null,
                 attachments: [...modalExistingAtts, ...newUploadedAtts],
                 approved_by: status === 'approved' ? CORE_EMPLOYEES[0].id : null,
                 approved_at: status === 'approved' ? nowIso : null,
@@ -1295,7 +1569,13 @@
             el('empwWorkModal')?.classList.remove('show');
             renderAll();
             updateSyncBadge(true);
-            notify(editId ? 'แก้ไขข้อมูลผลงานและรูปภาพเรียบร้อยแล้ว' : `บันทึกผลงานของ "${emp.name}" เรียบร้อยแล้ว`);
+            if (!isAdmin) {
+                notify(editId
+                    ? 'อัปเดตรายงานและส่งให้ Admin ตรวจสอบอนุมัติเรียบร้อยแล้ว'
+                    : 'ส่งรายงานผลงานเรียบร้อยแล้ว (รอ Admin อนุมัติก่อนนับเป็นผลงาน)');
+            } else {
+                notify(editId ? 'แก้ไขข้อมูลผลงานและรูปภาพเรียบร้อยแล้ว' : `บันทึกผลงานของ "${emp.name}" เรียบร้อยแล้ว`);
+            }
 
             if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyEmployeeWorkReport === 'function') {
                 window.PEALineNotifier.notifyEmployeeWorkReport(payload, {
@@ -1330,14 +1610,22 @@
     }
 
     async function approveReport(reportId) {
-        if (!isAdminRole()) return;
+        if (!isAdminRole()) {
+            notify('เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถอนุมัติผลงานได้', 'warning');
+            return;
+        }
         const r = allReports.find(x => x.id === reportId);
         if (!r) return;
+        const nowIso = new Date().toISOString();
         r.status = 'approved';
-        r.approved_at = new Date().toISOString();
+        r.reject_reason = null;
+        r.approved_by = getCurrentLoggedEmployee().id;
+        r.approved_at = nowIso;
+        r.updated_at = nowIso;
         await upsertReportRecord(r);
         renderAll();
-        notify('อนุมัติรายการผลงานเรียบร้อยแล้ว');
+        updateSyncBadge(true);
+        notify('อนุมัติรายการผลงานเรียบร้อยแล้ว (นับรวมเป็นผลงานทันที)');
 
         if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyEmployeeWorkReport === 'function') {
             const rEmp = resolveEmployee(r.employee_id, r.notes);
@@ -1350,10 +1638,70 @@
         }
     }
 
+    async function rejectReport(reportId) {
+        if (!isAdminRole()) return;
+        const r = allReports.find(x => x.id === reportId);
+        if (!r) return;
+        const reason = prompt(`ระบุเหตุผลหรือข้อเสนอแนะในการส่งกลับให้แก้ไขสำหรับ:\n"${r.title}"`, r.reject_reason || '');
+        if (reason === null) return;
+        r.status = 'rejected';
+        r.reject_reason = reason.trim() || 'โปรดตรวจสอบและเพิ่มเติมรายละเอียด';
+        r.approved_at = null;
+        r.updated_at = new Date().toISOString();
+        await upsertReportRecord(r);
+        renderAll();
+        updateSyncBadge(true);
+        notify('ส่งกลับรายการให้พนักงานแก้ไขเพิ่มเติมแล้ว', 'warning');
+
+        if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyEmployeeWorkReport === 'function') {
+            const rEmp = resolveEmployee(r.employee_id, r.notes);
+            window.PEALineNotifier.notifyEmployeeWorkReport(r, {
+                action: 'reject',
+                reason: r.reject_reason,
+                employeeName: rEmp ? rEmp.name : 'พนักงาน ผจส.กรย.(ก3)',
+                employeeCode: rEmp ? (rEmp.empCode || '') : '',
+                categoryLabel: getCategoryMeta(r.category).label
+            });
+        }
+    }
+
+    async function approveAllPending() {
+        if (!isAdminRole()) return;
+        const pendingList = getScopedReports().filter(r => r.status === 'pending');
+        if (!pendingList.length) {
+            notify('ไม่มีรายการรออนุมัติในช่วงเวลาที่เลือก', 'warning');
+            return;
+        }
+        if (!confirm(`ยืนยันอนุมัติรายการผลงานที่รออนุมัติทั้งหมด ${pendingList.length} รายการ เพื่อให้นับเป็นผลงานอย่างเป็นทางการใช่หรือไม่?`)) return;
+
+        const nowIso = new Date().toISOString();
+        const adminId = getCurrentLoggedEmployee().id;
+        const touchedShards = new Set();
+        pendingList.forEach(r => {
+            r.status = 'approved';
+            r.reject_reason = null;
+            r.approved_by = adminId;
+            r.approved_at = nowIso;
+            r.updated_at = nowIso;
+            const emp = resolveEmployee(r.employee_id, r.notes);
+            if (emp) r.employee_id = emp.id;
+            touchedShards.add(buildShardId(r.work_date, r.employee_id));
+        });
+
+        await Promise.all(Array.from(touchedShards).map(sh => persistReportShard(sh)));
+        renderAll();
+        updateSyncBadge(true);
+        notify(`อนุมัติผลงานเรียบร้อยแล้วทั้งสิ้น ${pendingList.length} รายการ`);
+    }
+
     async function deleteReport(reportId) {
         if (!canAccessEmpWork()) return;
         const r = allReports.find(x => x.id === reportId);
         if (!r) return;
+        if (!canModifyReport(r)) {
+            notify('คุณสามารถลบได้เฉพาะรายการผลงานของตัวเองเท่านั้น', 'error');
+            return;
+        }
         if (!confirm(`ต้องการลบรายการผลงาน "${r.title}" ใช่หรือไม่?`)) return;
 
         const emp = resolveEmployee(r.employee_id, r.notes);
@@ -1370,9 +1718,12 @@
         notify('ลบรายการผลงานเรียบร้อยแล้ว');
     }
 
-    // Staff modal
+    // Staff modal (Admin only)
     function openAddStaffModal() {
-        if (!canAccessEmpWork()) return;
+        if (!isAdminRole()) {
+            notify('เฉพาะ Admin เท่านั้นที่สามารถเพิ่มรายชื่อพนักงานได้', 'warning');
+            return;
+        }
         if (el('empwStaffName')) el('empwStaffName').value = '';
         if (el('empwStaffCode')) el('empwStaffCode').value = '';
         if (el('empwStaffPos')) el('empwStaffPos').value = 'วศก.จส.กรย.(ก3)';
@@ -1471,6 +1822,7 @@
                 existing.updated_at = nowIso;
                 await upsertReportRecord(existing);
             } else {
+                const autoStatus = isAdminRole() ? 'approved' : 'pending';
                 const record = {
                     id: 'pcts_auto_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
                     employee_id: emp.id,
@@ -1481,10 +1833,10 @@
                     category,
                     location: activity.location || activity.projectName || 'กฟก.3',
                     notes: `ซิงค์อัตโนมัติจากการรายงานปฏิบัติงานในระบบ PCTS ${metaTags} ${syncTag}`,
-                    status: 'approved',
+                    status: autoStatus,
                     attachments: newAtts,
-                    approved_by: CORE_EMPLOYEES[0].id,
-                    approved_at: nowIso,
+                    approved_by: autoStatus === 'approved' ? CORE_EMPLOYEES[0].id : null,
+                    approved_at: autoStatus === 'approved' ? nowIso : null,
                     created_at: nowIso,
                     updated_at: nowIso
                 };
@@ -1500,7 +1852,7 @@
     }
 
     async function syncFromPctsProjectLogs() {
-        if (!canAccessEmpWork()) return;
+        if (!isAdminRole()) return;
         await fetchCloudData(false);
         const projs = Array.isArray(window.projects) ? window.projects : [];
         let added = 0;
@@ -1589,7 +1941,7 @@
     // Import Excel & Export Excel + Official PEA Print Report (with Photo Previews!)
     // --------------------------------------------------------------------------
     async function handleImportFile(file) {
-        if (!file || !canAccessEmpWork()) return;
+        if (!file || !isAdminRole()) return;
         const ext = (file.name.split('.').pop() || '').toLowerCase();
 
         if (ext === 'pdf') {
@@ -1685,31 +2037,38 @@
                     'รายละเอียดผลการปฏิบัติงาน': r.description || '',
                     'จำนวนรูปภาพแนบ': photoCnt,
                     'หมายเหตุ': cleanDisplayNotes(r.notes),
-                    'สถานะ': (r.status || 'approved') === 'approved' ? 'อนุมัติแล้ว' : 'รออนุมัติ'
+                    'สถานะ': isApprovedWork(r) ? 'อนุมัติแล้ว (นับเป็นผลงาน)' : (r.status === 'rejected' ? 'ส่งกลับแก้ไข' : 'รออนุมัติ')
                 };
             });
 
             const wb = window.XLSX.utils.book_new();
             const ws = window.XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'หมายเหตุ': 'ไม่มีข้อมูล' }]);
-            ws['!cols'] = [{ wch: 7 }, { wch: 9 }, { wch: 8 }, { wch: 14 }, { wch: 12 }, { wch: 24 }, { wch: 18 }, { wch: 38 }, { wch: 30 }, { wch: 24 }, { wch: 48 }, { wch: 15 }, { wch: 28 }, { wch: 14 }];
+            ws['!cols'] = [{ wch: 7 }, { wch: 9 }, { wch: 8 }, { wch: 14 }, { wch: 12 }, { wch: 24 }, { wch: 18 }, { wch: 38 }, { wch: 30 }, { wch: 24 }, { wch: 48 }, { wch: 15 }, { wch: 28 }, { wch: 24 }];
             window.XLSX.utils.book_append_sheet(wb, ws, 'ผลงานพนักงาน');
-            window.XLSX.writeFile(wb, `รายงานผลการปฏิบัติงานพนักงาน_ผจส_${state.selectedYear}.xlsx`);
+            const suffix = isAdminRole() ? 'ผจส' : (getCurrentLoggedEmployee().empCode || 'ของฉัน');
+            window.XLSX.writeFile(wb, `รายงานผลการปฏิบัติงานพนักงาน_${suffix}_${state.selectedYear}.xlsx`);
             notify('ส่งออกไฟล์ Excel ผลงานพนักงานเรียบร้อยแล้ว');
         } catch (err) {
             notify('ส่งออก Excel ไม่สำเร็จ: ' + (err.message || err), 'error');
         }
     }
 
-    // Official PEA A4 Print Report (Grouped by 5 Work Categories + Embedded Field Photo Thumbnails!)
+    // Official PEA A4 Print Report (Prints ONLY Approved Official Works + Scoped to Viewer Role!)
     function printReport(singleEmpId = null) {
         if (!canAccessEmpWork()) return;
-        const dir = getEmployeesDirectory();
-        const targetEmployees = singleEmpId
+        const isAdmin = isAdminRole();
+        const dir = getVisibleEmployeesDirectory();
+        const targetEmployees = (isAdmin && singleEmpId)
             ? dir.filter(e => e.id === singleEmpId)
-            : (state.filterEmp !== 'all' ? dir.filter(e => e.id === state.filterEmp) : dir);
+            : (isAdmin && state.filterEmp !== 'all' ? dir.filter(e => e.id === state.filterEmp) : dir);
         if (!targetEmployees.length) return;
 
-        const scoped = getScopedReports();
+        // Official Work Performance Report counts ONLY Admin-approved items!
+        const scoped = getScopedReports().filter(isApprovedWork);
+        if (scoped.length === 0) {
+            notify('ยังไม่มีรายการผลงานที่ได้รับการอนุมัติจาก Admin ในช่วงเวลานี้สำหรับพิมพ์รายงาน', 'warning');
+            return;
+        }
         const curUser = getCurrentLoggedEmployee();
         const todayThai = typeof window.formatDateBE === 'function'
             ? window.formatDateBE(new Date())
@@ -1720,10 +2079,7 @@
 
         const empBlocks = targetEmployees.map((emp, idx) => {
             const logs = scoped
-                .filter(r => {
-                    const res = resolveEmployee(r.employee_id, r.notes);
-                    return res && res.id === emp.id;
-                })
+                .filter(r => isReportOwnedBy(r, emp))
                 .sort((a, b) => getSortableIsoDate(a.work_date).localeCompare(getSortableIsoDate(b.work_date)));
             const photos = logs.reduce((acc, r) => acc + countPhotosInReport(r), 0);
             return {
@@ -1999,10 +2355,54 @@
     }
 
     function viewEmployeeLogs(empId) {
-        state.filterEmp = empId || 'all';
+        state.filterEmp = isAdminRole() ? (empId || 'all') : getCurrentLoggedEmployee().id;
+        state.filterStatus = 'all';
         if (el('empwFilterEmployee')) el('empwFilterEmployee').value = state.filterEmp;
+        if (el('empwFilterStatus')) el('empwFilterStatus').value = 'all';
         switchTab('logs');
         renderDirectoryTab();
+    }
+
+    function viewEmployeePending(empId) {
+        state.filterEmp = isAdminRole() ? (empId || 'all') : getCurrentLoggedEmployee().id;
+        state.filterStatus = 'pending';
+        if (el('empwFilterEmployee')) el('empwFilterEmployee').value = state.filterEmp;
+        if (el('empwFilterStatus')) el('empwFilterStatus').value = 'pending';
+        switchTab('logs');
+        renderDirectoryTab();
+    }
+
+    function viewEmployeeRejected(empId) {
+        state.filterEmp = isAdminRole() ? (empId || 'all') : getCurrentLoggedEmployee().id;
+        state.filterStatus = 'rejected';
+        if (el('empwFilterEmployee')) el('empwFilterEmployee').value = state.filterEmp;
+        if (el('empwFilterStatus')) el('empwFilterStatus').value = 'rejected';
+        switchTab('logs');
+        renderDirectoryTab();
+    }
+
+    function filterByStatus(statusVal) {
+        state.filterStatus = statusVal || 'all';
+        if (!isAdminRole()) {
+            state.filterEmp = getCurrentLoggedEmployee().id;
+        }
+        if (el('empwFilterStatus')) el('empwFilterStatus').value = state.filterStatus;
+        switchTab('logs');
+        renderDirectoryTab();
+    }
+
+    function onRoleChanged() {
+        if (!canAccessEmpWork()) return;
+        if (!isAdminRole()) {
+            state.filterEmp = getCurrentLoggedEmployee().id;
+        } else if (state.filterEmp && !getEmployeesDirectory().some(e => e.id === state.filterEmp)) {
+            state.filterEmp = 'all';
+        }
+        updateSidebarBadge();
+        updateSyncBadge(true);
+        if (el('employee-work-view')?.classList.contains('active')) {
+            renderAll();
+        }
     }
 
     function bindEvents() {
@@ -2080,12 +2480,16 @@
     window.EmployeeWork = {
         init,
         onActivate,
+        onRoleChanged,
         canAccess: canAccessEmpWork,
         refresh: () => fetchCloudData(true),
         switchTab,
         setQuarter,
         setYear,
         viewEmployeeLogs,
+        viewEmployeePending,
+        viewEmployeeRejected,
+        filterByStatus,
         openAddWorkModal,
         openEditWorkModal,
         openAddStaffModal,
@@ -2093,6 +2497,8 @@
         removeExistingAtt: removeExistingModalAtt,
         removeQueuedFile: removeQueuedModalFile,
         approveReport,
+        approveAllPending,
+        rejectReport,
         deleteReport,
         recordActivityFromSystem,
         syncFromPctsProjectLogs,

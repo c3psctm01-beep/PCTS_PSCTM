@@ -330,7 +330,7 @@
 
                 const summaryText = `================================================================================
   การไฟฟ้าส่วนภูมิภาค (PROVINCIAL ELECTRICITY AUTHORITY)
-  ระบบติดตามงานก่อสร้าง (PEA Construction Tracking System - PCTS Ver 5.0)
+  ระบบติดตามงานก่อสร้าง (PEA Construction Tracking System - PCTS ${window.PCTS_APP_VERSION || 'v8.1'})
   สรุปรายการภาพถ่ายหน้างานส่งมอบงานงวด / งานตรวจรับ
 ================================================================================
 โครงการ: ${p.name}

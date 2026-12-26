@@ -1885,6 +1885,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (typeof window.clsdUpdateUploadRole === 'function') {
             window.clsdUpdateUploadRole();
         }
+        // Synchronize Employee Work Performance role scoping (Admin sees all; Editor sees own only)
+        if (window.EmployeeWork && typeof window.EmployeeWork.onRoleChanged === 'function') {
+            window.EmployeeWork.onRoleChanged();
+        }
 
         updateRoleSwitcherUI();
         if (typeof window.syncUploaderIdentityFields === 'function') {

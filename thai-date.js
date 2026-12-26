@@ -1,5 +1,5 @@
 /**
- * PCTS Ver 5.0 — Global Thai B.E. Date Formatter & Date Input Enhancer
+ * PCTS v8.1 — Global Thai B.E. Date Formatter & Date Input Enhancer
  * Standardizes all displayed dates & date inputs across the web app to:
  *   วัน/เดือน/ปี พ.ศ. (DD/MM/BBBB, e.g. 25/12/2569)
  */

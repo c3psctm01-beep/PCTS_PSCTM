@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * PCTS Ver 5.0 — PEA LINE Notification Engine (window.PEALineNotifier)
+ * PCTS v8.1 — PEA LINE Notification Engine (window.PEALineNotifier)
  * แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ผจส.กรย.(ก3)) กฟก.3
  * ============================================================================
  * แจ้งเตือนเข้า LINE OA & กลุ่มไลน์แผนกอัตโนมัติ (ผ่าน Google Apps Script Broadcast Webhook
@@ -219,7 +219,8 @@
                 return { success: false, notConfigured: true };
             }
 
-            let text = `⚡ [ระบบ PCTS 5.0 • ผจส.กรย.(ก3)]\n${title}\n────────────────\n`;
+            const ver = window.PCTS_APP_VERSION || 'v8.1';
+            let text = `⚡ [ระบบ PCTS ${ver} • ผจส.กรย.(ก3)]\n${title}\n────────────────\n`;
             if (message) {
                 text += `${message}\n`;
             }
@@ -240,7 +241,7 @@
 
             if (webhookUrl) {
                 const payload = {
-                    source: 'PCTS Ver 5.0 (ผจส.กรย.(ก3))',
+                    source: `PCTS ${window.PCTS_APP_VERSION || 'v8.1'} (ผจส.กรย.(ก3))`,
                     tag,
                     title,
                     message: message || '',
@@ -347,19 +348,23 @@
             const empCode = opts.employeeCode || '';
             const catLabel = opts.categoryLabel || report.category || '-';
             const isApproved = (report.status || 'approved') === 'approved';
+            const isRejected = report.status === 'rejected';
 
             let title = '📝 มีการบันทึกรายงานผลงานพนักงานใหม่';
             if (action === 'approve') {
                 title = '✅ อนุมัติรายงานผลงานพนักงานเรียบร้อยแล้ว';
+            } else if (action === 'reject' || isRejected) {
+                title = '↩️ ส่งกลับรายงานผลงานพนักงานเพื่อแก้ไขเพิ่มเติม';
             } else if (action === 'update') {
-                title = '✏️ มีการอัปเดตรายงานผลงานพนักงาน';
+                title = isApproved ? '✏️ มีการอัปเดตรายงานผลงานพนักงาน' : '⏳ อัปเดตรายงานผลงานพนักงาน (รอ Admin อนุมัติ)';
             } else if (!isApproved) {
-                title = '⏳ มีรายงานผลงานพนักงานใหม่ (รออนุมัติ)';
+                title = '⏳ มีรายงานผลงานพนักงานใหม่ (รอ Admin อนุมัติ)';
             }
 
             const atts = Array.isArray(report.attachments) ? report.attachments : [];
             const firstImg = atts.find(a => a && a.url && (/image/i.test(a.type || '') || /\.(jpe?g|png|webp|gif)(\?|$)/i.test(a.url)));
             const reporterDisplay = empCode ? `${empName} (${empCode})` : empName;
+            const statusText = isApproved ? 'อนุมัติแล้ว (นับเป็นผลงาน)' : (isRejected ? 'ส่งกลับแก้ไข' : 'รอ Admin อนุมัติ');
 
             return this.sendNotification({
                 title,
@@ -370,8 +375,9 @@
                     { label: 'วันที่ปฏิบัติงาน', value: fmtDateBE(report.work_date) },
                     { label: 'สถานที่', value: report.location || '-' },
                     { label: 'รายละเอียด', value: truncateText(report.description || report.title, 220) },
+                    ...(opts.reason ? [{ label: 'หมายเหตุจาก Admin', value: opts.reason }] : []),
                     ...(atts.length > 0 ? [{ label: 'รูปภาพ/ไฟล์แนบ', value: `${atts.length} ไฟล์` }] : []),
-                    { label: 'สถานะ', value: isApproved ? 'อนุมัติแล้ว' : 'รออนุมัติ' }
+                    { label: 'สถานะ', value: statusText }
                 ],
                 tag: `emp_work_${action}`,
                 authorName: reporterDisplay,
@@ -487,7 +493,7 @@
                             <div style="display:flex;align-items:center;gap:10px;">
                                 <i class="fa-brands fa-line" style="font-size:24px;"></i>
                                 <div>
-                                    <div style="font-size:15px;font-weight:700;line-height:1.25;">ระบบแจ้งเตือน LINE อัตโนมัติ (PCTS 5.0)</div>
+                                    <div style="font-size:15px;font-weight:700;line-height:1.25;">ระบบแจ้งเตือน LINE อัตโนมัติ (PCTS ${window.PCTS_APP_VERSION || 'v8.1'})</div>
                                     <div style="font-size:11.5px;opacity:0.92;">ผจส.กรย.(ก3) • แจ้งเตือนเข้า LINE OA และกลุ่มไลน์แผนก</div>
                                 </div>
                             </div>
@@ -586,7 +592,7 @@
 
                     const rep = getCurrentReporterFallback();
                     const res = await this.sendNotification({
-                        title: '🔔 ทดสอบระบบแจ้งเตือน LINE จาก PCTS Ver 5.0',
+                        title: `🔔 ทดสอบระบบแจ้งเตือน LINE จาก PCTS ${window.PCTS_APP_VERSION || 'v8.1'}`,
                         message: 'เชื่อมต่อระบบแจ้งเตือนผลการก่อสร้างและรายงานผลงานพนักงาน ผจส.กรย.(ก3) สำเร็จ!',
                         fields: [
                             { label: 'ผู้ทดสอบ', value: rep.empId ? `${rep.name} (${rep.empId})` : rep.name },

@@ -9,6 +9,55 @@
     'use strict';
 
     let deferredPrompt = null;
+    window.PCTS_APP_VERSION = 'v8.1';
+
+    function applyAppVersionToUI(verTag) {
+        if (!verTag) return;
+        window.PCTS_APP_VERSION = verTag;
+        document.querySelectorAll('.top-header-badge').forEach((b) => {
+            b.textContent = verTag;
+        });
+        document.querySelectorAll('.sidebar-version-tag span').forEach((s) => {
+            s.innerHTML = `การไฟฟ้าส่วนภูมิภาค &bull; PCTS ${verTag}`;
+        });
+        if (document.title && /PCTS/i.test(document.title)) {
+            document.title = `PEA Construction Tracking System (PCTS ${verTag})`;
+        }
+    }
+
+    async function syncVersionFromServiceWorkerCache() {
+        try {
+            const res = await fetch('./service-worker.js', { cache: 'no-cache' });
+            if (res.ok) {
+                const swText = await res.text();
+                const m = swText.match(/pcts-pea-(v[\d.]+)-cache/i);
+                if (m && m[1]) {
+                    applyAppVersionToUI(m[1]);
+                    return;
+                }
+            }
+        } catch (_) { }
+        try {
+            if ('caches' in window) {
+                const keys = await caches.keys();
+                const versions = keys
+                    .map((k) => (k.match(/pcts-pea-(v[\d.]+)-cache/i) || [])[1])
+                    .filter(Boolean)
+                    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+                if (versions[0]) applyAppVersionToUI(versions[0]);
+            }
+        } catch (_) { }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => {
+            applyAppVersionToUI(window.PCTS_APP_VERSION);
+            syncVersionFromServiceWorkerCache();
+        });
+    } else {
+        applyAppVersionToUI(window.PCTS_APP_VERSION);
+        syncVersionFromServiceWorkerCache();
+    }
 
     // ลงทะเบียน Service Worker เมื่อโหลดหน้าเว็บเสร็จ
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
