@@ -80,12 +80,16 @@ window.buildReportPayload = function (selected) {
         if (typeof window.updateSCurve === 'function') {
             window.updateSCurve(p);
         }
-        if (window.sChart) {
-            const oldAnim = window.sChart.options.animation;
-            window.sChart.options.animation = false;
-            window.sChart.resize();
-            window.sChart.update();
-            window.sChart.options.animation = oldAnim;
+        if (window.sChart && typeof window.sChart.update === 'function') {
+            try {
+                const oldAnim = window.sChart.options.animation;
+                window.sChart.options.animation = false;
+                window.sChart.resize();
+                window.sChart.update();
+                window.sChart.options.animation = oldAnim;
+            } catch (scErr) {
+                console.warn('[PDF] sChart resize/update skipped:', scErr);
+            }
         }
     }
 
@@ -95,8 +99,10 @@ window.buildReportPayload = function (selected) {
         tabGantt.style.position = 'absolute';
         tabGantt.style.visibility = 'hidden';
         tabGantt.style.zIndex = '-9999';
-        if (window.currentGantt) {
-            window.currentGantt.render();
+        if (window.currentGantt && typeof window.currentGantt.render === 'function') {
+            try { window.currentGantt.render(); } catch (gErr) {
+                console.warn('[PDF] Gantt render skipped:', gErr);
+            }
         }
     }
 
@@ -108,12 +114,16 @@ window.buildReportPayload = function (selected) {
         tabDisbursement.style.zIndex = '-9999';
         tabDisbursement.style.width = '1200px';
         tabDisbursement.style.height = '500px';
-        if (window.disbChartInstance) {
-            const oldAnim = window.disbChartInstance.options.animation;
-            window.disbChartInstance.options.animation = false;
-            window.disbChartInstance.resize();
-            window.disbChartInstance.update();
-            window.disbChartInstance.options.animation = oldAnim;
+        if (window.disbChartInstance && typeof window.disbChartInstance.update === 'function') {
+            try {
+                const oldAnim = window.disbChartInstance.options.animation;
+                window.disbChartInstance.options.animation = false;
+                window.disbChartInstance.resize();
+                window.disbChartInstance.update();
+                window.disbChartInstance.options.animation = oldAnim;
+            } catch (dErr) {
+                console.warn('[PDF] disbChart resize/update skipped:', dErr);
+            }
         }
     }
 
@@ -1926,6 +1936,70 @@ window.buildReportPayload = function (selected) {
     };
 };
 
+window.openReportPreviewFallback = function (fullDocHtml, projectName) {
+    let overlay = document.getElementById('pctsReportPreviewOverlay');
+    if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+
+    overlay = document.createElement('div');
+    overlay.id = 'pctsReportPreviewOverlay';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:100050;background:rgba(15,23,42,0.72);backdrop-filter:blur(4px);display:flex;flex-direction:column;';
+
+    const bar = document.createElement('div');
+    bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 18px;background:linear-gradient(135deg,#742C81,#4c1d57);color:#ffffff;font-family:Prompt,Sarabun,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,0.28);';
+    const titleWrap = document.createElement('div');
+    titleWrap.style.cssText = 'font-size:14px;font-weight:600;max-width:65vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    titleWrap.textContent = '📄 ตัวอย่างรายงานโครงการ: ' + (projectName || '');
+
+    const btnWrap = document.createElement('div');
+    btnWrap.style.cssText = 'display:flex;gap:8px;align-items:center;';
+
+    const printBtn = document.createElement('button');
+    printBtn.type = 'button';
+    printBtn.textContent = '🖨️ พิมพ์ / บันทึก PDF';
+    printBtn.style.cssText = 'padding:7px 14px;border:none;border-radius:8px;background:#10b981;color:#fff;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;';
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = '✕ ปิด';
+    closeBtn.style.cssText = 'padding:7px 14px;border:1px solid rgba(255,255,255,0.45);border-radius:8px;background:rgba(255,255,255,0.14);color:#fff;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;';
+    closeBtn.onclick = () => { if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+
+    btnWrap.appendChild(printBtn);
+    btnWrap.appendChild(closeBtn);
+    bar.appendChild(titleWrap);
+    bar.appendChild(btnWrap);
+
+    const frame = document.createElement('iframe');
+    frame.id = 'pctsProjectReportPrintFrame';
+    frame.style.cssText = 'flex:1;width:100%;border:0;background:#e2e8f0;';
+
+    overlay.appendChild(bar);
+    overlay.appendChild(frame);
+    document.body.appendChild(overlay);
+
+    // Strip only the script auto-print call so preview opens cleanly without double print dialog
+    const safeHtml = String(fullDocHtml || '').replace(/setTimeout\s*\(\s*function\s*\(\)\s*\{\s*window\.print\(\);\s*\}\s*,\s*\d+\s*\);/, '');
+    const doc = frame.contentWindow.document;
+    doc.open();
+    doc.write(safeHtml);
+    doc.close();
+
+    // Hide duplicate inner action bar inside preview iframe so toolbar stays clean
+    try {
+        const innerBar = doc.querySelector('.print-action-bar');
+        if (innerBar) innerBar.style.display = 'none';
+    } catch (_) { }
+
+    printBtn.onclick = () => {
+        try {
+            frame.contentWindow.focus();
+            frame.contentWindow.print();
+        } catch (err) {
+            alert('ไม่สามารถเปิดหน้าต่างพิมพ์อัตโนมัติได้: ' + (err.message || err));
+        }
+    };
+};
+
 window.printSelectedSections = function () {
     const selected = Array.from(document.querySelectorAll('input[name="printSection"]:checked')).map(cb => cb.value);
 
@@ -1940,38 +2014,57 @@ window.printSelectedSections = function () {
         return;
     }
 
+    // Open popup window IMMEDIATELY inside the user click gesture so browsers do NOT block it
+    let printWindow = null;
+    try {
+        printWindow = window.open('', '_blank', 'width=1200,height=880');
+        if (printWindow && printWindow.document) {
+            printWindow.document.open();
+            printWindow.document.write('<!doctype html><html><head><meta charset="utf-8"><title>กำลังสร้างรายงานโครงการ...</title></head><body style="font-family:Prompt,Sarabun,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#f8fafc;color:#475569;"><div style="text-align:center;"><div style="font-size:20px;font-weight:700;color:#742C81;margin-bottom:8px;">กำลังจัดทำรายงานโครงการ...</div><div style="font-size:13px;">กรุณารอสักครู่ ระบบกำลังสร้างกราฟและจัดหน้ากระดาษ A4</div></div></body></html>');
+            printWindow.document.close();
+        }
+    } catch (_) {
+        printWindow = null;
+    }
+
     window.closePrintModal();
 
-    const report = window.buildReportPayload(selected);
-    if (!report) return;
-
-    // Open popup print window (or fallback to hidden iframe print if popup blocker is active)
-    const printWindow = window.open('', '_blank', 'width=1200,height=880');
-    if (!printWindow) {
-        let frame = document.getElementById('pctsProjectReportPrintFrame');
-        if (frame && frame.parentNode) frame.parentNode.removeChild(frame);
-        frame = document.createElement('iframe');
-        frame.id = 'pctsProjectReportPrintFrame';
-        frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
-        document.body.appendChild(frame);
-        const doc = frame.contentWindow.document;
-        doc.open();
-        doc.write(report.fullDocHtml.replace('window.print();', ''));
-        doc.close();
-        const imgs = Array.from(doc.images || []);
-        Promise.all(imgs.map(im => {
-            if (im.complete && im.naturalWidth > 0) return Promise.resolve();
-            return new Promise(res => { im.onload = res; im.onerror = res; setTimeout(res, 3500); });
-        })).then(() => {
-            setTimeout(() => {
-                try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (_) { }
-            }, 300);
-        });
+    let report = null;
+    try {
+        report = window.buildReportPayload(selected);
+    } catch (err) {
+        console.error('[PDF] buildReportPayload error:', err);
+        if (printWindow && !printWindow.closed) {
+            try { printWindow.close(); } catch (_) { }
+        }
+        alert('เกิดข้อผิดพลาดในการสร้างรายงานโครงการ: ' + (err.message || err));
         return;
     }
 
-    printWindow.document.write(report.fullDocHtml);
-    printWindow.document.close();
+    if (!report || !report.fullDocHtml) {
+        if (printWindow && !printWindow.closed) {
+            try { printWindow.close(); } catch (_) { }
+        }
+        alert('ไม่สามารถสร้างเนื้อหารายงานได้ กรุณาลองใหม่อีกครั้ง');
+        return;
+    }
+
+    // If popup opened cleanly, write full printable document into it
+    if (printWindow && !printWindow.closed) {
+        try {
+            printWindow.document.open();
+            printWindow.document.write(report.fullDocHtml);
+            printWindow.document.close();
+            printWindow.focus();
+            return;
+        } catch (writeErr) {
+            console.warn('[PDF] Popup write failed, falling back to in-page preview:', writeErr);
+            try { printWindow.close(); } catch (_) { }
+        }
+    }
+
+    // Fallback: popup blocked / strict mobile browser -> full-size visible in-page preview overlay
+    window.openReportPreviewFallback(report.fullDocHtml, p.name);
 };
 
 window.downloadSelectedReportPDF = window.printSelectedSections;
