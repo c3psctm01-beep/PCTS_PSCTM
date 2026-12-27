@@ -595,6 +595,182 @@
         transform: translateY(-2px) scale(1.02);
     }
 
+    /* ==========================================================================
+       6. v8.36 INTERACTIVE MOTION POLISH (3D Tilt, Tactile Ripples, Aurora Ribbon,
+          Table Row Spotlight, Active Status Pulse & Floating Back-to-Top)
+       ========================================================================== */
+
+    /* Subtle 3D Magnetic Tilt on Desktop Hover for KPI & Stat Cards */
+    @media (hover: hover) and (pointer: fine) {
+        .kpi-card.pcts-tilting,
+        #dashboard-view .stat-card.pcts-tilting {
+            transform: perspective(760px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(-4px) !important;
+            transition: transform 0.08s linear, box-shadow 0.25s ease, border-color 0.25s ease !important;
+            will-change: transform;
+        }
+    }
+
+    /* Tactile Ripple Click Wave */
+    .pcts-ripple-host {
+        position: relative;
+        overflow: hidden;
+    }
+
+    .pcts-ripple-wave {
+        position: absolute;
+        border-radius: 50%;
+        pointer-events: none;
+        background: radial-gradient(circle, rgba(255, 255, 255, 0.42) 0%, rgba(168, 85, 247, 0.22) 55%, transparent 72%);
+        transform: scale(0);
+        opacity: 0.9;
+        animation: pctsRippleExpand 0.56s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        z-index: 4;
+    }
+
+    @keyframes pctsRippleExpand {
+        to {
+            transform: scale(1);
+            opacity: 0;
+        }
+    }
+
+    /* Animated PEA Aurora Energy Accent Ribbon along top of Dashboard Hero Header */
+    @media (prefers-reduced-motion: no-preference) {
+        #psctm-dashboard-view .app-header::before {
+            background: linear-gradient(90deg, #581c87, #742C81, #a855f7, #f59e0b, #9333ea, #581c87) !important;
+            background-size: 240% 100% !important;
+            animation: pctsAuroraRibbon 9s ease-in-out infinite;
+        }
+
+        @keyframes pctsAuroraRibbon {
+            0%, 100% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+        }
+    }
+
+    /* Interactive Table Row Hover Accent & Elevation (Desktop) */
+    @media (hover: hover) and (pointer: fine) {
+        #psctm-dashboard-view .modern-table tbody tr,
+        .pea-table tbody tr {
+            transition: background-color 0.16s ease, box-shadow 0.16s ease;
+        }
+
+        #psctm-dashboard-view .modern-table tbody tr:hover,
+        .pea-table tbody tr:hover {
+            background-color: rgba(116, 44, 129, 0.045) !important;
+            box-shadow: inset 3px 0 0 #9333ea;
+        }
+
+        [data-theme="dark"] #psctm-dashboard-view .modern-table tbody tr:hover,
+        [data-theme="dark"] .pea-table tbody tr:hover {
+            background-color: rgba(168, 85, 247, 0.11) !important;
+            box-shadow: inset 3px 0 0 #c084fc;
+        }
+    }
+
+    /* Gentle Attention Breathing Glow on Action-Needed Status Badges */
+    @media (prefers-reduced-motion: no-preference) {
+        .badge-status.revising {
+            animation: pctsSoftAlertPulse 2.8s ease-in-out infinite;
+        }
+
+        @keyframes pctsSoftAlertPulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.28); }
+            50% { box-shadow: 0 0 0 5px rgba(239, 68, 68, 0); }
+        }
+    }
+
+    /* Smooth Chart Card Top Specular Accent on Hover */
+    #psctm-dashboard-view .chart-card::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 18px;
+        right: 18px;
+        height: 2.5px;
+        border-radius: 0 0 4px 4px;
+        background: linear-gradient(90deg, transparent, rgba(147, 51, 234, 0.55), rgba(245, 158, 11, 0.55), transparent);
+        opacity: 0;
+        transition: opacity 0.25s ease;
+        pointer-events: none;
+        z-index: 3;
+    }
+
+    #psctm-dashboard-view .chart-card:hover::before {
+        opacity: 1;
+    }
+
+    /* Sticky Top Header Reading Progress Bar */
+    .pcts-scroll-progress-bar {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: -1px;
+        height: 2.5px;
+        background: linear-gradient(90deg, #742C81 0%, #a855f7 55%, #f59e0b 100%);
+        transform-origin: left center;
+        transform: scaleX(0);
+        opacity: 0;
+        transition: opacity 0.22s ease;
+        pointer-events: none;
+        z-index: 120;
+    }
+
+    /* Floating Back-to-Top Pill (stays clear of Mascot & Mobile Bottom Nav) */
+    .pcts-back-to-top {
+        position: fixed;
+        right: 22px;
+        bottom: 92px;
+        z-index: 980;
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        border: 1px solid rgba(116, 44, 129, 0.26);
+        background: rgba(255, 255, 255, 0.92);
+        color: #742C81;
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        box-shadow: 0 8px 22px -4px rgba(15, 23, 42, 0.18), inset 0 1px 0 #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        cursor: pointer;
+        opacity: 0;
+        transform: translateY(14px) scale(0.92);
+        pointer-events: none;
+        transition: opacity 0.24s ease, transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.18s ease, color 0.18s ease;
+    }
+
+    .pcts-back-to-top.is-visible {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        pointer-events: auto;
+    }
+
+    .pcts-back-to-top:hover {
+        background: linear-gradient(135deg, #6b21a8, #742C81);
+        color: #ffffff;
+        transform: translateY(-2px) scale(1.05);
+        box-shadow: 0 12px 26px -4px rgba(116, 44, 129, 0.42);
+    }
+
+    [data-theme="dark"] .pcts-back-to-top {
+        background: rgba(15, 23, 42, 0.88);
+        color: #e9d5ff;
+        border-color: rgba(168, 85, 247, 0.38);
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+    }
+
+    @media (max-width: 768px) {
+        .pcts-back-to-top {
+            right: 14px;
+            bottom: calc(146px + env(safe-area-inset-bottom, 0px));
+            width: 38px;
+            height: 38px;
+        }
+    }
+
     body.pcts-warroom-mode .warroom-exit-pill {
         display: inline-flex;
     }
@@ -942,7 +1118,10 @@
     .warroom-exit-pill,
     #warRoomToggleBtn,
     .kpi-radial-svg,
-    .kpi-radial-pct-badge {
+    .kpi-radial-pct-badge,
+    .pcts-scroll-progress-bar,
+    .pcts-back-to-top,
+    .pcts-ripple-wave {
         display: none !important;
     }
 }

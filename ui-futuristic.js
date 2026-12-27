@@ -28,14 +28,23 @@
     }
 
     // ==========================================================================
-    // 1. INTERACTIVE CURSOR SPOTLIGHT (Desktop Fine Pointer Only, GPU rAF)
+    // 1. INTERACTIVE CURSOR SPOTLIGHT + SUBTLE 3D MAGNETIC TILT (Desktop GPU rAF)
     // ==========================================================================
     function initCursorSpotlight() {
         if (!window.matchMedia || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
             return;
         }
+        const allowTilt = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         let rafId = null;
         let lastEvent = null;
+        let activeTiltCard = null;
+
+        const resetTilt = (card) => {
+            if (!card) return;
+            card.style.removeProperty('--tilt-x');
+            card.style.removeProperty('--tilt-y');
+            card.classList.remove('pcts-tilting');
+        };
 
         document.addEventListener('pointermove', (e) => {
             lastEvent = e;
@@ -46,14 +55,123 @@
                 const card = lastEvent.target.closest(
                     '.kpi-card, #dashboard-view .stat-card, .project-card, .chart-card, .empw-emp-card, .clsd-project-card'
                 );
+                if (activeTiltCard && activeTiltCard !== card) {
+                    resetTilt(activeTiltCard);
+                    activeTiltCard = null;
+                }
                 if (!card) return;
                 const rect = card.getBoundingClientRect();
                 const x = Math.round(lastEvent.clientX - rect.left);
                 const y = Math.round(lastEvent.clientY - rect.top);
                 card.style.setProperty('--spot-x', x + 'px');
                 card.style.setProperty('--spot-y', y + 'px');
+
+                // Subtle 3D magnetic tilt strictly on compact KPI / Stat cards
+                if (allowTilt && (card.classList.contains('kpi-card') || card.classList.contains('stat-card'))) {
+                    const nx = ((lastEvent.clientX - rect.left) / Math.max(rect.width, 1)) - 0.5;
+                    const ny = ((lastEvent.clientY - rect.top) / Math.max(rect.height, 1)) - 0.5;
+                    const rotY = (nx * 4.4).toFixed(2);
+                    const rotX = (-ny * 4.4).toFixed(2);
+                    card.style.setProperty('--tilt-x', rotX + 'deg');
+                    card.style.setProperty('--tilt-y', rotY + 'deg');
+                    card.classList.add('pcts-tilting');
+                    activeTiltCard = card;
+                }
             });
         }, { passive: true });
+
+        document.addEventListener('pointerout', (e) => {
+            if (activeTiltCard && (!e.relatedTarget || !activeTiltCard.contains(e.relatedTarget))) {
+                resetTilt(activeTiltCard);
+                activeTiltCard = null;
+            }
+        }, { passive: true });
+    }
+
+    // ==========================================================================
+    // 1B. TACTILE RIPPLE FEEDBACK + READING PROGRESS BAR + BACK-TO-TOP PILL
+    // ==========================================================================
+    function initTactileRipples() {
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        document.addEventListener('pointerdown', (e) => {
+            if (e.button && e.button !== 0) return;
+            const target = e.target && e.target.closest
+                ? e.target.closest('.btn-primary, .filter-pill, .chart-toggle-btn, .kpi-card.kpi-interactive, .sidebar-nav li')
+                : null;
+            if (!target) return;
+            const rect = target.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return;
+            const size = Math.max(rect.width, rect.height) * 1.45;
+            const dot = document.createElement('span');
+            dot.className = 'pcts-ripple-wave';
+            dot.style.width = size + 'px';
+            dot.style.height = size + 'px';
+            dot.style.left = (e.clientX - rect.left - size / 2) + 'px';
+            dot.style.top = (e.clientY - rect.top - size / 2) + 'px';
+            target.classList.add('pcts-ripple-host');
+            target.appendChild(dot);
+            setTimeout(() => { try { dot.remove(); } catch (_) { } }, 580);
+        }, { passive: true });
+    }
+
+    function initScrollChrome() {
+        // 1. Subtle scroll progress bar at bottom of sticky top header
+        let bar = document.getElementById('pctsScrollProgressBar');
+        const topHdr = document.querySelector('.top-header');
+        if (!bar && topHdr) {
+            bar = document.createElement('div');
+            bar.id = 'pctsScrollProgressBar';
+            bar.className = 'pcts-scroll-progress-bar';
+            bar.setAttribute('aria-hidden', 'true');
+            topHdr.appendChild(bar);
+        }
+
+        // 2. Smooth Floating Back-to-Top pill
+        let topBtn = document.getElementById('pctsBackToTopBtn');
+        if (!topBtn) {
+            topBtn = document.createElement('button');
+            topBtn.type = 'button';
+            topBtn.id = 'pctsBackToTopBtn';
+            topBtn.className = 'pcts-back-to-top';
+            topBtn.title = 'เลื่อนกลับด้านบนสุด';
+            topBtn.setAttribute('aria-label', 'เลื่อนกลับด้านบนสุด');
+            topBtn.innerHTML = '<i class="fa-solid fa-arrow-up"></i>';
+            topBtn.addEventListener('click', () => {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            });
+            document.body.appendChild(topBtn);
+        }
+
+        const updateScrollUI = () => {
+            const mainEl = document.querySelector('.main-content');
+            const winY = window.scrollY || document.documentElement.scrollTop || 0;
+            const mainY = (mainEl && mainEl.scrollTop) ? mainEl.scrollTop : 0;
+            const scrollY = Math.max(winY, mainY);
+            const maxScroll = Math.max(
+                1,
+                winY >= mainY
+                    ? (document.documentElement.scrollHeight - window.innerHeight)
+                    : (mainEl.scrollHeight - mainEl.clientHeight)
+            );
+            const pct = Math.min(100, Math.max(0, (scrollY / maxScroll) * 100));
+            if (bar) {
+                bar.style.transform = `scaleX(${(pct / 100).toFixed(4)})`;
+                bar.style.opacity = scrollY > 24 ? '1' : '0';
+            }
+            if (topBtn) {
+                topBtn.classList.toggle('is-visible', scrollY > 420);
+            }
+        };
+
+        topBtn.addEventListener('click', () => {
+            const mainEl = document.querySelector('.main-content');
+            if (mainEl && mainEl.scrollTop > 0) mainEl.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+
+        window.addEventListener('scroll', updateScrollUI, { passive: true });
+        const mainScrollEl = document.querySelector('.main-content');
+        if (mainScrollEl) mainScrollEl.addEventListener('scroll', updateScrollUI, { passive: true });
+        updateScrollUI();
     }
 
     // ==========================================================================
@@ -157,8 +275,8 @@
         const rawText = (el.textContent || '').trim();
         if (!rawText || el.dataset.animRenderedText === rawText) return;
 
-        // Match simple leading integer + suffix like "6 งาน", "12 แห่ง", "3 โครงการ"
-        const m = rawText.match(/^(\d+)(\s+[^\d/]+)$/);
+        // Match both simple leading integer ("6 งาน", "5 แห่ง") and ratio KPIs ("9 / 14 งาน", "3 / 4 โครงการ")
+        const m = rawText.match(/^(\d+)(\s*(?:\/\s*\d+)?\s+[^\d/]+)$/);
         if (!m) {
             el.dataset.animRenderedText = rawText;
             return;
@@ -229,10 +347,12 @@
             : 0;
         setCardRadialPercent('kpiClsdStatus', clsdPct);
 
-        // Smooth count-up on primary integer KPI nodes
+        // Smooth count-up on primary integer & ratio KPI nodes
         [
             'kpiTransCount',
             'kpiSubCount',
+            'kpiPermitApproved',
+            'kpiClsdStatus',
             'statTotalProjects',
             'statActiveProjects',
             'statCompletedProjects'
@@ -740,6 +860,8 @@
     // ==========================================================================
     function initFuturisticUI() {
         initCursorSpotlight();
+        initTactileRipples();
+        initScrollChrome();
         initLiveTelemetryClock();
         initKpiObserver();
         bindGlobalKeyboardShortcuts();

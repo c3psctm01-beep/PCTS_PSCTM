@@ -113,6 +113,17 @@
         return s.slice(0, Math.max(4, maxLen - 1)).trim() + '…';
     }
 
+    function prefersReducedMotion() {
+        return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+
+    function isExportingOrPrinting() {
+        return document.body.classList.contains('psctm-pdf-exporting') ||
+            document.body.classList.contains('print-all-topics') ||
+            document.body.classList.contains('print-active-topic') ||
+            Chart.defaults.animation === false;
+    }
+
     // --------------------------------------------------------------------------
     // 2. Global Chart.js Defaults (Typography, Tooltips, Touch & Motion)
     // --------------------------------------------------------------------------
@@ -123,10 +134,10 @@
     // Enable both hover (desktop) and tap/click (mobile/tablet) interactions everywhere
     Chart.defaults.events = ['mousemove', 'mouseout', 'click', 'touchstart', 'touchmove'];
 
-    // Smooth, refined entrance animation
+    // Smooth, refined entrance animation with subtle spring deceleration
     Chart.defaults.animation = Object.assign({}, Chart.defaults.animation, {
-        duration: 620,
-        easing: 'easeOutQuart'
+        duration: prefersReducedMotion() ? 0 : 760,
+        easing: 'easeOutCubic'
     });
 
     // Sleek elevated glass tooltip styling across all devices
@@ -328,7 +339,15 @@
             }
         };
 
-        canvas.addEventListener('mousemove', (e) => handlePoint(e, false), { passive: true });
+        canvas.addEventListener('mousemove', (e) => {
+            handlePoint(e, false);
+            // Pointer feedback when hovering interactive bars, slices, or points
+            const activeChart = Chart.getChart(canvas);
+            if (activeChart && !canvas.style.cursor) {
+                const els = activeChart.getElementsAtEventForMode(e, 'nearest', { intersect: true }, false);
+                if (els && els.length > 0) canvas.style.cursor = 'pointer';
+            }
+        }, { passive: true });
         canvas.addEventListener('mouseleave', () => {
             canvas.style.cursor = '';
             hideAxisTooltip();
@@ -406,11 +425,42 @@
                     }
                 }
 
+                // Apply executive staggered entrance animations unless printing/reduced-motion/explicitly disabled
+                const animOpt = chart.config.options && chart.config.options.animation;
+                if (animOpt !== false && !isExportingOrPrinting() && !prefersReducedMotion()) {
+                    chart.config.options = chart.config.options || {};
+                    if (type === 'bar' && (!animOpt || typeof animOpt !== 'object' || !animOpt._pctsWave)) {
+                        chart.config.options.animation = Object.assign({}, typeof animOpt === 'object' ? animOpt : {}, {
+                            duration: 780,
+                            easing: 'easeOutCubic',
+                            delay(ctx) {
+                                if (ctx.type !== 'data' || ctx.mode !== 'default') return 0;
+                                return Math.min(480, ctx.dataIndex * 42 + ctx.datasetIndex * 55);
+                            },
+                            _pctsWave: true
+                        });
+                    } else if ((type === 'doughnut' || type === 'pie') && (!animOpt || typeof animOpt !== 'object' || !animOpt._pctsWave)) {
+                        chart.config.options.animation = Object.assign({}, typeof animOpt === 'object' ? animOpt : {}, {
+                            duration: 860,
+                            easing: 'easeOutQuart',
+                            animateRotate: true,
+                            animateScale: true,
+                            _pctsWave: true
+                        });
+                    } else if (type === 'line' && (!animOpt || typeof animOpt !== 'object' || !animOpt._pctsWave)) {
+                        chart.config.options.animation = Object.assign({}, typeof animOpt === 'object' ? animOpt : {}, {
+                            duration: 880,
+                            easing: 'easeOutQuart',
+                            _pctsWave: true
+                        });
+                    }
+                }
+
                 // Enhance Doughnut / Pie slice feel
                 if (type === 'doughnut' || type === 'pie') {
                     (chart.data.datasets || []).forEach(ds => {
-                        if (ds.hoverOffset === undefined || ds.hoverOffset < 8) {
-                            ds.hoverOffset = 10;
+                        if (ds.hoverOffset === undefined || ds.hoverOffset < 10) {
+                            ds.hoverOffset = 12;
                         }
                         if (ds.borderWidth === undefined || ds.borderWidth < 2) {
                             ds.borderWidth = 2.5;
@@ -602,24 +652,33 @@
                 }
 
                 if (chart.config.options?.plugins?.dimensional === false) return;
-                const { ctx } = chart;
+                const { ctx, chartArea } = chart;
                 if (!ctx) return;
 
-                // Subtle specular rim highlight on bars for extra 3D tactile depth
+                const activeEls = (typeof chart.getActiveElements === 'function') ? chart.getActiveElements() : [];
+
+                // Subtle specular rim highlight on bars + luminous focus halo on hovered bar
                 if (chart.config.type === 'bar') {
                     const isHorizontal = chart.config.options?.indexAxis === 'y';
+                    const hoveredKeySet = new Set(activeEls.map(a => `${a.datasetIndex}:${a.index}`));
+
                     chart.data.datasets.forEach((ds, dsIdx) => {
                         const meta = chart.getDatasetMeta(dsIdx);
                         if (!meta || meta.hidden || !meta.data) return;
-                        meta.data.forEach((el) => {
+                        meta.data.forEach((el, idx) => {
                             if (!el || typeof el.x !== 'number' || typeof el.base !== 'number') return;
                             const len = isHorizontal ? Math.abs(el.x - el.base) : Math.abs(el.base - el.y);
                             if (len < 10) return;
 
+                            const isHovered = hoveredKeySet.has(`${dsIdx}:${idx}`);
                             ctx.save();
-                            ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
-                            ctx.lineWidth = 1.25;
+                            ctx.strokeStyle = isHovered ? 'rgba(255, 255, 255, 0.78)' : 'rgba(255, 255, 255, 0.36)';
+                            ctx.lineWidth = isHovered ? 2.1 : 1.25;
                             ctx.lineCap = 'round';
+                            if (isHovered) {
+                                ctx.shadowColor = isDarkMode() ? 'rgba(192, 132, 252, 0.75)' : 'rgba(116, 44, 129, 0.45)';
+                                ctx.shadowBlur = 14;
+                            }
                             ctx.beginPath();
                             if (isHorizontal) {
                                 const h = Math.max(6, el.height || 16);
@@ -647,7 +706,41 @@
                     });
                 }
 
-                // Subtle recessed inner ring shadow for Doughnut charts
+                // Vertical hover crosshair + luminous focus ring on Line / S-Curve charts
+                if (chart.config.type === 'line' && chartArea && activeEls.length > 0 && !isExportingOrPrinting()) {
+                    const primary = activeEls[0];
+                    const ptEl = primary && primary.element;
+                    if (ptEl && typeof ptEl.x === 'number' && typeof ptEl.y === 'number') {
+                        ctx.save();
+                        ctx.beginPath();
+                        ctx.setLineDash([4, 4]);
+                        ctx.strokeStyle = isDarkMode() ? 'rgba(192, 132, 252, 0.45)' : 'rgba(116, 44, 129, 0.32)';
+                        ctx.lineWidth = 1.25;
+                        ctx.moveTo(ptEl.x, chartArea.top);
+                        ctx.lineTo(ptEl.x, chartArea.bottom);
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+
+                        // Luminous outer halo around every hovered point at this x-index
+                        activeEls.forEach((act) => {
+                            const p = act && act.element;
+                            if (!p || typeof p.x !== 'number' || typeof p.y !== 'number') return;
+                            const ds = chart.data.datasets[act.datasetIndex];
+                            const col = (ds && typeof ds.borderColor === 'string') ? ds.borderColor : '#8b5cf6';
+                            const rgb = parseColorToRgb(col);
+                            ctx.beginPath();
+                            ctx.arc(p.x, p.y, 11.5, 0, Math.PI * 2);
+                            ctx.fillStyle = rgb ? shadeRgb(rgb, 0.1, 0.22) : 'rgba(139, 92, 246, 0.22)';
+                            ctx.fill();
+                            ctx.lineWidth = 1.6;
+                            ctx.strokeStyle = rgb ? shadeRgb(rgb, 0.2, 0.65) : 'rgba(139, 92, 246, 0.65)';
+                            ctx.stroke();
+                        });
+                        ctx.restore();
+                    }
+                }
+
+                // Subtle recessed inner ring shadow + active slice outer glow for Doughnut charts
                 if (chart.config.type === 'doughnut') {
                     const meta = chart.getDatasetMeta(0);
                     const firstEl = meta && meta.data && meta.data[0];
@@ -661,6 +754,19 @@
                         ctx.lineWidth = 2;
                         ctx.stroke();
                         ctx.restore();
+                    }
+                    if (activeEls.length > 0 && !isExportingOrPrinting()) {
+                        const arc = activeEls[0].element;
+                        if (arc && typeof arc.startAngle === 'number' && typeof arc.endAngle === 'number') {
+                            ctx.save();
+                            ctx.beginPath();
+                            ctx.arc(arc.x, arc.y, (arc.outerRadius || 80) + 3, arc.startAngle, arc.endAngle);
+                            ctx.strokeStyle = isDarkMode() ? 'rgba(253, 224, 71, 0.55)' : 'rgba(116, 44, 129, 0.42)';
+                            ctx.lineWidth = 2.6;
+                            ctx.lineCap = 'round';
+                            ctx.stroke();
+                            ctx.restore();
+                        }
                     }
                 }
             } catch (_) { }
