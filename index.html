@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PEA Construction Tracking System (PCTS v8.42)</title>
+    <title>PEA Construction Tracking System (PCTS v8.43)</title>
     <link rel="icon" type="image/jpeg" href="mascot.jpg">
     <link rel="apple-touch-icon" href="mascot.jpg">
     <script>
@@ -56,7 +56,7 @@
     <!-- PEA Smart Grid Spatial Command Center UI (v8.6) -->
     <link rel="stylesheet" href="ui-futuristic.css?v=4">
     <!-- PCTS Pro Operational & Executive Features CSS (v8.37) -->
-    <link rel="stylesheet" href="pcts-pro-features.css?v=2">
+    <link rel="stylesheet" href="pcts-pro-features.css?v=3">
 </head>
 
 <body>
@@ -204,7 +204,7 @@
                     </button>
                 </div>
                 <div class="sidebar-version-tag">
-                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.42</span>
+                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.43</span>
                 </div>
             </div>
         </aside>
@@ -220,7 +220,7 @@
                     <div class="top-header-title">
                         <span class="header-bolt-pill"><i class="fa-solid fa-bolt"></i></span>
                         <span>PEA Construction Tracking System</span>
-                        <span class="top-header-badge">v8.42</span>
+                        <span class="top-header-badge">v8.43</span>
                         <span class="header-live-pill" title="เชื่อมต่อฐานข้อมูลเรียลไทม์"><span class="live-dot"></span> Online</span>
                         <span class="pcts-telemetry-pill" title="สัญญาณเวลาซิงค์ระบบสด (Live Telemetry)"><i class="fa-solid fa-satellite-dish"></i> <span id="pctsTelemetryClock">--:--:-- น.</span></span>
                     </div>
@@ -1596,7 +1596,10 @@
                                 </div>
 
                                 <!-- Action Buttons -->
-                                <div style="display: flex; gap: 8px; margin-left: auto;">
+                                <div style="display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap;">
+                                    <button type="button" id="btnTestPasswordRecovery" class="btn btn-secondary role-admin" onclick="if(window.openPasswordRecoveryTestModal) window.openPasswordRecoveryTestModal()" title="ทดสอบและตรวจสอบระบบลืมรหัสผ่าน / ส่งลิงก์รีเซ็ตให้ผู้ใช้งาน" style="border-color: rgba(116,44,129,0.32); color: var(--pea-purple); font-weight: 600;">
+                                        <i class="fa-solid fa-key"></i> ทดสอบรีเซ็ตรหัสผ่าน
+                                    </button>
                                     <button class="btn btn-secondary btn-admin-refresh" onclick="loadAdminUsers(true)" title="รีเฟรชข้อมูลผู้ใช้">
                                         <i class="fa-solid fa-rotate"></i> รีเฟรช
                                     </button>
@@ -3390,74 +3393,113 @@
         </div>
     </div>
 
-    <!-- Modal for Login / Register -->
+    <!-- Modal for Login / Register / Forgot & Reset Password -->
     <div id="loginModal" class="modal">
-        <div class="modal-content card" style="max-width: 400px; padding: 30px;">
-            <span class="close-modal" onclick="document.getElementById('loginModal').style.display='none'">&times;</span>
+        <div class="modal-content card" style="max-width: 430px; padding: 28px;">
+            <span class="close-modal" onclick="window.closeLoginModal ? window.closeLoginModal() : (document.getElementById('loginModal').style.display='none')">&times;</span>
             
             <div style="display: flex; gap: 10px; margin-bottom: 20px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
-                <button id="tabLogin" class="btn" style="flex:1; background: var(--pea-purple); color: white;" onclick="switchAuthTab('login')">เข้าสู่ระบบ</button>
-                <button id="tabRegister" class="btn" style="flex:1; background: transparent; color: var(--text-secondary);" onclick="switchAuthTab('register')">สมัครใช้งาน</button>
+                <button type="button" id="tabLogin" class="btn" style="flex:1; background: var(--pea-purple); color: white;" onclick="switchAuthTab('login')">เข้าสู่ระบบ</button>
+                <button type="button" id="tabRegister" class="btn" style="flex:1; background: transparent; color: var(--text-secondary);" onclick="switchAuthTab('register')">สมัครใช้งาน</button>
             </div>
 
             <div id="loginSection">
-                <h2 style="text-align: center; color: var(--pea-purple); margin-bottom: 20px;">เข้าสู่ระบบ PCTS</h2>
+                <h2 style="text-align: center; color: var(--pea-purple); margin-bottom: 18px;">เข้าสู่ระบบ PCTS</h2>
                 <form id="loginForm">
                     <div class="form-group">
-                        <label>อีเมล (Email)</label>
+                        <label for="loginEmail">อีเมล (Email)</label>
                         <input type="email" id="loginEmail" name="email" autocomplete="username" required style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
                     </div>
                     <div class="form-group">
-                        <label>รหัสผ่าน (Password)</label>
-                        <input type="password" id="loginPassword" name="password" autocomplete="current-password" required style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+                        <label for="loginPassword">รหัสผ่าน (Password)</label>
+                        <div class="auth-pw-wrap">
+                            <input type="password" id="loginPassword" name="password" autocomplete="current-password" required style="width: 100%; padding: 10px 40px 10px 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+                            <button type="button" class="auth-pw-eye" onclick="window.togglePasswordFieldVisibility('loginPassword', this)" aria-label="แสดง/ซ่อนรหัสผ่าน" title="แสดง/ซ่อนรหัสผ่าน"><i class="fa-regular fa-eye"></i></button>
+                        </div>
                     </div>
                     <div style="text-align: right; margin-bottom: 15px;">
-                        <a href="#" onclick="switchAuthTab('forgot')" style="color: var(--pea-purple); font-size: 14px; text-decoration: none;">ลืมรหัสผ่าน?</a>
+                        <a href="#" onclick="event.preventDefault(); switchAuthTab('forgot');" style="color: var(--pea-purple); font-size: 13.5px; font-weight: 600; text-decoration: none;"><i class="fa-solid fa-key" style="font-size: 11px;"></i> ลืมรหัสผ่าน?</a>
                     </div>
                     <button type="submit" class="btn btn-primary" id="loginBtnSpinner" style="width: 100%;">เข้าสู่ระบบ</button>
                 </form>
             </div>
 
             <div id="forgotPasswordSection" style="display: none;">
-                <h2 style="text-align: center; color: var(--pea-purple); margin-bottom: 20px;">ลืมรหัสผ่าน</h2>
-                <p style="text-align: center; font-size: 14px; color: var(--text-secondary); margin-bottom: 20px;">กรอกอีเมลของคุณเพื่อรับลิงก์สำหรับตั้งรหัสผ่านใหม่</p>
+                <div style="text-align: center; margin-bottom: 14px;">
+                    <div class="auth-icon-badge"><i class="fa-solid fa-envelope-circle-check"></i></div>
+                    <h2 style="color: var(--pea-purple); margin: 8px 0 4px; font-size: 20px;">ลืมรหัสผ่าน</h2>
+                    <p style="font-size: 13px; color: var(--text-secondary); margin: 0; line-height: 1.55;">กรอกอีเมลที่สมัครใช้งาน ระบบจะส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ไปยังกล่องข้อความของคุณ (ลิงก์มีอายุ 1 ชั่วโมง)</p>
+                </div>
+                <div id="forgotStatusBanner" class="auth-status-banner" style="display: none;"></div>
                 <form id="forgotPasswordForm">
                     <div class="form-group">
-                        <label>อีเมล (Email)</label>
-                        <input type="email" id="forgotEmail" required style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+                        <label for="forgotEmail">อีเมลที่ลงทะเบียนไว้ (Registered Email)</label>
+                        <input type="email" id="forgotEmail" name="email" autocomplete="email" placeholder="เช่น name@pea.co.th หรือ gmail.com" required style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
                     </div>
-                    <button type="submit" class="btn btn-primary" id="forgotBtnSpinner" style="width: 100%; margin-top: 10px;">ส่งลิงก์รีเซ็ตรหัสผ่าน</button>
-                    <div style="text-align: center; margin-top: 15px;">
-                        <a href="#" onclick="switchAuthTab('login')" style="color: var(--text-secondary); font-size: 14px; text-decoration: none;">กลับไปหน้าเข้าสู่ระบบ</a>
+                    <button type="submit" class="btn btn-primary" id="forgotBtnSpinner" style="width: 100%; margin-top: 8px;">
+                        <i class="fa-solid fa-paper-plane"></i> ส่งลิงก์รีเซ็ตรหัสผ่านทางอีเมล
+                    </button>
+                    <div style="text-align: center; margin-top: 14px;">
+                        <a href="#" onclick="event.preventDefault(); switchAuthTab('login');" style="color: var(--text-secondary); font-size: 13.5px; text-decoration: none;"><i class="fa-solid fa-arrow-left" style="font-size: 11px;"></i> กลับไปหน้าเข้าสู่ระบบ</a>
                     </div>
                 </form>
             </div>
 
             <div id="resetPasswordSection" style="display: none;">
-                <h2 style="text-align: center; color: var(--pea-purple); margin-bottom: 20px;">ตั้งรหัสผ่านใหม่</h2>
+                <div style="text-align: center; margin-bottom: 14px;">
+                    <div class="auth-icon-badge"><i class="fa-solid fa-lock-open"></i></div>
+                    <h2 style="color: var(--pea-purple); margin: 8px 0 4px; font-size: 20px;">ตั้งรหัสผ่านใหม่</h2>
+                    <div id="resetAccountBadge" class="auth-account-pill" style="display: none;"></div>
+                </div>
+                <div id="resetStatusBanner" class="auth-status-banner" style="display: none;"></div>
                 <form id="resetPasswordForm">
                     <div class="form-group">
-                        <label>รหัสผ่านใหม่ (New Password)</label>
-                        <input type="password" id="newPassword" autocomplete="new-password" required minlength="6" style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+                        <label for="newPassword">รหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร)</label>
+                        <div class="auth-pw-wrap">
+                            <input type="password" id="newPassword" autocomplete="new-password" required minlength="6" placeholder="กรอกรหัสผ่านใหม่..." style="width: 100%; padding: 10px 40px 10px 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+                            <button type="button" class="auth-pw-eye" onclick="window.togglePasswordFieldVisibility('newPassword', this)" aria-label="แสดง/ซ่อนรหัสผ่านใหม่" title="แสดง/ซ่อนรหัสผ่าน"><i class="fa-regular fa-eye"></i></button>
+                        </div>
+                        <div class="auth-strength-wrap" id="resetPwStrengthWrap">
+                            <div class="auth-strength-bars">
+                                <span class="auth-sbar"></span><span class="auth-sbar"></span><span class="auth-sbar"></span><span class="auth-sbar"></span>
+                            </div>
+                            <span id="resetPwStrengthText" class="auth-strength-text">กรอกอย่างน้อย 6 ตัวอักษร</span>
+                        </div>
                     </div>
-                    <button type="submit" class="btn btn-primary" id="resetBtnSpinner" style="width: 100%; margin-top: 10px;">ยืนยันรหัสผ่านใหม่</button>
+                    <div class="form-group">
+                        <label for="confirmNewPassword">ยืนยันรหัสผ่านใหม่ (Confirm Password)</label>
+                        <div class="auth-pw-wrap">
+                            <input type="password" id="confirmNewPassword" autocomplete="new-password" required minlength="6" placeholder="กรอกรหัสผ่านใหม่อีกครั้ง..." style="width: 100%; padding: 10px 40px 10px 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+                            <button type="button" class="auth-pw-eye" onclick="window.togglePasswordFieldVisibility('confirmNewPassword', this)" aria-label="แสดง/ซ่อนยืนยันรหัสผ่าน" title="แสดง/ซ่อนรหัสผ่าน"><i class="fa-regular fa-eye"></i></button>
+                        </div>
+                        <div id="resetPwMatchHint" class="auth-match-hint"></div>
+                    </div>
+                    <button type="submit" class="btn btn-primary" id="resetBtnSpinner" style="width: 100%; margin-top: 8px;">
+                        <i class="fa-solid fa-shield-check"></i> ยืนยันการตั้งรหัสผ่านใหม่
+                    </button>
+                    <div style="text-align: center; margin-top: 12px;">
+                        <a href="#" onclick="event.preventDefault(); switchAuthTab('forgot');" style="color: var(--text-secondary); font-size: 13px; text-decoration: none;">ลิงก์หมดอายุ? ขอลิงก์รีเซ็ตใหม่</a>
+                    </div>
                 </form>
             </div>
 
             <div id="registerSection" style="display: none;">
-                <h2 style="text-align: center; color: var(--pea-purple); margin-bottom: 20px;">สมัครผู้ใช้งานใหม่</h2>
+                <h2 style="text-align: center; color: var(--pea-purple); margin-bottom: 18px;">สมัครผู้ใช้งานใหม่</h2>
                 <form id="registerForm">
                     <div class="form-group">
-                        <label>รหัสพนักงาน (Employee ID)</label>
+                        <label for="regEmpId">รหัสพนักงาน (Employee ID)</label>
                         <input type="text" id="regEmpId" required style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
                     </div>
                     <div class="form-group">
-                        <label>อีเมล (Email)</label>
+                        <label for="regEmail">อีเมล (Email)</label>
                         <input type="email" id="regEmail" autocomplete="email" required style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
                     </div>
                     <div class="form-group">
-                        <label>รหัสผ่าน (Password)</label>
-                        <input type="password" id="regPassword" autocomplete="new-password" required minlength="6" style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+                        <label for="regPassword">รหัสผ่าน (Password)</label>
+                        <div class="auth-pw-wrap">
+                            <input type="password" id="regPassword" autocomplete="new-password" required minlength="6" style="width: 100%; padding: 10px 40px 10px 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+                            <button type="button" class="auth-pw-eye" onclick="window.togglePasswordFieldVisibility('regPassword', this)" aria-label="แสดง/ซ่อนรหัสผ่าน" title="แสดง/ซ่อนรหัสผ่าน"><i class="fa-regular fa-eye"></i></button>
+                        </div>
                     </div>
                     <button type="submit" class="btn btn-primary" id="regBtnSpinner" style="width: 100%; margin-top: 10px;">สมัครใช้งาน</button>
                 </form>
@@ -5599,7 +5641,7 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=6"></script>
     <script src="realtime-sync.js?v=8"></script>
-    <script src="pwa-setup.js?v=40"></script>
+    <script src="pwa-setup.js?v=41"></script>
     <script src="contract-eot.js?v=9"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
     <script src="tower-matrix.js?v=13"></script>
@@ -5626,7 +5668,7 @@
     <script src="pcts-construction-manager.js?v=1"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=58"></script>
+    <script src="app.js?v=59"></script>
     <script src="pdf-report.js?v=10"></script>
     <script src="admin-users.js?v=3"></script>
     <script src="disbursement.js?v=4"></script>

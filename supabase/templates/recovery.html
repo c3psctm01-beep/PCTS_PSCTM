@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ตั้งรหัสผ่านใหม่ — ระบบติดตามงานก่อสร้าง กฟภ. (PCTS)</title>
+</head>
+<body style="margin:0;padding:24px;background-color:#f4f6fb;font-family:'Prompt','Sarabun','Segoe UI',Tahoma,sans-serif;color:#1e293b;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 12px 32px rgba(15,23,42,0.1);border:1px solid #e2e8f0;">
+    <tr>
+      <td style="background:linear-gradient(135deg,#581c87 0%,#742C81 60%,#9333ea 100%);padding:26px 28px;color:#ffffff;text-align:center;">
+        <div style="font-size:12px;letter-spacing:0.06em;color:#fde047;font-weight:700;margin-bottom:6px;">
+          PROVINCIAL ELECTRICITY AUTHORITY (PEA)
+        </div>
+        <h1 style="margin:0;font-size:20px;font-weight:700;line-height:1.35;">
+          คำขอตั้งรหัสผ่านใหม่ (Reset Password)
+        </h1>
+        <div style="font-size:12.5px;opacity:0.9;margin-top:6px;">
+          ระบบติดตามงานก่อสร้างสถานีไฟฟ้าและสายส่ง 115 kV (PCTS)
+        </div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:28px;">
+        <p style="margin:0 0 14px;font-size:15px;line-height:1.65;">
+          เรียนผู้ใช้งานบัญชี <strong>{{ .Email }}</strong>,
+        </p>
+        <p style="margin:0 0 22px;font-size:14.5px;line-height:1.7;color:#475569;">
+          ระบบได้รับคำขอตั้งรหัสผ่านใหม่สำหรับบัญชีของคุณ กรุณาคลิกปุ่มด้านล่างเพื่อเข้าสู่หน้ากำหนดรหัสผ่านใหม่บนระบบ PCTS ทันที:
+        </p>
+        <div style="text-align:center;margin:24px 0;">
+          <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:13px 28px;border-radius:10px;background:#742C81;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;box-shadow:0 6px 18px rgba(116,44,129,0.32);">
+            ตั้งรหัสผ่านใหม่ (Reset Password)
+          </a>
+        </div>
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;font-size:12.5px;color:#64748b;line-height:1.6;margin-bottom:18px;">
+          <strong style="color:#334155;">ข้อควรทราบ:</strong><br/>
+          &bull; ลิงก์นี้มีอายุการใช้งาน <strong>1 ชั่วโมง</strong> และใช้ได้เพียง 1 ครั้ง<br/>
+          &bull; หากคุณไม่ได้เป็นผู้ส่งคำขอนี้ สามารถเพิกเฉยอีเมลฉบับนี้ได้ รหัสผ่านเดิมของคุณจะไม่ถูกเปลี่ยนแปลง
+        </div>
+        <p style="margin:0;font-size:12px;color:#94a3b8;word-break:break-all;line-height:1.5;">
+          หากกดปุ่มไม่ได้ ให้คัดลอกลิงก์ด้านล่างไปวางในเบราว์เซอร์:<br/>
+          <a href="{{ .ConfirmationURL }}" style="color:#742C81;">{{ .ConfirmationURL }}</a>
+        </p>
+      </td>
+    </tr>
+    <tr>
+      <td style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:16px 24px;text-align:center;font-size:11.5px;color:#64748b;line-height:1.5;">
+        แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า กองก่อสร้างระบบไฟฟ้าและงานโยธา<br/>
+        การไฟฟ้าส่วนภูมิภาค เขต 3 (ภาคกลาง) จังหวัดนครปฐม
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

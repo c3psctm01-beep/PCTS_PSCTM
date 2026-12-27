@@ -247,6 +247,26 @@ window.defaultProjects = defaultProjects;
 // --- SUPABASE CONFIG ---
 const SUPABASE_URL = 'https://maefwoecoortrvgbpmyp.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1hZWZ3b2Vjb29ydHJ2Z2JwbXlwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY2MjAwMTUsImV4cCI6MjEwMjE5NjAxNX0.oPDRRSfAo93CE4vHBErcxbBItJuN2OzWQrT3Yj6zmJo';
+// Capture initial recovery URL signals BEFORE Supabase SDK strips hash/query params
+window._pctsInitialRecoveryState = (() => {
+    try {
+        const hashParams = new URLSearchParams(String(window.location.hash || '').replace(/^#/, ''));
+        const searchParams = new URLSearchParams(window.location.search || '');
+        const hashType = (hashParams.get('type') || '').toLowerCase();
+        const queryRecovery = searchParams.get('pcts_recovery') === '1' || (searchParams.get('type') || '').toLowerCase() === 'recovery';
+        const pkceCode = searchParams.get('code') || '';
+        const errCode = hashParams.get('error_code') || searchParams.get('error_code') || hashParams.get('error') || searchParams.get('error') || '';
+        const errDesc = hashParams.get('error_description') || searchParams.get('error_description') || '';
+        return {
+            isRecovery: hashType === 'recovery' || queryRecovery,
+            pkceCode,
+            errCode,
+            errDesc
+        };
+    } catch (_) {
+        return { isRecovery: false, pkceCode: '', errCode: '', errDesc: '' };
+    }
+})();
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 window.db = db;
 
@@ -2182,6 +2202,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             btnLogin.style.color = 'var(--text-secondary)';
             btnReg.style.background = 'transparent';
             btnReg.style.color = 'var(--text-secondary)';
+            const loginMail = (document.getElementById('loginEmail')?.value || '').trim();
+            const forgotMail = document.getElementById('forgotEmail');
+            if (forgotMail && loginMail && !forgotMail.value) forgotMail.value = loginMail;
         } else if (tab === 'reset' && resetSec) {
             resetSec.style.display = 'block';
             btnLogin.style.background = 'transparent';
@@ -2460,49 +2483,399 @@ document.addEventListener('DOMContentLoaded', async () => {
         btn.disabled = false;
     });
 
-    // Forgot Password Form Listener
+    window.togglePasswordFieldVisibility = function (inputId, btn) {
+        const inp = document.getElementById(inputId);
+        if (!inp) return;
+        const show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        if (btn) {
+            btn.innerHTML = show ? '<i class="fa-regular fa-eye-slash"></i>' : '<i class="fa-regular fa-eye"></i>';
+        }
+    };
+
+    window.closeLoginModal = function () {
+        const m = document.getElementById('loginModal');
+        if (m) m.style.display = 'none';
+        window._pctsResetPreviewMode = false;
+        window._pctsInPasswordRecovery = false;
+    };
+
+    function setAuthBanner(bannerId, tone, htmlMsg) {
+        const el = document.getElementById(bannerId);
+        if (!el) return;
+        if (!htmlMsg) {
+            el.style.display = 'none';
+            el.innerHTML = '';
+            return;
+        }
+        el.className = `auth-status-banner tone-${tone || 'warning'}`;
+        el.innerHTML = htmlMsg;
+        el.style.display = 'block';
+    }
+
+    function translateAuthErrorThai(err) {
+        const raw = String(err?.message || err || '').trim();
+        const low = raw.toLowerCase();
+        if (low.includes('rate limit') || low.includes('too many') || low.includes('429') || low.includes('security purposes')) {
+            return 'ส่งอีเมลถี่เกินกำหนด (Supabase แผนฟรีจำกัด 2 ฉบับ/ชั่วโมง หรือรอ 60 วินาทีต่อครั้ง) กรุณารอสักครู่แล้วลองใหม่ หรือตั้งค่า Custom SMTP';
+        }
+        if (low.includes('same password') || low.includes('different from the old')) {
+            return 'รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม กรุณากำหนดรหัสผ่านอื่น';
+        }
+        if (low.includes('at least 6') || low.includes('weak_password') || low.includes('short')) {
+            return 'รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร';
+        }
+        if (low.includes('expired') || low.includes('invalid') || low.includes('otp_expired') || low.includes('session missing') || low.includes('auth session')) {
+            return 'ลิงก์รีเซ็ตรหัสผ่านหมดอายุหรือถูกใช้งานไปแล้ว กรุณากด "ขอลิงก์รีเซ็ตใหม่" อีกครั้ง';
+        }
+        if (low.includes('invalid email') || low.includes('unable to validate email')) {
+            return 'รูปแบบอีเมลไม่ถูกต้อง กรุณาตรวจสอบอีเมลอีกครั้ง';
+        }
+        return raw || 'ไม่สามารถดำเนินการได้ กรุณาลองใหม่อีกครั้ง';
+    }
+
+    function getPasswordRecoveryRedirectUrl() {
+        const origin = window.location.origin;
+        if (origin && origin.startsWith('http')) {
+            return `${origin}/?pcts_recovery=1`;
+        }
+        return 'https://pcts-psctm.vercel.app/?pcts_recovery=1';
+    }
+
+    function cleanRecoveryUrlParams() {
+        try {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('pcts_recovery');
+            url.searchParams.delete('code');
+            url.searchParams.delete('type');
+            url.searchParams.delete('error');
+            url.searchParams.delete('error_code');
+            url.searchParams.delete('error_description');
+            const cleanHash = (url.hash && (url.hash.includes('access_token') || url.hash.includes('type=recovery') || url.hash.includes('error='))) ? '' : url.hash;
+            window.history.replaceState({}, document.title, url.pathname + (url.search || '') + cleanHash);
+        } catch (_) { }
+    }
+
+    function updateResetPasswordStrengthUI() {
+        const pw = document.getElementById('newPassword')?.value || '';
+        const cfm = document.getElementById('confirmNewPassword')?.value || '';
+        const bars = document.querySelectorAll('#resetPwStrengthWrap .auth-sbar');
+        const txt = document.getElementById('resetPwStrengthText');
+        const hint = document.getElementById('resetPwMatchHint');
+        const submitBtn = document.getElementById('resetBtnSpinner');
+
+        let score = 0;
+        if (pw.length >= 6) score++;
+        if (pw.length >= 8) score++;
+        if (/[0-9]/.test(pw) && /[a-zA-Z]/.test(pw)) score++;
+        if (/[^a-zA-Z0-9]/.test(pw) || (/[A-Z]/.test(pw) && /[a-z]/.test(pw) && pw.length >= 8)) score++;
+
+        const palette = ['#e2e8f0', '#ef4444', '#f59e0b', '#0ea5e9', '#10b981'];
+        const labels = ['กรอกอย่างน้อย 6 ตัวอักษร', 'รหัสผ่านอ่อน', 'ปานกลาง', 'ค่อนข้างแข็งแรง', 'แข็งแรงมาก'];
+        bars.forEach((b, i) => {
+            b.style.backgroundColor = i < score ? palette[score] : '#e2e8f0';
+        });
+        if (txt) {
+            txt.textContent = pw.length === 0 ? labels[0] : (pw.length < 6 ? `ต้องครบ 6 ตัวอักษร (${pw.length}/6)` : labels[score]);
+            txt.style.color = pw.length < 6 ? '#dc2626' : palette[score];
+        }
+
+        const isMatched = pw.length >= 6 && cfm.length > 0 && pw === cfm;
+        if (hint) {
+            if (!cfm) {
+                hint.textContent = '';
+            } else if (pw === cfm) {
+                hint.innerHTML = '<span style="color:#059669;"><i class="fa-solid fa-circle-check"></i> รหัสผ่านทั้งสองช่องตรงกัน</span>';
+            } else {
+                hint.innerHTML = '<span style="color:#dc2626;"><i class="fa-solid fa-circle-xmark"></i> รหัสผ่านยืนยันไม่ตรงกัน</span>';
+            }
+        }
+        if (submitBtn && !submitBtn.dataset.busy) {
+            submitBtn.disabled = (pw.length > 0 && cfm.length > 0 && !isMatched);
+        }
+    }
+
+    document.getElementById('newPassword')?.addEventListener('input', updateResetPasswordStrengthUI);
+    document.getElementById('confirmNewPassword')?.addEventListener('input', updateResetPasswordStrengthUI);
+
+    window.openResetPasswordScreen = function (emailText = '', isPreview = false) {
+        window._pctsResetPreviewMode = !!isPreview;
+        window._pctsInPasswordRecovery = !isPreview;
+        const modal = document.getElementById('loginModal');
+        if (modal) modal.style.display = 'flex';
+        window.switchAuthTab('reset');
+
+        const badge = document.getElementById('resetAccountBadge');
+        if (badge) {
+            if (isPreview) {
+                badge.innerHTML = '<i class="fa-solid fa-flask"></i> โหมดทดสอบหน้าจอ (ไม่มีการเปลี่ยนรหัสผ่านจริง)';
+                badge.style.display = 'inline-flex';
+            } else if (emailText) {
+                badge.innerHTML = `<i class="fa-solid fa-user-shield"></i> ${typeof window.escapeHtml === 'function' ? window.escapeHtml(emailText) : emailText}`;
+                badge.style.display = 'inline-flex';
+            } else {
+                badge.style.display = 'none';
+            }
+        }
+        const pwEl = document.getElementById('newPassword');
+        const cfEl = document.getElementById('confirmNewPassword');
+        if (pwEl) pwEl.value = '';
+        if (cfEl) cfEl.value = '';
+        setAuthBanner('resetStatusBanner', isPreview ? 'warning' : null, isPreview
+            ? '<i class="fa-solid fa-circle-info"></i> <strong>โหมดพรีวิวสำหรับ Admin:</strong> ทดสอบกรอกรหัสผ่าน/ตรวจความแข็งแรง/ตรวจการยืนยันรหัสผ่านได้โดยไม่กระทบข้อมูลจริง'
+            : '');
+        updateResetPasswordStrengthUI();
+        setTimeout(() => { if (pwEl) pwEl.focus(); }, 60);
+    };
+
+    // Forgot Password Form Listener (with cooldown, pre-fill & friendly Thai banners)
+    let forgotCooldownTimer = null;
     document.getElementById('forgotPasswordForm')?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const email = document.getElementById('forgotEmail').value;
+        const emailInput = document.getElementById('forgotEmail');
+        const email = (emailInput?.value || '').trim().toLowerCase();
         const btn = document.getElementById('forgotBtnSpinner');
-        btn.textContent = 'กำลังส่ง...';
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            setAuthBanner('forgotStatusBanner', 'error', '<i class="fa-solid fa-circle-exclamation"></i> กรุณากรอกอีเมลให้ถูกต้อง');
+            return;
+        }
+
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่งลิงก์ทางอีเมล...';
         btn.disabled = true;
+        setAuthBanner('forgotStatusBanner', null, '');
 
         try {
-            const { error } = await db.auth.resetPasswordForEmail(email, {
-                redirectTo: window.location.origin + window.location.pathname,
-            });
+            const redirectTo = getPasswordRecoveryRedirectUrl();
+            const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo });
             if (error) throw error;
-            alert('ส่งลิงก์สำหรับรีเซ็ตรหัสผ่านไปยังอีเมลของคุณเรียบร้อยแล้ว กรุณาตรวจสอบกล่องข้อความ');
-            window.switchAuthTab('login');
+
+            setAuthBanner('forgotStatusBanner', 'success',
+                `<i class="fa-solid fa-circle-check"></i> <strong>ส่งลิงก์รีเซ็ตรหัสผ่านเรียบร้อยแล้ว!</strong><br>` +
+                `กรุณาตรวจสอบกล่องข้อความ (หรือโฟลเดอร์ Spam/Junk) ของ <strong>${typeof window.escapeHtml === 'function' ? window.escapeHtml(email) : email}</strong> แล้วคลิกลิงก์เพื่อตั้งรหัสผ่านใหม่`);
+
+            // 60-second resend cooldown matching Supabase max_frequency
+            let remain = 60;
+            if (forgotCooldownTimer) clearInterval(forgotCooldownTimer);
+            btn.innerHTML = `<i class="fa-regular fa-clock"></i> ส่งลิงก์อีกครั้งได้ใน ${remain} วินาที`;
+            forgotCooldownTimer = setInterval(() => {
+                remain--;
+                if (remain <= 0) {
+                    clearInterval(forgotCooldownTimer);
+                    forgotCooldownTimer = null;
+                    btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> ส่งลิงก์รีเซ็ตรหัสผ่านทางอีเมล';
+                    btn.disabled = false;
+                } else {
+                    btn.innerHTML = `<i class="fa-regular fa-clock"></i> ส่งลิงก์อีกครั้งได้ใน ${remain} วินาที`;
+                }
+            }, 1000);
         } catch (err) {
-            alert('เกิดข้อผิดพลาด: ' + err.message);
-        } finally {
-            btn.textContent = 'ส่งลิงก์รีเซ็ตรหัสผ่าน';
+            setAuthBanner('forgotStatusBanner', 'error', `<i class="fa-solid fa-triangle-exclamation"></i> ${translateAuthErrorThai(err)}`);
+            btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> ส่งลิงก์รีเซ็ตรหัสผ่านทางอีเมล';
             btn.disabled = false;
         }
     });
 
-    // Reset Password Form Listener
+    // Reset Password Form Listener (Confirm Password + Strength Validation + Safe Preview Mode)
     document.getElementById('resetPasswordForm')?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const newPassword = document.getElementById('newPassword').value;
+        const newPassword = document.getElementById('newPassword')?.value || '';
+        const confirmPassword = document.getElementById('confirmNewPassword')?.value || '';
         const btn = document.getElementById('resetBtnSpinner');
-        btn.textContent = 'กำลังบันทึก...';
+
+        if (newPassword.length < 6) {
+            setAuthBanner('resetStatusBanner', 'error', '<i class="fa-solid fa-circle-exclamation"></i> รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 6 ตัวอักษร');
+            return;
+        }
+        if (newPassword !== confirmPassword) {
+            setAuthBanner('resetStatusBanner', 'error', '<i class="fa-solid fa-circle-exclamation"></i> รหัสผ่านใหม่และช่องยืนยันรหัสผ่านไม่ตรงกัน กรุณาตรวจสอบอีกครั้ง');
+            return;
+        }
+
+        if (window._pctsResetPreviewMode) {
+            setAuthBanner('resetStatusBanner', 'success', '<i class="fa-solid fa-circle-check"></i> <strong>ทดสอบผ่านเรียบร้อย!</strong> การตรวจสอบรหัสผ่านและความตรงกันทำงานสมบูรณ์ (ไม่ได้เปลี่ยนรหัสผ่านจริงเนื่องจากอยู่ในโหมดทดสอบ)');
+            return;
+        }
+
+        btn.dataset.busy = '1';
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังบันทึกรหัสผ่านใหม่...';
         btn.disabled = true;
 
         try {
+            const { data: sessData } = await db.auth.getSession();
+            if (!sessData || !sessData.session) {
+                throw new Error('Auth session missing');
+            }
+            const userEmail = sessData.session.user?.email || '';
             const { error } = await db.auth.updateUser({ password: newPassword });
             if (error) throw error;
-            alert('ตั้งรหัสผ่านใหม่สำเร็จแล้ว');
-            window.switchAuthTab('login');
+
+            window._pctsInPasswordRecovery = false;
+            cleanRecoveryUrlParams();
+            setAuthBanner('resetStatusBanner', 'success', '<i class="fa-solid fa-circle-check"></i> <strong>ตั้งรหัสผ่านใหม่สำเร็จแล้ว!</strong> กำลังพาคุณกลับไปหน้าเข้าสู่ระบบ...');
+
+            const loginEmailEl = document.getElementById('loginEmail');
+            if (loginEmailEl && userEmail) loginEmailEl.value = userEmail;
+
+            if (typeof window.Toastify === 'function') {
+                window.Toastify({
+                    text: 'ตั้งรหัสผ่านใหม่เรียบร้อยแล้ว สามารถเข้าสู่ระบบด้วยรหัสผ่านใหม่ได้ทันที',
+                    duration: 3600,
+                    gravity: 'top',
+                    position: 'right',
+                    style: { background: 'linear-gradient(135deg,#059669,#10b981)', borderRadius: '10px', fontFamily: "'Prompt',sans-serif" }
+                }).showToast();
+            }
+
+            setTimeout(() => {
+                setAuthBanner('resetStatusBanner', null, '');
+                window.switchAuthTab('login');
+            }, 1400);
         } catch (err) {
-            alert('เกิดข้อผิดพลาด: ' + err.message);
+            setAuthBanner('resetStatusBanner', 'error', `<i class="fa-solid fa-triangle-exclamation"></i> ${translateAuthErrorThai(err)}`);
         } finally {
-            btn.textContent = 'ยืนยันรหัสผ่านใหม่';
+            delete btn.dataset.busy;
+            btn.innerHTML = '<i class="fa-solid fa-shield-check"></i> ยืนยันการตั้งรหัสผ่านใหม่';
             btn.disabled = false;
         }
     });
+
+    // Admin Password Recovery Test & Diagnostics Modal
+    window.openPasswordRecoveryTestModal = function () {
+        if (String(window.currentRole || window.authenticatedRole || '').toLowerCase() !== 'admin') {
+            alert('เฉพาะสิทธิ์ Admin เท่านั้นที่สามารถเปิดเครื่องมือทดสอบนี้ได้');
+            return;
+        }
+        let backdrop = document.getElementById('pctsPwRecoveryTestModal');
+        if (!backdrop) {
+            backdrop = document.createElement('div');
+            backdrop.id = 'pctsPwRecoveryTestModal';
+            backdrop.className = 'pcts-pro-backdrop';
+            backdrop.innerHTML = `
+                <div class="pcts-pro-dialog" onclick="event.stopPropagation()">
+                    <div class="pcts-pro-hdr">
+                        <div class="pcts-pro-hdr-title">
+                            <i class="fa-solid fa-key" style="font-size:20px;"></i>
+                            <div>
+                                <h3>ทดสอบและส่งลิงก์รีเซ็ตรหัสผ่าน (Password Recovery Test)</h3>
+                                <p>ตรวจสอบ Redirect URL, พรีวิวหน้าตั้งรหัสผ่านใหม่ หรือส่งลิงก์รีเซ็ตจริงไปยังอีเมลที่ลงทะเบียน</p>
+                            </div>
+                        </div>
+                        <button type="button" class="pcts-pro-close" onclick="document.getElementById('pctsPwRecoveryTestModal').classList.remove('open')">&times;</button>
+                    </div>
+                    <div class="pcts-pro-body">
+                        <div style="padding:12px 14px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;margin-bottom:14px;font-size:12.5px;line-height:1.7;">
+                            <div><strong><i class="fa-solid fa-circle-check" style="color:#10b981;"></i> Supabase Auth Endpoint:</strong> <code>${SUPABASE_URL}</code></div>
+                            <div><strong><i class="fa-solid fa-circle-check" style="color:#10b981;"></i> Redirect URL ปลายทาง:</strong> <code id="pwDiagRedirectUrl"></code></div>
+                            <div style="color:#64748b;font-size:11.5px;margin-top:4px;"><i class="fa-solid fa-circle-info"></i> หมายเหตุ: อีเมลฟรีของ Supabase จำกัดการส่ง 2 ฉบับ/ชั่วโมง (หากต้องการส่งไม่จำกัดและใช้เทมเพลตภาษาไทย กฟภ. สามารถตั้งค่า Custom SMTP ใน Supabase Dashboard)</div>
+                        </div>
+
+                        <div class="pcts-pro-field">
+                            <label for="pwTestTargetEmail">เลือกหรือพิมพ์อีเมลผู้ใช้งานเพื่อส่งลิงก์รีเซ็ตรหัสผ่านจริง</label>
+                            <input type="email" id="pwTestTargetEmail" list="pwTestEmailDatalist" placeholder="เช่น puwadol0527@gmail.com">
+                            <datalist id="pwTestEmailDatalist"></datalist>
+                        </div>
+
+                        <div id="pwTestDiagResult" class="auth-status-banner" style="display:none;"></div>
+
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+                            <button type="button" id="btnSendTestRecoveryEmail" class="pcts-pro-btn pcts-pro-btn-primary" onclick="window.runAdminSendRecoveryEmail()">
+                                <i class="fa-solid fa-paper-plane"></i> ส่งลิงก์รีเซ็ตจริงเข้าอีเมลนี้
+                            </button>
+                            <button type="button" class="pcts-pro-btn pcts-pro-btn-secondary" onclick="document.getElementById('pctsPwRecoveryTestModal').classList.remove('open'); window.openResetPasswordScreen('', true);">
+                                <i class="fa-solid fa-eye"></i> ทดสอบหน้าตั้งรหัสผ่านใหม่ (Preview)
+                            </button>
+                        </div>
+                    </div>
+                    <div class="pcts-pro-ftr">
+                        <span style="font-size:11.5px;color:#64748b;">รองรับทั้งลิงก์แบบ Hash (#type=recovery) และ PKCE (?code=...)</span>
+                        <button type="button" class="pcts-pro-btn pcts-pro-btn-secondary" onclick="document.getElementById('pctsPwRecoveryTestModal').classList.remove('open')">ปิด</button>
+                    </div>
+                </div>
+            `;
+            backdrop.addEventListener('click', () => backdrop.classList.remove('open'));
+            document.body.appendChild(backdrop);
+        }
+
+        const redirEl = document.getElementById('pwDiagRedirectUrl');
+        if (redirEl) redirEl.textContent = getPasswordRecoveryRedirectUrl();
+        const emailInp = document.getElementById('pwTestTargetEmail');
+        if (emailInp && !emailInp.value) emailInp.value = window.currentUserEmail || '';
+
+        // Populate datalist from loaded admin users
+        const dl = document.getElementById('pwTestEmailDatalist');
+        const usersArr = Array.isArray(window.adminUsersList) ? window.adminUsersList : [];
+        if (dl && usersArr.length > 0) {
+            dl.innerHTML = usersArr
+                .filter(u => u && u.email)
+                .map(u => `<option value="${typeof window.escapeHtml === 'function' ? window.escapeHtml(u.email) : u.email}"></option>`)
+                .join('');
+        }
+        setAuthBanner('pwTestDiagResult', null, '');
+        backdrop.classList.add('open');
+    };
+
+    window.runAdminSendRecoveryEmail = async function () {
+        const email = (document.getElementById('pwTestTargetEmail')?.value || '').trim().toLowerCase();
+        const btn = document.getElementById('btnSendTestRecoveryEmail');
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            setAuthBanner('pwTestDiagResult', 'error', '<i class="fa-solid fa-circle-exclamation"></i> กรุณากรอกอีเมลที่ถูกต้องก่อนกดส่งทดสอบ');
+            return;
+        }
+        const origHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่งลิงก์...';
+        try {
+            const redirectTo = getPasswordRecoveryRedirectUrl();
+            const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo });
+            if (error) throw error;
+            setAuthBanner('pwTestDiagResult', 'success',
+                `<i class="fa-solid fa-circle-check"></i> <strong>ส่งลิงก์รีเซ็ตรหัสผ่านสำเร็จ!</strong> ปลายทาง Redirect: <code>${redirectTo}</code><br>กรุณาตรวจกล่องข้อความของ <strong>${typeof window.escapeHtml === 'function' ? window.escapeHtml(email) : email}</strong>`);
+        } catch (err) {
+            setAuthBanner('pwTestDiagResult', 'error', `<i class="fa-solid fa-triangle-exclamation"></i> ${translateAuthErrorThai(err)}`);
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+        }
+    };
+
+    // Detect recovery link (both #type=recovery & PKCE ?pcts_recovery=1&code=...) or expired link errors on page load
+    async function handleInitialRecoveryUrl() {
+        const st = window._pctsInitialRecoveryState;
+        if (!st) return;
+
+        if (st.errCode) {
+            const modal = document.getElementById('loginModal');
+            if (modal) modal.style.display = 'flex';
+            window.switchAuthTab('forgot');
+            setAuthBanner('forgotStatusBanner', 'error',
+                `<i class="fa-solid fa-clock-rotate-left"></i> <strong>${translateAuthErrorThai(st.errCode + ' ' + st.errDesc)}</strong>`);
+            cleanRecoveryUrlParams();
+            return;
+        }
+
+        if (st.isRecovery) {
+            window._pctsInPasswordRecovery = true;
+            if (st.pkceCode) {
+                try {
+                    await db.auth.exchangeCodeForSession(st.pkceCode);
+                } catch (exErr) {
+                    const modal = document.getElementById('loginModal');
+                    if (modal) modal.style.display = 'flex';
+                    window.switchAuthTab('forgot');
+                    setAuthBanner('forgotStatusBanner', 'error', `<i class="fa-solid fa-triangle-exclamation"></i> ${translateAuthErrorThai(exErr)}`);
+                    cleanRecoveryUrlParams();
+                    return;
+                }
+            }
+            let recEmail = '';
+            try {
+                const { data } = await db.auth.getSession();
+                recEmail = data?.session?.user?.email || '';
+            } catch (_) { }
+            window.openResetPasswordScreen(recEmail, false);
+        }
+    }
+    setTimeout(handleInitialRecoveryUrl, 180);
 
     window.logout = async function () {
         window.authenticatedRole = 'viewer';
@@ -2568,8 +2941,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     db.auth.onAuthStateChange(async (event, session) => {
         console.log('Auth event:', event, session);
         if (event === 'PASSWORD_RECOVERY') {
-            document.getElementById('loginModal').style.display = 'flex';
-            window.switchAuthTab('reset');
+            window.openResetPasswordScreen(session?.user?.email || '', false);
             return;
         }
 
