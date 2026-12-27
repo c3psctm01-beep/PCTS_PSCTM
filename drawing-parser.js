@@ -13,6 +13,7 @@
     'use strict';
 
     const BATCH_PAGE_SIZE = 4;
+    const DRAWING_API_KEY_STORAGE = 'pcts_drawing_backup_gemini_key';
 
     const GEMINI_VISION_MODELS = [
         'gemini-3-flash-preview',
@@ -85,8 +86,27 @@
         return effRole === 'admin' || effRole === 'editor';
     }
 
+    function isLikelyValidGeminiKeyFormat(key) {
+        return /^AIza[0-9A-Za-z_-]{28,}$/.test(String(key || '').trim());
+    }
+
+    function isInvalidApiKeyError(msg) {
+        const m = String(msg || '').toLowerCase();
+        return m.includes('api key not valid') || m.includes('api_key_invalid') || m.includes('pass a valid api key') || m.includes('invalid api key');
+    }
+
     function getCustomGeminiApiKey() {
-        return String(localStorage.getItem('geminiApiKey') || '').trim();
+        // Clean up any non-AIza junk in legacy geminiApiKey
+        const legacy = String(localStorage.getItem('geminiApiKey') || '').trim();
+        if (legacy && !isLikelyValidGeminiKeyFormat(legacy)) {
+            localStorage.removeItem('geminiApiKey');
+        }
+        const saved = String(localStorage.getItem(DRAWING_API_KEY_STORAGE) || '').trim();
+        if (saved && !isLikelyValidGeminiKeyFormat(saved)) {
+            localStorage.removeItem(DRAWING_API_KEY_STORAGE);
+            return '';
+        }
+        return saved;
     }
 
     function isQuotaOrRateLimitError(msg) {
@@ -102,11 +122,11 @@
             input.value = saved;
         }
         if (badge) {
-            if (saved && saved.length > 15) {
+            if (saved) {
                 const masked = `${saved.slice(0, 6)}...${saved.slice(-4)}`;
-                badge.innerHTML = `<i class="fa-solid fa-circle-check" style="color: #059669;"></i> <span style="color:#065f46;">ใช้ Gemini API Key สำรองส่วนตัว (${escHtml(masked)}) • ไม่จำกัดโควตาระบบกลาง</span>`;
+                badge.innerHTML = `<i class="fa-solid fa-circle-check" style="color: #059669;"></i> <span style="color:#065f46;">ใช้ Gemini API Key สำรองส่วนตัว (${escHtml(masked)}) • สลับกลับระบบกลางอัตโนมัติหาก Key ขัดข้อง</span>`;
             } else {
-                badge.innerHTML = `<i class="fa-solid fa-bolt" style="color: #2563eb;"></i> โหมด AI ประหยัดโควตา (อ่านแบบชุดละ ${BATCH_PAGE_SIZE} หน้า + สลับโมเดลสำรองอัตโนมัติ)`;
+                badge.innerHTML = `<i class="fa-solid fa-bolt" style="color: #2563eb;"></i> โหมด AI ระบบกลางประหยัดโควตา (อ่านแบบชุดละ ${BATCH_PAGE_SIZE} หน้า + สลับโมเดลสำรองอัตโนมัติ)`;
             }
         }
     }
@@ -126,11 +146,11 @@
     window.saveDrawingCustomApiKey = function () {
         const input = document.getElementById('drawingCustomApiKeyInput');
         const val = String(input?.value || '').trim();
-        if (!val || val.length < 16) {
-            alert('กรุณาวาง Gemini API Key ที่ถูกต้อง (ปกติขึ้นต้นด้วย AIza...)');
+        if (!isLikelyValidGeminiKeyFormat(val)) {
+            alert('รูปแบบ Gemini API Key ไม่ถูกต้อง (ต้องขึ้นต้นด้วย AIza... และมีความยาวประมาณ 39 ตัวอักษรจาก Google AI Studio)');
             return;
         }
-        localStorage.setItem('geminiApiKey', val);
+        localStorage.setItem(DRAWING_API_KEY_STORAGE, val);
         state.quotaExhausted = false;
         state.preferredModelIdx = 0;
         syncDrawingApiKeyUI();
@@ -147,11 +167,15 @@
     };
 
     window.clearDrawingCustomApiKey = function () {
+        localStorage.removeItem(DRAWING_API_KEY_STORAGE);
         localStorage.removeItem('geminiApiKey');
         const input = document.getElementById('drawingCustomApiKeyInput');
         if (input) input.value = '';
         state.preferredModelIdx = 0;
+        state.lastErrorMsg = '';
+        state.quotaExhausted = false;
         syncDrawingApiKeyUI();
+        renderDrawingErrorBanner();
         const box = document.getElementById('drawingApiKeyConfigBox');
         if (box) box.style.display = 'none';
     };
@@ -501,11 +525,12 @@
     }
 
     /**
-     * เรียก Gemini Vision พร้อมระบบสลับโมเดลสำรองอัตโนมัติ (ทั้งผ่าน Custom API Key และ gemini-proxy)
+     * เรียก Gemini Vision พร้อมระบบสลับโมเดลสำรองอัตโนมัติ (เรียกผ่าน gemini-proxy ของระบบกลางเป็นหลัก
+     * และหากผู้ใช้ตั้งค่า Custom API Key ไว้แต่ Key ไม่ถูกต้อง/หมดอายุ จะล้างและสลับกลับมาระบบกลางอัตโนมัติทันที)
      */
     async function invokeGeminiVisionWithModelFallback(parts, onStatusMsg) {
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-        const customKey = getCustomGeminiApiKey();
+        let customKey = getCustomGeminiApiKey();
 
         // Build ordered model list starting from last known healthy model
         const orderedModels = [];
@@ -520,6 +545,64 @@
             thinkingConfig: { thinkingBudget: 512 }
         };
 
+        const callDirectWithKey = async (model, apiKey) => {
+            let resp = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts }],
+                        generationConfig: baseGenConfig
+                    })
+                }
+            );
+            const firstJson = await resp.json().catch(() => ({}));
+            // Only retry without thinkingConfig if 400 is NOT an invalid API key error
+            if (resp.status === 400 && !isInvalidApiKeyError(firstJson?.error?.message || '')) {
+                const noThinkCfg = { temperature: 0.05, responseMimeType: 'application/json' };
+                resp = await fetch(
+                    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+                    {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [{ parts }],
+                            generationConfig: noThinkCfg
+                        })
+                    }
+                );
+                const retryJson = await resp.json().catch(() => ({}));
+                if (!resp.ok) {
+                    throw new Error(retryJson?.error?.message || `Gemini API Error (${resp.status})`);
+                }
+                return (retryJson?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+            }
+            if (!resp.ok) {
+                throw new Error(firstJson?.error?.message || `Gemini API Error (${resp.status})`);
+            }
+            return (firstJson?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+        };
+
+        const callViaSupabaseProxy = async (model) => {
+            if (!window.db || !window.db.functions) {
+                throw new Error('ไม่พบการเชื่อมต่อ Supabase');
+            }
+            const { data, error } = await window.db.functions.invoke('gemini-proxy', {
+                body: {
+                    model,
+                    contents: [{ parts }],
+                    generationConfig: baseGenConfig
+                }
+            });
+            if (error || !data || data.error) {
+                const errMsg = await extractInvokeErrorMessage(error, data);
+                throw new Error(errMsg);
+            }
+            state.lastUsedModel = data._usedModel || model;
+            return (data?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+        };
+
         let lastErr = null;
         let sawQuotaErr = false;
 
@@ -530,59 +613,31 @@
             try {
                 let rawText = '';
 
-                if (customKey && customKey.length > 15) {
-                    // Direct Google AI Studio call using user's backup key
-                    let resp = await fetch(
-                        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(customKey)}`,
-                        {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                contents: [{ parts }],
-                                generationConfig: baseGenConfig
-                            })
-                        }
-                    );
-                    if (resp.status === 400) {
-                        const noThinkCfg = { temperature: 0.05, responseMimeType: 'application/json' };
-                        resp = await fetch(
-                            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(customKey)}`,
-                            {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    contents: [{ parts }],
-                                    generationConfig: noThinkCfg
-                                })
+                if (customKey) {
+                    try {
+                        rawText = await callDirectWithKey(model, customKey);
+                        state.lastUsedModel = model;
+                    } catch (directErr) {
+                        const dMsg = String(directErr?.message || directErr);
+                        if (isInvalidApiKeyError(dMsg)) {
+                            console.warn('[DrawingParser] Custom Gemini API key is invalid — auto-clearing and falling back to Supabase gemini-proxy');
+                            localStorage.removeItem(DRAWING_API_KEY_STORAGE);
+                            localStorage.removeItem('geminiApiKey');
+                            customKey = '';
+                            syncDrawingApiKeyUI();
+                            if (onStatusMsg) {
+                                onStatusMsg('API Key สำรองไม่ถูกต้อง ➔ สลับกลับมาใช้ AI ระบบกลางอัตโนมัติ...');
                             }
-                        );
-                    }
-                    const json = await resp.json().catch(() => ({}));
-                    if (!resp.ok) {
-                        const msg = json?.error?.message || `Gemini API Error (${resp.status})`;
-                        const e = new Error(msg);
-                        e.httpStatus = resp.status;
-                        throw e;
-                    }
-                    rawText = (json?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
-                    state.lastUsedModel = model;
-                } else if (window.db && window.db.functions) {
-                    // Call via Supabase gemini-proxy
-                    const { data, error } = await window.db.functions.invoke('gemini-proxy', {
-                        body: {
-                            model,
-                            contents: [{ parts }],
-                            generationConfig: baseGenConfig
+                            rawText = await callViaSupabaseProxy(model);
+                        } else if (isQuotaOrRateLimitError(dMsg) && window.db && window.db.functions) {
+                            // Custom key hit quota -> seamlessly fall back to Supabase proxy too
+                            rawText = await callViaSupabaseProxy(model);
+                        } else {
+                            throw directErr;
                         }
-                    });
-                    if (error || !data || data.error) {
-                        const errMsg = await extractInvokeErrorMessage(error, data);
-                        throw new Error(errMsg);
                     }
-                    rawText = (data?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
-                    state.lastUsedModel = data._usedModel || model;
                 } else {
-                    throw new Error('ไม่พบการเชื่อมต่อ Supabase หรือ Gemini API Key');
+                    rawText = await callViaSupabaseProxy(model);
                 }
 
                 const parsed = parseGeminiJsonSafe(rawText);
@@ -608,7 +663,6 @@
                     continue;
                 }
 
-                // If JSON truncation / transient network hiccup on same model, retry once after 1.5s
                 if (mStep < orderedModels.length - 1) {
                     await sleep(1200);
                     continue;
@@ -1177,7 +1231,9 @@ ${extraHint ? `\n⚠️ คำสั่งเน้นพิเศษ: ${extraHi
                 if (state.cancelRequested) {
                     progressText.textContent = `หยุดการวิเคราะห์ (รวบรวมได้ ${merged.poles.length} ต้น)`;
                 } else if (errCount > 0 && merged.poles.length === 0) {
-                    progressText.textContent = `⚠️ ไม่สามารถอ่านแบบได้เนื่องจากติดข้อจำกัดโควตา AI — กรุณาดูคำแนะนำด้านล่าง`;
+                    progressText.textContent = state.quotaExhausted
+                        ? `⚠️ ไม่สามารถอ่านแบบได้เนื่องจากติดข้อจำกัดโควตา AI — กรุณาดูคำแนะนำด้านล่าง`
+                        : `⚠️ เกิดข้อผิดพลาดในการเชื่อมต่อ AI — กรุณาดูรายละเอียดและปุ่มสแกนซ้ำด้านล่าง`;
                 } else if (errCount > 0) {
                     progressText.textContent = `⚠️ อ่านพบเสาแล้ว ${merged.poles.length} ต้น (มี ${errCount} หน้าที่รอลองสแกนซ้ำ)`;
                 } else {

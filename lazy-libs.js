@@ -67,13 +67,31 @@
         return loadExternalScript('JSZip', () => typeof window.JSZip !== 'undefined', LIB_URLS.JSZip);
     };
 
-    window.ensurePdfJs = function () {
-        return loadExternalScript('pdfjsLib', () => typeof window.pdfjsLib !== 'undefined', LIB_URLS.pdfjsLib).then(() => {
-            if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
-                window.pdfjsLib.GlobalWorkerOptions.workerSrc = LIB_URLS.pdfjsWorker;
+    window.ensurePdfJs = async function () {
+        const candidates = [
+            { lib: LIB_URLS.pdfjsLib, worker: LIB_URLS.pdfjsWorker },
+            {
+                lib: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',
+                worker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'
+            },
+            {
+                lib: 'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.min.js',
+                worker: 'https://unpkg.com/pdfjs-dist@3.11.174/build/pdf.worker.min.js'
             }
-            return true;
-        });
+        ];
+        let lastErr = null;
+        for (let i = 0; i < candidates.length; i++) {
+            try {
+                await loadExternalScript('pdfjsLib', () => typeof window.pdfjsLib !== 'undefined', candidates[i].lib);
+                if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+                    window.pdfjsLib.GlobalWorkerOptions.workerSrc = candidates[i].worker;
+                }
+                return true;
+            } catch (err) {
+                lastErr = err;
+            }
+        }
+        throw lastErr || new Error('ไม่สามารถโหลดไลบรารี PDF.js ได้');
     };
 
     // Lazy fallback loader for ~197 KB default dashboard dataset (loaded ONLY if Supabase/local has no data)
