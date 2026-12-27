@@ -2,14 +2,27 @@
  * ==============================================================================
  * PCTS (PEA Construction Tracking System)
  * Module: drawing-parser.js - High-Accuracy AI Transmission Line 115 kV Drawing Reader
- * Uses PDF.js 2x Split-Crop Rendering (Full Sheet + Zoomed Left/Right Plan Crops)
- * + Gemini 2.5 Flash Vision + Legend/Profile Count Cross-Check + Automatic Retry
- * + Missing Pole Sequence Gap Detector & One-Click Fill.
+ * - Multi-Page Batch Vision (4 pages/request -> cuts API calls from 12-24 down to 3!)
+ * - Multi-Model Automatic Fallback (Gemini 3 Flash / 3.5 Flash-Lite / 3.6 / 3.8)
+ * - Uncapped JSON Output with Controlled Thinking Budget (prevents MAX_TOKENS cutoffs)
+ * - Gap-Targeted 2x Zoomed Single-Page Recovery + Backup Custom Gemini API Key UI
  * ==============================================================================
  */
 
 (function () {
     'use strict';
+
+    const BATCH_PAGE_SIZE = 4;
+
+    const GEMINI_VISION_MODELS = [
+        'gemini-3-flash-preview',
+        'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite-preview',
+        'gemini-flash-lite-latest',
+        'gemini-3.6-flash',
+        'gemini-3.5-flash',
+        'gemini-3.8-flash'
+    ];
 
     const state = {
         file: null,
@@ -17,12 +30,16 @@
         totalPages: 0,
         isAnalyzing: false,
         cancelRequested: false,
+        preferredModelIdx: 0,
+        lastUsedModel: '',
+        lastErrorMsg: '',
+        quotaExhausted: false,
         drawingNo: '',
         startLat: null,
         startLng: null,
         endLat: null,
         endLng: null,
-        pageReports: [],    // [{ sheetNo, foundCount, legendTotal, status, rawResult }]
+        pageReports: [],    // [{ sheetNo, pageRole, foundCount, legendTotal, status, errorMsg, rawResult }]
         extractedPoles: []  // [{ towerNo, poleType, poleSpec, foundationType, spanMeters, sheetNo, notes, isGapFilled }]
     };
 
@@ -55,11 +72,11 @@
 
     function inferPoleSpec(poleType, rawSpec) {
         const s = String(rawSpec || '').trim();
-        if (s && s !== '-') return s;
         const pt = String(poleType || '').toUpperCase();
-        if (pt.includes('(MP)') || pt.includes('MP') || pt.includes('MONO')) {
-            return 'Monopole 20 ม.';
+        if (pt.includes('(MP)') || /\bMP\b/.test(pt) || pt.includes('MONO')) {
+            return (s && s.toLowerCase().includes('mono')) ? s : 'Monopole 20 ม.';
         }
+        if (s && s !== '-') return s;
         return 'คอร. 22 ม.';
     }
 
@@ -68,8 +85,79 @@
         return effRole === 'admin' || effRole === 'editor';
     }
 
+    function getCustomGeminiApiKey() {
+        return String(localStorage.getItem('geminiApiKey') || '').trim();
+    }
+
+    function isQuotaOrRateLimitError(msg) {
+        const m = String(msg || '').toLowerCase();
+        return m.includes('429') || m.includes('quota') || m.includes('rate limit') || m.includes('resource_exhausted') || m.includes('exceeded');
+    }
+
+    function syncDrawingApiKeyUI() {
+        const badge = document.getElementById('drawingApiKeyStatusBadge');
+        const input = document.getElementById('drawingCustomApiKeyInput');
+        const saved = getCustomGeminiApiKey();
+        if (input && document.activeElement !== input) {
+            input.value = saved;
+        }
+        if (badge) {
+            if (saved && saved.length > 15) {
+                const masked = `${saved.slice(0, 6)}...${saved.slice(-4)}`;
+                badge.innerHTML = `<i class="fa-solid fa-circle-check" style="color: #059669;"></i> <span style="color:#065f46;">ใช้ Gemini API Key สำรองส่วนตัว (${escHtml(masked)}) • ไม่จำกัดโควตาระบบกลาง</span>`;
+            } else {
+                badge.innerHTML = `<i class="fa-solid fa-bolt" style="color: #2563eb;"></i> โหมด AI ประหยัดโควตา (อ่านแบบชุดละ ${BATCH_PAGE_SIZE} หน้า + สลับโมเดลสำรองอัตโนมัติ)`;
+            }
+        }
+    }
+
+    window.toggleDrawingApiKeyBox = function (forceOpen) {
+        const box = document.getElementById('drawingApiKeyConfigBox');
+        if (!box) return;
+        const willShow = (typeof forceOpen === 'boolean') ? forceOpen : (box.style.display === 'none');
+        box.style.display = willShow ? 'block' : 'none';
+        if (willShow) {
+            syncDrawingApiKeyUI();
+            const input = document.getElementById('drawingCustomApiKeyInput');
+            if (input) input.focus();
+        }
+    };
+
+    window.saveDrawingCustomApiKey = function () {
+        const input = document.getElementById('drawingCustomApiKeyInput');
+        const val = String(input?.value || '').trim();
+        if (!val || val.length < 16) {
+            alert('กรุณาวาง Gemini API Key ที่ถูกต้อง (ปกติขึ้นต้นด้วย AIza...)');
+            return;
+        }
+        localStorage.setItem('geminiApiKey', val);
+        state.quotaExhausted = false;
+        state.preferredModelIdx = 0;
+        syncDrawingApiKeyUI();
+        const box = document.getElementById('drawingApiKeyConfigBox');
+        if (box) box.style.display = 'none';
+        renderDrawingErrorBanner();
+        if (typeof Toastify === 'function') {
+            Toastify({
+                text: '🔑 บันทึก Gemini API Key สำรองเรียบร้อย พร้อมวิเคราะห์แบบได้ทันที',
+                duration: 3200,
+                style: { background: 'linear-gradient(135deg, #10B981, #059669)', borderRadius: '8px' }
+            }).showToast();
+        }
+    };
+
+    window.clearDrawingCustomApiKey = function () {
+        localStorage.removeItem('geminiApiKey');
+        const input = document.getElementById('drawingCustomApiKeyInput');
+        if (input) input.value = '';
+        state.preferredModelIdx = 0;
+        syncDrawingApiKeyUI();
+        const box = document.getElementById('drawingApiKeyConfigBox');
+        if (box) box.style.display = 'none';
+    };
+
     /**
-     * ตรวจหาเบอร์เสาที่ขาดหายไปในช่วง 1..max (เช่น P01..P52 ขาด P14, P23)
+     * ตรวจหาเบอร์เสาที่ขาดหายไปในช่วง 1..max (เช่น P01..P73 ขาด P42..P54)
      */
     function detectMissingPoleNumbers(poles) {
         if (!Array.isArray(poles) || poles.length < 2) return [];
@@ -80,8 +168,8 @@
             const m = String(pt.towerNo || '').toUpperCase().match(/^P(\d+)$/);
             if (m) {
                 const n = parseInt(m[1], 10);
-                // Ignore existing-line high numbers like P285 if isolated far away from 1..150
-                if (n > 0 && n <= 200) {
+                // Ignore existing-line high numbers like P277..P289
+                if (n > 0 && n <= 220) {
                     nums.add(n);
                     if (n > maxNum) maxNum = n;
                     if (n < minNum) minNum = n;
@@ -116,6 +204,8 @@
         if (!modal) return;
 
         state.cancelRequested = false;
+        state.lastErrorMsg = '';
+        state.quotaExhausted = false;
         const titleEl = document.getElementById('drawingModalProjName');
         if (titleEl) titleEl.textContent = p.name || '';
 
@@ -132,10 +222,14 @@
         state.endLat = null;
         state.endLng = null;
 
+        syncDrawingApiKeyUI();
+
         const fileInfo = document.getElementById('drawingFileInfoBox');
         if (fileInfo) fileInfo.style.display = 'none';
         const progressBox = document.getElementById('drawingProgressBox');
         if (progressBox) progressBox.style.display = 'none';
+        const errBanner = document.getElementById('drawingErrorBanner');
+        if (errBanner) errBanner.style.display = 'none';
         const resultBox = document.getElementById('drawingResultSection');
         if (resultBox) resultBox.style.display = 'none';
         const analyzeBtn = document.getElementById('btnStartDrawingAnalysis');
@@ -178,6 +272,9 @@
         state.file = file;
         state.pdfDoc = null;
         state.totalPages = 1;
+        state.lastErrorMsg = '';
+        state.quotaExhausted = false;
+        renderDrawingErrorBanner();
 
         const fileInfo = document.getElementById('drawingFileInfoBox');
         const fileNameEl = document.getElementById('drawingFileNameLabel');
@@ -191,7 +288,10 @@
         if (fileInfo) fileInfo.style.display = 'flex';
         if (fileNameEl) fileNameEl.textContent = file.name;
         if (fileMetaEl) fileMetaEl.textContent = `ขนาด ${sizeMb} MB • กำลังตรวจสอบจำนวนหน้า...`;
-        if (analyzeBtn) analyzeBtn.disabled = true;
+        if (analyzeBtn) {
+            analyzeBtn.disabled = true;
+            analyzeBtn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> วิเคราะห์แบบด้วย AI';
+        }
 
         if (isPdf) {
             try {
@@ -207,7 +307,10 @@
                 state.pdfDoc = pdf;
                 state.totalPages = pdf.numPages;
 
-                if (fileMetaEl) fileMetaEl.textContent = `PDF • ${pdf.numPages} หน้า • ขนาด ${sizeMb} MB (โหมดซูมครอป 2× ความละเอียดสูง)`;
+                const estBatches = Math.ceil(pdf.numPages / BATCH_PAGE_SIZE);
+                if (fileMetaEl) {
+                    fileMetaEl.textContent = `PDF • ${pdf.numPages} หน้า • ขนาด ${sizeMb} MB (อ่านแบบความละเอียดสูงชุดละ ${BATCH_PAGE_SIZE} หน้า = ${estBatches} รอบ)`;
+                }
                 if (pageRangeWrap) pageRangeWrap.style.display = 'flex';
                 if (startPageIn) {
                     startPageIn.min = 1;
@@ -233,17 +336,36 @@
     };
 
     /**
-     * แปลงหน้า PDF เป็นชุดภาพความละเอียดสูง:
-     * 1) ภาพเต็มแผ่น (อ่าน Legend + Profile + พิกัด)
-     * 2) ครอปขยายโซนซ้าย (0-56% กว้าง × 0-68% สูง)
-     * 3) ครอปขยายโซนขวา (44-100% กว้าง × 0-68% สูง)
+     * แปลง 1 หน้า PDF เป็นภาพความคมชัดสูง 2200px สำหรับการส่งแบบชุด (4 หน้า/ครั้ง)
      */
-    async function renderPdfPageToMultiViewJpegs(pdf, pageNum) {
+    async function renderPdfPageHighResJpeg(pdf, pageNum, targetWidth = 2200, quality = 0.85) {
         const page = await pdf.getPage(pageNum);
         const unscaled = page.getViewport({ scale: 1 });
-        // Render master canvas at ~2400px wide for razor-sharp CAD text
-        const masterWidth = 2400;
-        const scale = Math.min(3.0, Math.max(1.2, masterWidth / Math.max(unscaled.width, 1)));
+        const scale = Math.min(3.2, Math.max(1.3, targetWidth / Math.max(unscaled.width, 1)));
+        const viewport = page.getViewport({ scale });
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        const ctx = canvas.getContext('2d', { willReadFrequently: false });
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+
+        const b64 = canvas.toDataURL('image/jpeg', quality).split(',')[1];
+        canvas.width = 0;
+        canvas.height = 0;
+        return b64;
+    }
+
+    /**
+     * แปลง 1 หน้า PDF เป็นชุดภาพเต็มแผ่น + ครอปซูมซ้าย/ขวา 2× (ใช้เฉพาะตอนสแกนเจาะรายหน้าซ้ำ)
+     */
+    async function renderPdfPageToZoomedJpegs(pdf, pageNum) {
+        const page = await pdf.getPage(pageNum);
+        const unscaled = page.getViewport({ scale: 1 });
+        const masterWidth = 2500;
+        const scale = Math.min(3.4, Math.max(1.4, masterWidth / Math.max(unscaled.width, 1)));
         const viewport = page.getViewport({ scale });
 
         const master = document.createElement('canvas');
@@ -254,7 +376,7 @@
         mCtx.fillRect(0, 0, master.width, master.height);
         await page.render({ canvasContext: mCtx, viewport }).promise;
 
-        const exportCanvas = (srcCanvas, sx, sy, sw, sh, maxOutW, quality) => {
+        const exportCrop = (sx, sy, sw, sh, maxOutW, q) => {
             const ratio = sw > maxOutW ? (maxOutW / sw) : 1;
             const c = document.createElement('canvas');
             c.width = Math.max(1, Math.round(sw * ratio));
@@ -262,8 +384,8 @@
             const ctx = c.getContext('2d');
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, c.width, c.height);
-            ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, c.width, c.height);
-            const b64 = c.toDataURL('image/jpeg', quality).split(',')[1];
+            ctx.drawImage(master, sx, sy, sw, sh, 0, 0, c.width, c.height);
+            const b64 = c.toDataURL('image/jpeg', q).split(',')[1];
             c.width = 0;
             c.height = 0;
             return b64;
@@ -271,21 +393,12 @@
 
         const W = master.width;
         const H = master.height;
-
-        // 1. Full sheet (1600px wide) for overview, profile row, and bottom Legend count
-        const fullB64 = exportCanvas(master, 0, 0, W, H, 1600, 0.80);
-
-        // If page 1 is likely a Key Map, 1 full image is plenty; for landscape plan sheets, add 2x left & right crops
-        const images = [fullB64];
-        if (W > H * 1.05 && pageNum >= 2) {
+        const images = [exportCrop(0, 0, W, H, 1900, 0.84)];
+        if (W > H * 1.05) {
             const cropH = Math.round(H * 0.72);
-            const leftW = Math.round(W * 0.56);
-            const rightX = Math.round(W * 0.44);
-            const rightW = W - rightX;
-            images.push(exportCanvas(master, 0, 0, leftW, cropH, 1500, 0.85));
-            images.push(exportCanvas(master, rightX, 0, rightW, cropH, 1500, 0.85));
+            images.push(exportCrop(0, 0, Math.round(W * 0.56), cropH, 1600, 0.86));
+            images.push(exportCrop(Math.round(W * 0.44), 0, W - Math.round(W * 0.44), cropH, 1600, 0.86));
         }
-
         master.width = 0;
         master.height = 0;
         return images;
@@ -312,11 +425,11 @@
                         ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
                         return c.toDataURL('image/jpeg', q).split(',')[1];
                     };
-                    const out = [exportCrop(0, 0, W, H, 1600, 0.82)];
-                    if (W > H * 1.15 && W >= 1400) {
+                    const out = [exportCrop(0, 0, W, H, 2100, 0.85)];
+                    if (W > H * 1.15 && W >= 1500) {
                         const cropH = Math.round(H * 0.72);
-                        out.push(exportCrop(0, 0, Math.round(W * 0.56), cropH, 1500, 0.85));
-                        out.push(exportCrop(Math.round(W * 0.44), 0, W - Math.round(W * 0.44), cropH, 1500, 0.85));
+                        out.push(exportCrop(0, 0, Math.round(W * 0.56), cropH, 1500, 0.86));
+                        out.push(exportCrop(Math.round(W * 0.44), 0, W - Math.round(W * 0.44), cropH, 1500, 0.86));
                     }
                     resolve(out);
                 };
@@ -327,33 +440,353 @@
     }
 
     /**
-     * เรียก Gemini Vision ผ่าน Supabase gemini-proxy (พร้อมส่งภาพเต็มแผ่น + ครอปซูมซ้าย/ขวา)
+     * ดึงข้อความ Error จริงจาก Supabase FunctionsHttpError
      */
-    async function callGeminiVisionForDrawingPage(base64Images, pageNum, totalPages, retryHint = '') {
+    async function extractInvokeErrorMessage(error, data) {
+        if (data && data.error) {
+            return typeof data.error === 'string' ? data.error : JSON.stringify(data.error);
+        }
+        if (!error) return 'เรียกใช้ Gemini Proxy ไม่สำเร็จ';
+        if (error.context && typeof error.context.json === 'function') {
+            try {
+                const errObj = await error.context.json();
+                if (errObj && errObj.error) {
+                    return typeof errObj.error === 'string' ? errObj.error : JSON.stringify(errObj.error);
+                }
+            } catch (_) {
+                if (error.context && typeof error.context.text === 'function') {
+                    try {
+                        const txt = await error.context.text();
+                        if (txt) return txt;
+                    } catch (__) { }
+                }
+            }
+        }
+        return error.message || String(error);
+    }
+
+    /**
+     * แปลง JSON Text ที่ตอบกลับจาก Gemini อย่างทนทาน
+     */
+    function parseGeminiJsonSafe(rawText) {
+        const cleaned = String(rawText || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+        if (!cleaned) throw new Error('AI ตอบกลับมาเป็นข้อความว่าง');
+        try {
+            return JSON.parse(cleaned);
+        } catch (_) {
+            const firstArr = cleaned.indexOf('[');
+            const firstObj = cleaned.indexOf('{');
+            if (firstArr !== -1 && (firstObj === -1 || firstArr < firstObj)) {
+                const mArr = cleaned.match(/\[[\s\S]*\]/);
+                if (mArr) return JSON.parse(mArr[0]);
+            }
+            const mObj = cleaned.match(/\{[\s\S]*\}/);
+            if (mObj) return JSON.parse(mObj[0]);
+            throw new Error('AI ตอบกลับไม่เป็นรูปแบบ JSON ที่สมบูรณ์');
+        }
+    }
+
+    /**
+     * แปลงผลลัพธ์ JSON จาก AI ให้เป็นอาร์เรย์ของหน้าเสมอ รองรับทั้ง {pages:[...]}, [{pages:[...]}], [{sheetNo:...}] และ {poles:[...]}
+     */
+    function unwrapPagesFromParsedJson(parsed) {
+        if (!parsed) return [];
+        if (Array.isArray(parsed)) {
+            return parsed.flatMap(item => (item && Array.isArray(item.pages)) ? item.pages : [item]).filter(Boolean);
+        }
+        if (Array.isArray(parsed.pages)) {
+            return parsed.pages.filter(Boolean);
+        }
+        return [parsed];
+    }
+
+    /**
+     * เรียก Gemini Vision พร้อมระบบสลับโมเดลสำรองอัตโนมัติ (ทั้งผ่าน Custom API Key และ gemini-proxy)
+     */
+    async function invokeGeminiVisionWithModelFallback(parts, onStatusMsg) {
+        const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+        const customKey = getCustomGeminiApiKey();
+
+        // Build ordered model list starting from last known healthy model
+        const orderedModels = [];
+        for (let i = 0; i < GEMINI_VISION_MODELS.length; i++) {
+            const idx = (state.preferredModelIdx + i) % GEMINI_VISION_MODELS.length;
+            orderedModels.push({ model: GEMINI_VISION_MODELS[idx], idx });
+        }
+
+        const baseGenConfig = {
+            temperature: 0.05,
+            responseMimeType: 'application/json',
+            thinkingConfig: { thinkingBudget: 512 }
+        };
+
+        let lastErr = null;
+        let sawQuotaErr = false;
+
+        for (let mStep = 0; mStep < orderedModels.length; mStep++) {
+            if (state.cancelRequested) throw new Error('ยกเลิกการวิเคราะห์');
+            const { model, idx } = orderedModels[mStep];
+
+            try {
+                let rawText = '';
+
+                if (customKey && customKey.length > 15) {
+                    // Direct Google AI Studio call using user's backup key
+                    let resp = await fetch(
+                        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(customKey)}`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                contents: [{ parts }],
+                                generationConfig: baseGenConfig
+                            })
+                        }
+                    );
+                    if (resp.status === 400) {
+                        const noThinkCfg = { temperature: 0.05, responseMimeType: 'application/json' };
+                        resp = await fetch(
+                            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(customKey)}`,
+                            {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    contents: [{ parts }],
+                                    generationConfig: noThinkCfg
+                                })
+                            }
+                        );
+                    }
+                    const json = await resp.json().catch(() => ({}));
+                    if (!resp.ok) {
+                        const msg = json?.error?.message || `Gemini API Error (${resp.status})`;
+                        const e = new Error(msg);
+                        e.httpStatus = resp.status;
+                        throw e;
+                    }
+                    rawText = (json?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+                    state.lastUsedModel = model;
+                } else if (window.db && window.db.functions) {
+                    // Call via Supabase gemini-proxy
+                    const { data, error } = await window.db.functions.invoke('gemini-proxy', {
+                        body: {
+                            model,
+                            contents: [{ parts }],
+                            generationConfig: baseGenConfig
+                        }
+                    });
+                    if (error || !data || data.error) {
+                        const errMsg = await extractInvokeErrorMessage(error, data);
+                        throw new Error(errMsg);
+                    }
+                    rawText = (data?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+                    state.lastUsedModel = data._usedModel || model;
+                } else {
+                    throw new Error('ไม่พบการเชื่อมต่อ Supabase หรือ Gemini API Key');
+                }
+
+                const parsed = parseGeminiJsonSafe(rawText);
+                state.preferredModelIdx = idx;
+                state.quotaExhausted = false;
+                return parsed;
+            } catch (err) {
+                lastErr = err;
+                const msg = String(err?.message || err);
+                const isQuota = isQuotaOrRateLimitError(msg);
+                const isNotFound = msg.includes('404') || msg.toLowerCase().includes('no longer available') || msg.toLowerCase().includes('not found');
+                const isOverloaded = msg.includes('503') || msg.includes('502') || msg.includes('504') || msg.toLowerCase().includes('high demand') || msg.toLowerCase().includes('overloaded');
+
+                if (isQuota) sawQuotaErr = true;
+                console.warn(`[DrawingParser] Model ${model} failed:`, msg);
+
+                if (mStep < orderedModels.length - 1 && (isQuota || isNotFound || isOverloaded)) {
+                    const nextModel = orderedModels[mStep + 1].model;
+                    if (onStatusMsg) {
+                        onStatusMsg(`โมเดล ${model} โควตาเต็ม/คิวหนาแน่น ➔ กำลังสลับไปใช้โมเดลสำรอง (${nextModel}) อัตโนมัติ...`);
+                    }
+                    await sleep(isOverloaded ? 1200 : 450);
+                    continue;
+                }
+
+                // If JSON truncation / transient network hiccup on same model, retry once after 1.5s
+                if (mStep < orderedModels.length - 1) {
+                    await sleep(1200);
+                    continue;
+                }
+            }
+        }
+
+        if (sawQuotaErr) {
+            state.quotaExhausted = true;
+        }
+        state.lastErrorMsg = lastErr?.message || 'ไม่สามารถเชื่อมต่อ AI Vision ได้';
+        throw lastErr || new Error(state.lastErrorMsg);
+    }
+
+    /**
+     * เติมเสาที่ปรากฏใน profilePoleNos แต่ตกหล่นจากอาร์เรย์ poles และกรองเสาเดิม (P277..P289) ออก
+     */
+    function sanitizeAndCrossFillPageResult(pgRes, fallbackSheetNo) {
+        const res = pgRes && typeof pgRes === 'object' ? pgRes : {};
+        res.sheetNo = String(res.sheetNo || fallbackSheetNo || '1');
+
+        // Filter out existing transmission line high-numbered poles (e.g. P277..P289)
+        const rawPoles = Array.isArray(res.poles) ? res.poles : [];
+        const cleanPoles = rawPoles.filter(p => {
+            if (!p || !p.towerNo) return false;
+            const norm = normalizePoleNo(p.towerNo);
+            const m = norm.match(/^P(\d+)/);
+            if (m && parseInt(m[1], 10) > 220) return false;
+            return true;
+        });
+
+        const existingSet = new Set(cleanPoles.map(x => normalizePoleNo(x.towerNo)));
+        if (Array.isArray(res.profilePoleNos)) {
+            res.profilePoleNos.forEach(pNo => {
+                const norm = normalizePoleNo(pNo);
+                const m = norm.match(/^P(\d+)/);
+                if (m && parseInt(m[1], 10) <= 220 && !existingSet.has(norm)) {
+                    existingSet.add(norm);
+                    cleanPoles.push({
+                        towerNo: norm,
+                        poleType: 'SS-TG-2',
+                        poleSpec: res.legendConcreteSpec || 'คอร. 22 ม.',
+                        foundationType: 'F1/1',
+                        spanMeters: null,
+                        notes: 'พบจากแนว Profile (โปรดตรวจชนิดเสา)'
+                    });
+                }
+            });
+        }
+        res.poles = cleanPoles;
+        return res;
+    }
+
+    function buildPageReportFromResult(sheetNo, res) {
+        const finalFound = Array.isArray(res.poles) ? res.poles.length : 0;
+        const legendTotal = parseInt(res.legendTotalPoles, 10)
+            || ((parseInt(res.legendConcreteCount, 10) || 0) + (parseInt(res.legendMonoCount, 10) || 0));
+        let role = String(res.pageRole || '').toLowerCase();
+        if (!role) {
+            role = (finalFound === 0 && legendTotal === 0) ? 'other' : 'plan_profile';
+        }
+        const isNonPoleSheet = (role === 'key_map' || role === 'cross_section' || role === 'other') && finalFound === 0;
+        const status = (!isNonPoleSheet && finalFound === 0) ? 'warn' : 'ok';
+
+        return {
+            sheetNo: Number(sheetNo),
+            pageRole: role,
+            foundCount: finalFound,
+            legendTotal: legendTotal,
+            status,
+            rawResult: res
+        };
+    }
+
+    /**
+     * วิเคราะห์แบบ PDF ทีละชุด (เช่น ชุดละ 4 หน้า ใน 1 API Call) เพื่อประหยัดโควตา 4–8 เท่า
+     */
+    async function analyzePdfPageBatch(pageNums, updateProgFn) {
+        const pageImages = [];
+        for (const pNum of pageNums) {
+            if (state.cancelRequested) return [];
+            const b64 = await renderPdfPageHighResJpeg(state.pdfDoc, pNum, 2200, 0.85);
+            pageImages.push({ pageNum: pNum, b64 });
+        }
+        if (state.cancelRequested) return [];
+
+        const pageListLabel = pageNums.join(', ');
+        const prompt = `คุณคือวิศวกรไฟฟ้าชำนาญการ การไฟฟ้าส่วนภูมิภาค (กฟภ. / PEA) ผู้เชี่ยวชาญการอ่านแบบผังก่อสร้างสายส่งระบบ 115 kV
+คุณได้รับภาพแบบก่อสร้างจำนวน ${pageImages.length} หน้า (ได้แก่ หน้าที่ ${pageListLabel} ตามป้ายกำกับก่อนแต่ละภาพ)
+จงสกัดข้อมูลเสาก่อสร้างใหม่ **ให้ครบทุกต้น 100% ห้ามตกหล่นแม้แต่ต้นเดียว** แยกรายหน้าในอาร์เรย์ "pages" และตอบเป็น JSON เท่านั้น:
+
+กฎการอ่านแบบให้ครบ 100%:
+1. ในแต่ละหน้า ให้ดู **แนว Profile ด้านล่างของแบบ** (เส้นกริดระดับ 90.00–105.00) ซึ่งเรียงเบอร์เสาใหม่จากซ้ายไปขวาทุกต้น (เช่น P1..P6 หรือ P42..P46) แล้วจดเบอร์เสาใหม่ทุกต้นลงใน "profilePoleNos"
+2. ดู **ตารางสัญลักษณ์ (Legend)** ด้านล่างกลางแผ่น อ่านจำนวนเสาคอนกรีต (legendConcreteCount) + เสาเหล็ก Monopole (legendMonoCount) รวมเป็น "legendTotalPoles"
+   - หากเป็นหน้าแผนผังสังเขป (Key Map) ให้ระบุ "pageRole": "key_map", "poles": [] และดึงพิกัดจุดเริ่มต้น/จุดสิ้นสุด Lat, Long มาด้วย
+   - หากเป็นหน้ารูปตัดขวางถนน / แบบขยายรายละเอียดที่ไม่มีเสาใหม่ ให้ระบุ "pageRole": "cross_section", "legendTotalPoles": 0, "poles": []
+3. ดูใน **Plan View ด้านบน** ของแต่ละหน้าเพื่ออ่านรายละเอียดเสาใหม่ทุกต้นในข้อ 1:
+   - เอาเฉพาะ**เสาก่อสร้างใหม่** (เช่น P1, P2, ..., P73) **ห้ามนับเสาสายส่งเดิม** (เช่น P277..P289) หรือเสารื้อถอน (RM)
+   - poleType: รหัสโครงสร้างในกรอบสี่เหลี่ยม เช่น SS-TG-2, SS-TG-5, SS-SA-2, SS-SA-4, SS-AS-4, SS-DD-4, SS-DD-3, SD-TG-4, SD-TG-1(MP), SS-LA-1(MP), SS-DD-1(MP), SS-LA-1, SS-SW-2
+   - foundationType: รหัสฐานรากท้ายกรอบ เช่น F1/1, F2, F6, FM1, FM1/1
+   - poleSpec: ใช้ "Monopole 20 ม." ถ้ามี (MP) หรือ 20m, นอกนั้นใช้ "คอร. 22 ม."
+   - spanMeters: ตัวเลขระยะช่วงเสา (เมตร) ที่เขียนคั่นระหว่างเสา เช่น 31, 36, 70, 73
+   - notes: อุปกรณ์พิเศษในกรอบหรือหมายเหตุ เช่น "A3, G7" หรือ "ติดตั้ง Air Break Switch 115 kV"
+4. หากหน้านั้นมีพิกัดจุดเริ่มต้นงาน หรือพิกัดจุดสิ้นสุดงาน (Lat, Long) หรือเลขที่แบบ (เช่น RN11-A03/680028) ให้ดึงมาด้วย
+
+ส่งคืน JSON รูปแบบนี้เท่านั้น (ต้องมีครบทั้ง ${pageImages.length} หน้า คือหน้าที่ ${pageListLabel}):
+{
+  "pages": [
+    {
+      "sheetNo": ${pageNums[0]},
+      "pageRole": "key_map | plan_profile | cross_section",
+      "drawingNo": "",
+      "startLat": null,
+      "startLng": null,
+      "endLat": null,
+      "endLng": null,
+      "legendConcreteCount": 0,
+      "legendMonoCount": 0,
+      "legendTotalPoles": 0,
+      "profilePoleNos": [],
+      "poles": [
+        {
+          "towerNo": "P1",
+          "poleType": "SD-TG-4",
+          "poleSpec": "คอร. 22 ม.",
+          "foundationType": "F1/1",
+          "spanMeters": 31,
+          "notes": ""
+        }
+      ]
+    }
+  ]
+}`;
+
+        const parts = [{ text: prompt }];
+        pageImages.forEach(({ pageNum, b64 }) => {
+            parts.push({ text: `--- ภาพแบบก่อสร้าง หน้าที่ ${pageNum} ---` });
+            parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
+        });
+
+        const parsed = await invokeGeminiVisionWithModelFallback(parts, updateProgFn);
+        const returnedPages = unwrapPagesFromParsedJson(parsed);
+
+        const bySheet = new Map();
+        returnedPages.forEach((pg, i) => {
+            if (!pg || typeof pg !== 'object') return;
+            const sNo = Number(pg.sheetNo) || pageNums[i] || pageNums[0];
+            bySheet.set(sNo, sanitizeAndCrossFillPageResult(pg, sNo));
+        });
+
+        const outputs = [];
+        pageNums.forEach((pNum) => {
+            const res = bySheet.get(pNum) || sanitizeAndCrossFillPageResult({ sheetNo: pNum, pageRole: 'other', poles: [] }, pNum);
+            outputs.push({
+                res,
+                report: buildPageReportFromResult(pNum, res)
+            });
+        });
+        return outputs;
+    }
+
+    /**
+     * วิเคราะห์เจาะลึก 1 หน้า แบบครอปซูม 2× (ใช้สำหรับการสแกนซ้ำรายหน้า หรือกู้คืนช่วงเสาที่ขาด)
+     */
+    async function analyzeSinglePageZoomed(base64Images, pageNum, totalPages, extraHint = '', updateProgFn = null) {
         const hasCrops = base64Images.length > 1;
         const imageDesc = hasCrops
-            ? `คุณได้รับภาพจำนวน ${base64Images.length} ภาพของแผ่นเดียวกัน (หน้าที่ ${pageNum}/${totalPages}): ภาพที่ 1 คือแบบเต็มแผ่น (ดูตาราง Legend ด้านล่างและแนว Profile), ภาพที่ 2 คือซูมขยายด้านซ้ายของ Plan View, ภาพที่ 3 คือซูมขยายด้านขวาของ Plan View`
-            : `ภาพนี้คือแบบก่อสร้างหน้าที่ ${pageNum} จาก ${totalPages}`;
+            ? `คุณได้รับภาพจำนวน ${base64Images.length} ภาพของแผ่นเดียวกัน (หน้าที่ ${pageNum}/${totalPages}): ภาพที่ 1 คือแบบเต็มแผ่น (ดูตาราง Legend และแนว Profile), ภาพที่ 2 คือซูมขยายด้านซ้ายของ Plan View, ภาพที่ 3 คือซูมขยายด้านขวาของ Plan View`
+            : `ภาพนี้คือแบบก่อสร้างหน้าที่ ${pageNum}/${totalPages}`;
 
         const prompt = `คุณคือวิศวกรไฟฟ้าชำนาญการ การไฟฟ้าส่วนภูมิภาค (กฟภ. / PEA) ผู้เชี่ยวชาญการอ่านแบบผังก่อสร้างสายส่งระบบ 115 kV
 ${imageDesc}
-${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที่ 2: ${retryHint}\n` : ''}
-จงสกัดข้อมูลเสาก่อสร้างใหม่ **ให้ครบทุกต้น 100% ห้ามตกหล่นแม้แต่ต้นเดียว** และตอบเป็น JSON ตามรูปแบบด้านล่างเท่านั้น:
-
-ขั้นตอนการตรวจนับให้ครบทุกต้น:
-1. ดู **แนว Profile ด้านล่างของแบบ** (เส้นกริดระดับ 98.00–102.00) ซึ่งเรียงเบอร์เสาใหม่จากซ้ายไปขวาอย่างเป็นระเบียบ เช่น P1, P2, P3, P4, P5, P6 ... หรือ P7, P8, ..., P15 แล้วจดเบอร์เสาทั้งหมดลงใน "profilePoleNos"
-2. ดู **ตารางสัญลักษณ์ (Legend)** ด้านล่างกลางแผ่น อ่านจำนวน "เสาคอนกรีต" (legendConcreteCount) และ "เสาเหล็ก Monopole" (legendMonoCount) และรวมเป็น "legendTotalPoles"
-3. ตรวจดูใน **ภาพซูมด้านซ้ายและด้านขวาของ Plan View** ให้ครบทุกเบอร์เสาที่พบในข้อ 1:
-   - เอาเฉพาะ**เสาก่อสร้างใหม่/ปรับปรุงใหม่** (มักเขียนด้วยสีน้ำเงิน เช่น P1, P2, ..., P60)
-   - **ห้ามนับเสาสายส่งเดิมสีดำ** (เช่น P285, P286, P287, P288, P289) หรือเสารื้อถอน (RM)
-   - อ่านรหัสโครงสร้าง (poleType เช่น SS-TG-2, SS-TG-5, SS-DD-4, SD-TG-4, SD-TG-1(MP), SS-LA-1(MP), SS-SW-2, SS-DD-3), แบบฐานราก (foundationType เช่น F1/1, FM1, F2), ชนิด/ความสูงเสา (poleSpec เช่น "คอร. 22 ม." หรือ "Monopole 20 ม."), ระยะช่วงพาดเป็นเมตร (spanMeters), และหมายเหตุพิเศษ (เช่น "ติดตั้ง Air Break Switch 115 kV")
-4. หากเป็นหน้าแผนผังสังเขป (Key Map) หรือมีพิกัดจุดเริ่มต้น/จุดสิ้นสุด Lat/Long หรือเลขที่แบบ (drawingNo) ให้ดึงมาด้วย
-
-ส่งคืน JSON รูปแบบนี้เท่านั้น:
+${extraHint ? `\n⚠️ คำสั่งเน้นพิเศษ: ${extraHint}\n` : ''}
+จงสกัดข้อมูลเสาก่อสร้างใหม่ในแผ่นนี้ให้ครบทุกต้น 100% โดยดูแนว Profile ด้านล่างเทียบกับ Plan View ด้านบน (**ห้ามนับเสาสายส่งเดิม เช่น P277..P289**) และตอบเป็น JSON รูปแบบนี้เท่านั้น:
 {
-  "pageRole": "key_map | plan_profile | other",
+  "sheetNo": ${pageNum},
+  "pageRole": "key_map | plan_profile | cross_section",
   "drawingNo": "",
-  "sheetNo": "${pageNum}",
   "startLat": null,
   "startLng": null,
   "endLat": null,
@@ -361,9 +794,7 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
   "legendConcreteCount": 0,
   "legendMonoCount": 0,
   "legendTotalPoles": 0,
-  "legendConcreteSpec": "คอร. 22 ม.",
-  "legendMonoSpec": "Monopole 20 ม.",
-  "profilePoleNos": ["P1", "P2"],
+  "profilePoleNos": [],
   "poles": [
     {
       "towerNo": "P1",
@@ -376,165 +807,86 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
   ]
 }`;
 
-        const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+        const parts = [{ text: prompt }];
+        base64Images.forEach(b64 => {
+            parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
+        });
 
-        const invokeOnce = async (imgList) => {
-            const parts = [{ text: prompt }];
-            imgList.forEach(b64 => {
-                parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } });
-            });
-
-            const payload = {
-                model: 'gemini-2.5-flash',
-                contents: [{ parts }],
-                generationConfig: {
-                    temperature: 0.05,
-                    maxOutputTokens: 4096,
-                    responseMimeType: 'application/json'
-                }
-            };
-
-            let rawText = '';
-
-            if (window.db && window.db.functions) {
-                const { data, error } = await window.db.functions.invoke('gemini-proxy', { body: payload });
-                if (!error && data && !data.error) {
-                    rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-                } else {
-                    const apiKey = localStorage.getItem('geminiApiKey');
-                    if (!apiKey) {
-                        throw new Error(error?.message || data?.error || 'เรียกใช้ Gemini Proxy ไม่สำเร็จ');
-                    }
-                }
-            }
-
-            if (!rawText) {
-                const apiKey = localStorage.getItem('geminiApiKey');
-                if (!apiKey) throw new Error('ไม่ได้รับผลลัพธ์จาก AI Vision');
-                const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        contents: payload.contents,
-                        generationConfig: payload.generationConfig
-                    })
-                });
-                const json = await resp.json();
-                if (!resp.ok) throw new Error(json?.error?.message || `Gemini API Error (${resp.status})`);
-                rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-            }
-
-            const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-            try {
-                return JSON.parse(cleaned);
-            } catch (_) {
-                const mObj = cleaned.match(/\{[\s\S]*\}/);
-                if (mObj) return JSON.parse(mObj[0]);
-                throw new Error('AI ตอบกลับไม่เป็นรูปแบบ JSON');
-            }
+        const raw = await invokeGeminiVisionWithModelFallback(parts, updateProgFn);
+        const unwrapped = unwrapPagesFromParsedJson(raw);
+        const singleObj = unwrapped[0] || {};
+        const res = sanitizeAndCrossFillPageResult(singleObj, pageNum);
+        return {
+            res,
+            report: buildPageReportFromResult(pageNum, res)
         };
-
-        let parsed = { pageRole: 'other', poles: [] };
-        let lastErr = null;
-        const retryDelays = [1800, 3800, 6500];
-
-        for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
-            if (state.cancelRequested) break;
-            try {
-                // On attempt >= 2, fall back to full-sheet image only in case 3-image payload hit size/memory limit
-                const imgsForAttempt = (attempt >= 2 && base64Images.length > 1) ? [base64Images[0]] : base64Images;
-                parsed = await invokeOnce(imgsForAttempt);
-                lastErr = null;
-                break;
-            } catch (err) {
-                lastErr = err;
-                console.warn(`[DrawingParser] Page ${pageNum} attempt ${attempt + 1} failed:`, err?.message || err);
-                if (attempt < retryDelays.length && !state.cancelRequested) {
-                    const statusEl = document.getElementById('drawingProgressText');
-                    if (statusEl) {
-                        statusEl.textContent = `หน้า ${pageNum}: ระบบติด Rate Limit/Timeout ชั่วคราว — กำลังรอ ${(retryDelays[attempt] / 1000).toFixed(1)} วินาที แล้วลองใหม่ (ครั้งที่ ${attempt + 2})...`;
-                    }
-                    await sleep(retryDelays[attempt]);
-                }
-            }
-        }
-        if (lastErr) throw lastErr;
-
-        // Cross-fill any pole seen in profilePoleNos that was omitted from poles array
-        if (Array.isArray(parsed.profilePoleNos) && parsed.profilePoleNos.length > 0) {
-            if (!Array.isArray(parsed.poles)) parsed.poles = [];
-            const existingSet = new Set(parsed.poles.map(x => normalizePoleNo(x.towerNo)));
-            parsed.profilePoleNos.forEach(pNo => {
-                const norm = normalizePoleNo(pNo);
-                const m = norm.match(/^P(\d+)/);
-                if (m && parseInt(m[1], 10) <= 200 && !existingSet.has(norm)) {
-                    existingSet.add(norm);
-                    parsed.poles.push({
-                        towerNo: norm,
-                        poleType: 'SS-TG-2',
-                        poleSpec: parsed.legendConcreteSpec || 'คอร. 22 ม.',
-                        foundationType: 'F1/1',
-                        spanMeters: null,
-                        notes: 'พบจากแนว Profile (โปรดตรวจสอบชนิดเสา)'
-                    });
-                }
-            });
-        }
-
-        return parsed;
     }
 
     /**
-     * วิเคราะห์ 1 หน้า พร้อมตรวจเทียบจำนวน Legend และสแกนซ้ำอัตโนมัติหากจำนวนเสาไม่ครบ
+     * ระบุหมายเลขหน้าที่ต้องสแกนซ้ำแบบแม่นยำ เมื่อพบเบอร์เสาขาดหายในลำดับ P01..Pmax
      */
-    async function analyzeSinglePdfPageWithVerify(pageNum, updateProgFn) {
-        const images = await renderPdfPageToMultiViewJpegs(state.pdfDoc, pageNum);
-        if (state.cancelRequested) return null;
+    function findCandidateSheetsForMissingPoles(pageReports, missingNos) {
+        const targetSheets = new Set();
+        pageReports.forEach(r => {
+            if (r.status === 'error') targetSheets.add(r.sheetNo);
+        });
+        if (!missingNos.length) return Array.from(targetSheets).sort((a, b) => a - b);
 
-        let res = await callGeminiVisionForDrawingPage(images, pageNum, state.totalPages);
-        res.sheetNo = String(pageNum);
+        const missingInts = missingNos
+            .map(s => (s.match(/^P(\d+)$/) ? parseInt(RegExp.$1, 10) : null))
+            .filter(n => n !== null);
 
-        const foundLen = Array.isArray(res.poles) ? res.poles.length : 0;
-        const legendTotal = parseInt(res.legendTotalPoles, 10) || ((parseInt(res.legendConcreteCount, 10) || 0) + (parseInt(res.legendMonoCount, 10) || 0));
+        // Build per-sheet min/max pole numbers
+        const sheetRanges = pageReports.map(r => {
+            const nums = ((r.rawResult && r.rawResult.poles) || [])
+                .map(p => {
+                    const m = normalizePoleNo(p.towerNo).match(/^P(\d+)$/);
+                    return m ? parseInt(m[1], 10) : null;
+                })
+                .filter(n => n !== null && n <= 220);
+            return {
+                sheetNo: r.sheetNo,
+                pageRole: r.pageRole,
+                count: nums.length,
+                min: nums.length ? Math.min(...nums) : null,
+                max: nums.length ? Math.max(...nums) : null
+            };
+        }).sort((a, b) => a.sheetNo - b.sheetNo);
 
-        // Automatic 2nd-pass verification if extracted poles are fewer than Legend table total
-        if (!state.cancelRequested && res.pageRole !== 'key_map' && legendTotal > 0 && foundLen < legendTotal) {
-            if (updateProgFn) {
-                updateProgFn(`หน้า ${pageNum}: ตาราง Legend ระบุ ${legendTotal} ต้น แต่รอบแรกพบ ${foundLen} ต้น ➔ กำลังสแกนซ้ำเพื่อเก็บเสาที่ตกหล่น...`);
+        missingInts.forEach(mNum => {
+            // 1) Inside a single sheet's [min, max]
+            const inside = sheetRanges.find(sr => sr.min !== null && mNum >= sr.min && mNum <= sr.max);
+            if (inside) {
+                targetSheets.add(inside.sheetNo);
+                return;
             }
-            const existingNos = (res.poles || []).map(x => x.towerNo).join(', ');
-            const hint = `ตาราง Legend ด้านล่างระบุว่าแผ่นนี้มีเสาก่อสร้างใหม่ทั้งหมด ${legendTotal} ต้น (คอนกรีต ${res.legendConcreteCount || 0} + Monopole ${res.legendMonoCount || 0}) แต่รอบแรกอ่านได้แค่ ${foundLen} ต้น (${existingNos || 'ไม่มี'}) กรุณาไล่ตรวจแนว Profile และภาพซูมซ้าย/ขวาทีละต้นตั้งแต่ซ้ายสุดไปขวาสุดให้ครบทั้ง ${legendTotal} ต้น`;
-            try {
-                const retryRes = await callGeminiVisionForDrawingPage(images, pageNum, state.totalPages, hint);
-                retryRes.sheetNo = String(pageNum);
-                const retryLen = Array.isArray(retryRes.poles) ? retryRes.poles.length : 0;
-                if (retryLen >= foundLen) {
-                    // Merge both passes so we never lose any pole found in pass 1
-                    const combined = mergeExtractedPages([res, retryRes]);
-                    res = {
-                        ...retryRes,
-                        poles: combined.poles
-                    };
+            // 2) Between two sheets with poles
+            let prevWithPoles = null;
+            let nextWithPoles = null;
+            for (const sr of sheetRanges) {
+                if (sr.max !== null && sr.max < mNum) prevWithPoles = sr;
+                if (sr.min !== null && sr.min > mNum && !nextWithPoles) nextWithPoles = sr;
+            }
+            if (prevWithPoles && nextWithPoles) {
+                let addedEmptyBetween = false;
+                for (const sr of sheetRanges) {
+                    if (sr.sheetNo > prevWithPoles.sheetNo && sr.sheetNo < nextWithPoles.sheetNo && sr.count === 0 && sr.pageRole !== 'key_map' && sr.pageRole !== 'cross_section') {
+                        targetSheets.add(sr.sheetNo);
+                        addedEmptyBetween = true;
+                    }
                 }
-            } catch (retryErr) {
-                console.warn(`[DrawingParser] Retry page ${pageNum} warning:`, retryErr);
+                if (!addedEmptyBetween) {
+                    targetSheets.add(prevWithPoles.sheetNo);
+                    targetSheets.add(nextWithPoles.sheetNo);
+                }
             }
-        }
+        });
 
-        const finalFound = Array.isArray(res.poles) ? res.poles.length : 0;
-        const report = {
-            sheetNo: pageNum,
-            pageRole: res.pageRole || 'plan_profile',
-            foundCount: finalFound,
-            legendTotal: legendTotal,
-            status: (legendTotal > 0 && finalFound < legendTotal) ? 'warn' : 'ok',
-            rawResult: res
-        };
-        return { res, report };
+        return Array.from(targetSheets).sort((a, b) => a - b);
     }
 
     /**
-     * รวมผลเสาจากทุกหน้า ตัดซ้ำตามแนว Match-Line และเรียงลำดับตามหมายเลขเสา
+     * รวมผลเสาจากทุกหน้า ตัดซ้ำและเรียงลำดับตามหมายเลขเสาจากน้อยไปมาก
      */
     function mergeExtractedPages(pageResults) {
         const poleMap = new Map();
@@ -557,8 +909,11 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
             poles.forEach((rawPole) => {
                 if (!rawPole || !rawPole.towerNo) return;
                 const normNo = normalizePoleNo(rawPole.towerNo);
+                const mNum = normNo.match(/^P(\d+)/);
+                if (mNum && parseInt(mNum[1], 10) > 220) return;
+
                 const pType = String(rawPole.poleType || rawPole.type || '').trim().replace(/\s+/g, ' ');
-                const pSpec = inferPoleSpec(pType, rawPole.poleSpec || (pType.includes('(MP)') ? res.legendMonoSpec : res.legendConcreteSpec));
+                const pSpec = inferPoleSpec(pType, rawPole.poleSpec);
                 const fType = String(rawPole.foundationType || '').trim();
                 const spanM = (rawPole.spanMeters !== undefined && rawPole.spanMeters !== null && rawPole.spanMeters !== '' && !isNaN(parseFloat(rawPole.spanMeters)))
                     ? parseFloat(rawPole.spanMeters)
@@ -579,14 +934,16 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
                     });
                 } else {
                     const ex = poleMap.get(normNo);
-                    if ((!ex.poleType || ex.poleType === 'SS-TG-2' || ex.isGapFilled) && pType) {
+                    const exWasPlaceholder = !ex.poleType || ex.poleType === 'SS-TG-2' || ex.isGapFilled || ex.notes.includes('แนว Profile');
+                    if (exWasPlaceholder && pType) {
                         ex.poleType = pType;
                         ex.isGapFilled = false;
+                        if (ex.notes.includes('แนว Profile')) ex.notes = notes;
                     }
                     if (!ex.foundationType && fType) ex.foundationType = fType;
                     if (ex.spanMeters === null && spanM !== null) ex.spanMeters = spanM;
                     if (pSpec && pSpec.includes('Monopole')) ex.poleSpec = pSpec;
-                    if (notes && !ex.notes.includes(notes) && !notes.includes('พบจากแนว Profile')) {
+                    if (notes && !ex.notes.includes(notes) && !notes.includes('แนว Profile')) {
                         ex.notes = ex.notes ? `${ex.notes}; ${notes}` : notes;
                     }
                 }
@@ -604,7 +961,59 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
     }
 
     /**
-     * เริ่มกระบวนการวิเคราะห์แบบก่อสร้างด้วย AI
+     * แสดงแถบแจ้งเตือนชัดเจนกรณีติดโควตา 429 หรือหน้าใดเกิดข้อผิดพลาด
+     */
+    function renderDrawingErrorBanner() {
+        const banner = document.getElementById('drawingErrorBanner');
+        if (!banner) return;
+
+        const errPages = (state.pageReports || []).filter(r => r.status === 'error');
+        if (!state.quotaExhausted && errPages.length === 0 && !state.lastErrorMsg) {
+            banner.style.display = 'none';
+            banner.innerHTML = '';
+            return;
+        }
+
+        if (errPages.length === 0 && state.extractedPoles.length > 0 && !state.quotaExhausted) {
+            banner.style.display = 'none';
+            return;
+        }
+
+        const errSheetsLabel = errPages.map(r => `หน้า ${r.sheetNo}`).join(', ');
+        const isQuota = state.quotaExhausted || isQuotaOrRateLimitError(state.lastErrorMsg);
+
+        banner.style.display = 'block';
+        banner.innerHTML = `
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
+                <div style="flex: 1; min-width: 240px;">
+                    <div style="font-weight: 700; font-size: 12.5px; color: #991b1b; margin-bottom: 3px;">
+                        <i class="fa-solid fa-circle-exclamation"></i>
+                        ${isQuota
+                            ? 'โควตา AI ฟรีรายวันของระบบกลางเต็มชั่วคราว (Quota Exceeded 429)'
+                            : `พบข้อผิดพลาดในการอ่านแบบบางหน้า (${escHtml(errSheetsLabel || 'AI Error')})`}
+                    </div>
+                    <div style="font-size: 11.5px; color: #7f1d1d; line-height: 1.45;">
+                        ${isQuota
+                            ? 'คุณสามารถกดปุ่ม <strong>"ใส่ Gemini API Key สำรอง"</strong> (สร้างฟรีจาก Google AI Studio ใน 10 วินาที) แล้วกดสแกนต่อได้ทันทีโดยไม่ต้องรอรีเซ็ตโควตารายวัน'
+                            : `รายละเอียด: ${escHtml(state.lastErrorMsg || 'การเชื่อมต่อขัดข้องชั่วคราว')}`}
+                        ${errSheetsLabel ? ` • หน้าที่ยังไม่ได้อ่าน: <strong>${escHtml(errSheetsLabel)}</strong>` : ''}
+                    </div>
+                </div>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                    <button type="button" onclick="window.toggleDrawingApiKeyBox(true)" style="background: #1d4ed8; color: #fff; border: none; padding: 5px 11px; border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer; font-family: inherit;">
+                        <i class="fa-solid fa-key"></i> ใส่ Gemini API Key สำรอง
+                    </button>
+                    ${errPages.length > 0 ? `
+                    <button type="button" onclick="window.rescanAllFailedDrawingPages()" style="background: #b91c1c; color: #fff; border: none; padding: 5px 11px; border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer; font-family: inherit;">
+                        <i class="fa-solid fa-rotate"></i> สแกนเฉพาะหน้าที่ค้าง (${errPages.length} หน้า)
+                    </button>` : ''}
+                </div>
+            </div>
+        `;
+    }
+
+    /**
+     * เริ่มกระบวนการวิเคราะห์แบบก่อสร้างด้วย AI (โหมดอ่านแบบชุดละ 4 หน้า + กู้คืนเฉพาะจุด)
      */
     window.startDrawingAiAnalysis = async function () {
         if (!state.file || state.isAnalyzing) return;
@@ -612,6 +1021,8 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
         state.isAnalyzing = true;
         state.cancelRequested = false;
         state.pageReports = [];
+        state.lastErrorMsg = '';
+        state.quotaExhausted = false;
 
         const analyzeBtn = document.getElementById('btnStartDrawingAnalysis');
         const progressBox = document.getElementById('drawingProgressBox');
@@ -619,6 +1030,7 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
         const progressText = document.getElementById('drawingProgressText');
         const resultBox = document.getElementById('drawingResultSection');
         const importBtn = document.getElementById('btnImportParsedTowers');
+        renderDrawingErrorBanner();
 
         if (analyzeBtn) {
             analyzeBtn.disabled = true;
@@ -633,61 +1045,108 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
         try {
             if (state.pdfDoc) {
                 const startP = Math.max(1, parseInt(document.getElementById('drawingStartPage')?.value || '1', 10));
-                const endP = Math.min(state.totalPages, parseInt(document.getElementById('drawingEndPage')?.value || String(state.totalPages), 10));
+                const endP = Math.min(state.totalPages, Math.max(startP, parseInt(document.getElementById('drawingEndPage')?.value || String(state.totalPages), 10)));
                 const pages = [];
                 for (let pNum = startP; pNum <= endP; pNum++) pages.push(pNum);
 
-                let doneCount = 0;
+                const batches = [];
+                for (let i = 0; i < pages.length; i += BATCH_PAGE_SIZE) {
+                    batches.push(pages.slice(i, i + BATCH_PAGE_SIZE));
+                }
+
+                let donePages = 0;
                 const updateProg = (msg) => {
-                    const pct = pages.length > 0 ? Math.round((doneCount / pages.length) * 100) : 0;
+                    const pct = pages.length > 0 ? Math.min(100, Math.round((donePages / pages.length) * 100)) : 0;
                     if (progressBar) progressBar.style.width = `${pct}%`;
                     if (progressText) progressText.textContent = msg;
                 };
 
-                updateProg(`เตรียมอ่านแบบความละเอียดสูง (ซูมครอป 2× + ลองใหม่อัตโนมัติ) ทั้งหมด ${pages.length} หน้า...`);
+                updateProg(`เตรียมอ่านแบบความละเอียดสูง ${pages.length} หน้า (แบ่งเป็น ${batches.length} ชุด ประหยัดโควตา AI)...`);
 
-                // Sequential pacing (1 page at a time + 600ms cooldown) prevents 429 rate-limit bursts across 10+ page PDFs
-                const sleepMs = (ms) => new Promise(r => setTimeout(r, ms));
-                for (let idx = 0; idx < pages.length && !state.cancelRequested; idx++) {
-                    const pageNum = pages[idx];
+                for (let bIdx = 0; bIdx < batches.length && !state.cancelRequested; bIdx++) {
+                    const batchPages = batches[bIdx];
+                    const rangeTxt = batchPages.length > 1
+                        ? `หน้า ${batchPages[0]}–${batchPages[batchPages.length - 1]}`
+                        : `หน้า ${batchPages[0]}`;
+
+                    updateProg(`กำลังวิเคราะห์ชุดที่ ${bIdx + 1}/${batches.length} (${rangeTxt})...`);
+
                     try {
-                        updateProg(`กำลังวิเคราะห์หน้า ${pageNum}/${endP} (ซูมครอป 2×)... เสร็จแล้ว ${doneCount}/${pages.length} หน้า`);
-                        const out = await analyzeSinglePdfPageWithVerify(pageNum, updateProg);
-                        if (out && out.res) {
-                            pageResults.push(out.res);
-                            state.pageReports.push(out.report);
+                        const batchOut = await analyzePdfPageBatch(batchPages, updateProg);
+                        batchOut.forEach(({ res, report }) => {
+                            pageResults.push(res);
+                            state.pageReports.push(report);
+                        });
+                        donePages += batchPages.length;
+                        const foundSoFar = mergeExtractedPages(pageResults).poles.length;
+                        updateProg(`วิเคราะห์แล้ว ${donePages}/${pages.length} หน้า • อ่านพบเสาก่อสร้างใหม่แล้ว ${foundSoFar} ต้น`);
+                    } catch (batchErr) {
+                        console.warn(`[DrawingParser] Batch ${rangeTxt} error:`, batchErr);
+                        // If not quota-exhausted across all models and batch had multiple pages, split into single pages
+                        if (!state.quotaExhausted && batchPages.length > 1 && !state.cancelRequested) {
+                            for (const pNum of batchPages) {
+                                if (state.cancelRequested || state.quotaExhausted) {
+                                    const errRes = { sheetNo: String(pNum), poles: [], error: state.lastErrorMsg };
+                                    pageResults.push(errRes);
+                                    state.pageReports.push({ sheetNo: pNum, pageRole: 'plan_profile', foundCount: 0, legendTotal: 0, status: 'error', errorMsg: state.lastErrorMsg, rawResult: errRes });
+                                    donePages++;
+                                    continue;
+                                }
+                                try {
+                                    updateProg(`กำลังวิเคราะห์แยกเฉพาะหน้า ${pNum}...`);
+                                    const singleOut = await analyzePdfPageBatch([pNum], updateProg);
+                                    if (singleOut[0]) {
+                                        pageResults.push(singleOut[0].res);
+                                        state.pageReports.push(singleOut[0].report);
+                                    }
+                                } catch (sErr) {
+                                    const errRes = { sheetNo: String(pNum), poles: [], error: sErr.message };
+                                    pageResults.push(errRes);
+                                    state.pageReports.push({ sheetNo: pNum, pageRole: 'plan_profile', foundCount: 0, legendTotal: 0, status: 'error', errorMsg: sErr.message, rawResult: errRes });
+                                }
+                                donePages++;
+                            }
+                        } else {
+                            batchPages.forEach(pNum => {
+                                const errRes = { sheetNo: String(pNum), poles: [], error: batchErr.message };
+                                pageResults.push(errRes);
+                                state.pageReports.push({ sheetNo: pNum, pageRole: 'plan_profile', foundCount: 0, legendTotal: 0, status: 'error', errorMsg: batchErr.message, rawResult: errRes });
+                                donePages++;
+                            });
+                            if (state.quotaExhausted) break;
                         }
-                    } catch (pgErr) {
-                        console.warn(`[DrawingParser] Page ${pageNum} warning:`, pgErr);
-                        const errRes = { sheetNo: String(pageNum), poles: [], error: pgErr.message };
-                        pageResults.push(errRes);
-                        state.pageReports.push({ sheetNo: pageNum, foundCount: 0, legendTotal: 0, status: 'error', errorMsg: pgErr.message || 'API Error', rawResult: errRes });
-                    }
-                    doneCount++;
-                    const tempCount = mergeExtractedPages(pageResults).poles.length;
-                    updateProg(`วิเคราะห์แล้ว ${doneCount}/${pages.length} หน้า • อ่านพบเสาใหม่แล้ว ${tempCount} ต้น`);
-                    if (idx < pages.length - 1 && !state.cancelRequested) {
-                        await sleepMs(600);
                     }
                 }
 
-                // Automatic recovery pass for any plan sheet (page >= 2) that failed or returned 0 poles
-                const failedReports = state.pageReports.filter(r => r.sheetNo >= 2 && (r.status === 'error' || (r.foundCount === 0 && r.pageRole !== 'key_map')));
-                if (failedReports.length > 0 && !state.cancelRequested) {
-                    const missingNow = detectMissingPoleNumbers(mergeExtractedPages(pageResults).poles);
-                    const missHint = missingNow.length > 0 ? ` (ช่วงเสาที่ขาดหายไป: ${missingNow.slice(0, 20).join(', ')})` : '';
-                    for (const rep of failedReports) {
-                        if (state.cancelRequested) break;
-                        updateProg(`กำลังกู้คืนหน้าที่อ่านไม่สำเร็จ: หน้า ${rep.sheetNo}${missHint}...`);
-                        await sleepMs(2000);
+                // Smart Gap-Targeted Zoom Recovery: ONLY rescan specific sheets if sequence P01..Pmax actually has a gap!
+                if (!state.cancelRequested && !state.quotaExhausted) {
+                    const prelimMerged = mergeExtractedPages(pageResults);
+                    const prelimMissing = detectMissingPoleNumbers(prelimMerged.poles);
+                    const targetSheets = findCandidateSheetsForMissingPoles(state.pageReports, prelimMissing);
+
+                    for (const sheetNo of targetSheets) {
+                        if (state.cancelRequested || state.quotaExhausted) break;
+                        const hint = prelimMissing.length > 0
+                            ? `พบช่วงเบอร์เสาที่ขาดหายไปในลำดับ ได้แก่ ${prelimMissing.slice(0, 20).join(', ')} กรุณาตรวจแนว Profile และภาพซูมซ้าย/ขวาของหน้านี้เพื่อเก็บเสาที่ตกหล่นให้ครบทุกต้น`
+                            : '';
+                        updateProg(`กำลังสแกนซูมขยาย 2× เฉพาะหน้า ${sheetNo} เพื่อเก็บรายละเอียดเสาให้ครบ 100%...`);
                         try {
-                            const retryOut = await analyzeSinglePdfPageWithVerify(rep.sheetNo, updateProg);
-                            if (retryOut && retryOut.res && (retryOut.res.poles || []).length > 0) {
-                                pageResults.push(retryOut.res);
-                                const rIdx = state.pageReports.findIndex(x => x.sheetNo === rep.sheetNo);
-                                if (rIdx !== -1) state.pageReports[rIdx] = retryOut.report;
+                            const zoomImgs = await renderPdfPageToZoomedJpegs(state.pdfDoc, sheetNo);
+                            const zoomOut = await analyzeSinglePageZoomed(zoomImgs, sheetNo, state.totalPages, hint, updateProg);
+                            if (zoomOut && zoomOut.res && (zoomOut.res.poles || []).length > 0) {
+                                pageResults.push(zoomOut.res);
+                                const idx = state.pageReports.findIndex(r => r.sheetNo === sheetNo);
+                                if (idx !== -1) {
+                                    const combinedForSheet = mergeExtractedPages([state.pageReports[idx].rawResult, zoomOut.res]);
+                                    zoomOut.res.poles = combinedForSheet.poles;
+                                    zoomOut.report.foundCount = combinedForSheet.poles.length;
+                                    zoomOut.report.status = 'ok';
+                                    state.pageReports[idx] = zoomOut.report;
+                                }
                             }
-                        } catch (_) {}
+                        } catch (zErr) {
+                            console.warn(`[DrawingParser] Zoom recovery page ${sheetNo} warning:`, zErr);
+                        }
                     }
                 }
 
@@ -696,8 +1155,11 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
                 if (progressBar) progressBar.style.width = '35%';
                 if (progressText) progressText.textContent = 'กำลังส่งภาพแบบก่อสร้างความละเอียดสูงให้ AI วิเคราะห์...';
                 const imgs = await readImageFileToMultiViewJpegs(state.file);
-                const res = await callGeminiVisionForDrawingPage(imgs, 1, 1);
-                pageResults.push(res);
+                const singleOut = await analyzeSinglePageZoomed(imgs, 1, 1, '', (m) => {
+                    if (progressText) progressText.textContent = m;
+                });
+                pageResults.push(singleOut.res);
+                state.pageReports.push(singleOut.report);
                 if (progressBar) progressBar.style.width = '100%';
             }
 
@@ -709,16 +1171,28 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
             state.endLng = merged.endLng;
             state.extractedPoles = merged.poles;
 
+            if (progressBar) progressBar.style.width = '100%';
+            const errCount = state.pageReports.filter(r => r.status === 'error').length;
             if (progressText) {
-                progressText.textContent = state.cancelRequested
-                    ? `หยุดการวิเคราะห์ (รวบรวมได้ ${merged.poles.length} ต้น)`
-                    : `✅ วิเคราะห์แบบเสร็จสมบูรณ์! อ่านพบเสาก่อสร้างใหม่ทั้งหมด ${merged.poles.length} ต้น`;
+                if (state.cancelRequested) {
+                    progressText.textContent = `หยุดการวิเคราะห์ (รวบรวมได้ ${merged.poles.length} ต้น)`;
+                } else if (errCount > 0 && merged.poles.length === 0) {
+                    progressText.textContent = `⚠️ ไม่สามารถอ่านแบบได้เนื่องจากติดข้อจำกัดโควตา AI — กรุณาดูคำแนะนำด้านล่าง`;
+                } else if (errCount > 0) {
+                    progressText.textContent = `⚠️ อ่านพบเสาแล้ว ${merged.poles.length} ต้น (มี ${errCount} หน้าที่รอลองสแกนซ้ำ)`;
+                } else {
+                    const modelTag = state.lastUsedModel ? ` • โมเดล ${state.lastUsedModel}` : '';
+                    progressText.textContent = `✅ วิเคราะห์แบบเสร็จสมบูรณ์! อ่านพบเสาก่อสร้างใหม่ทั้งหมด ${merged.poles.length} ต้น${modelTag}`;
+                }
             }
 
+            renderDrawingErrorBanner();
             renderDrawingPreviewResults();
         } catch (err) {
             console.error('[DrawingParser] Fatal error:', err);
-            alert('เกิดข้อผิดพลาดในการวิเคราะห์แบบ: ' + (err.message || err));
+            state.lastErrorMsg = err.message || String(err);
+            renderDrawingErrorBanner();
+            renderDrawingPreviewResults();
         } finally {
             state.isAnalyzing = false;
             if (analyzeBtn) {
@@ -729,22 +1203,91 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
     };
 
     /**
-     * สแกนเฉพาะหน้าที่ต้องการซ้ำ (กรณีหน้าไหนอ่านได้น้อยกว่า Legend)
+     * สแกนซ้ำเฉพาะหน้าที่เคย Error ทั้งหมด (เช่น หลังจากผู้ใช้ใส่ API Key สำรองแล้ว)
+     */
+    window.rescanAllFailedDrawingPages = async function () {
+        if (!state.pdfDoc || state.isAnalyzing) return;
+        const failedPages = state.pageReports.filter(r => r.status === 'error').map(r => r.sheetNo);
+        if (!failedPages.length) return;
+
+        state.isAnalyzing = true;
+        state.cancelRequested = false;
+        state.quotaExhausted = false;
+        state.lastErrorMsg = '';
+        renderDrawingErrorBanner();
+
+        const progressBox = document.getElementById('drawingProgressBox');
+        const progressText = document.getElementById('drawingProgressText');
+        const progressBar = document.getElementById('drawingProgressBar');
+        if (progressBox) progressBox.style.display = 'block';
+
+        try {
+            const batches = [];
+            for (let i = 0; i < failedPages.length; i += BATCH_PAGE_SIZE) {
+                batches.push(failedPages.slice(i, i + BATCH_PAGE_SIZE));
+            }
+            const newlyExtracted = [];
+            for (let i = 0; i < batches.length && !state.cancelRequested; i++) {
+                const bPages = batches[i];
+                if (progressBar) progressBar.style.width = `${Math.round(((i + 0.5) / batches.length) * 100)}%`;
+                if (progressText) progressText.textContent = `กำลังสแกนหน้าที่ค้าง (${bPages.join(', ')})...`;
+                const outList = await analyzePdfPageBatch(bPages, (m) => {
+                    if (progressText) progressText.textContent = m;
+                });
+                outList.forEach(({ res, report }) => {
+                    newlyExtracted.push(res);
+                    const idx = state.pageReports.findIndex(r => r.sheetNo === report.sheetNo);
+                    if (idx !== -1) state.pageReports[idx] = report;
+                    else state.pageReports.push(report);
+                });
+            }
+
+            const merged = mergeExtractedPages([{
+                drawingNo: state.drawingNo,
+                startLat: state.startLat,
+                startLng: state.startLng,
+                endLat: state.endLat,
+                endLng: state.endLng,
+                poles: state.extractedPoles
+            }, ...newlyExtracted]);
+
+            state.drawingNo = merged.drawingNo || state.drawingNo;
+            if (merged.startLat !== null) { state.startLat = merged.startLat; state.startLng = merged.startLng; }
+            if (merged.endLat !== null) { state.endLat = merged.endLat; state.endLng = merged.endLng; }
+            state.extractedPoles = merged.poles;
+
+            if (progressBar) progressBar.style.width = '100%';
+            if (progressText) progressText.textContent = `✅ สแกนหน้าที่ค้างเสร็จสมบูรณ์! รวมเสาทั้งหมด ${merged.poles.length} ต้น`;
+        } catch (err) {
+            state.lastErrorMsg = err.message || String(err);
+        } finally {
+            state.isAnalyzing = false;
+            renderDrawingErrorBanner();
+            renderDrawingPreviewResults();
+        }
+    };
+
+    /**
+     * สแกนเฉพาะหน้าที่ต้องการซ้ำด้วยโหมดซูมครอป 2×
      */
     window.rescanDrawingSinglePage = async function (pageNum) {
         if (!state.pdfDoc || state.isAnalyzing) return;
         state.isAnalyzing = true;
         state.cancelRequested = false;
+        state.quotaExhausted = false;
+        state.lastErrorMsg = '';
+        renderDrawingErrorBanner();
 
         const progressBox = document.getElementById('drawingProgressBox');
         const progressText = document.getElementById('drawingProgressText');
         const progressBar = document.getElementById('drawingProgressBar');
         if (progressBox) progressBox.style.display = 'block';
         if (progressBar) progressBar.style.width = '45%';
-        if (progressText) progressText.textContent = `กำลังสแกนหน้า ${pageNum} ซ้ำด้วยความละเอียดสูง...`;
+        if (progressText) progressText.textContent = `กำลังสแกนหน้า ${pageNum} ซ้ำด้วยโหมดซูมครอป 2× ความละเอียดสูง...`;
 
         try {
-            const out = await analyzeSinglePdfPageWithVerify(pageNum, (m) => {
+            const zoomImgs = await renderPdfPageToZoomedJpegs(state.pdfDoc, pageNum);
+            const out = await analyzeSinglePageZoomed(zoomImgs, pageNum, state.totalPages, '', (m) => {
                 if (progressText) progressText.textContent = m;
             });
             if (out && out.res) {
@@ -752,20 +1295,31 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
                 if (repIdx !== -1) state.pageReports[repIdx] = out.report;
                 else state.pageReports.push(out.report);
 
-                // Merge newly scanned page with currently reviewed poles
                 const merged = mergeExtractedPages([
-                    { poles: state.extractedPoles },
+                    {
+                        drawingNo: state.drawingNo,
+                        startLat: state.startLat,
+                        startLng: state.startLng,
+                        endLat: state.endLat,
+                        endLng: state.endLng,
+                        poles: state.extractedPoles
+                    },
                     out.res
                 ]);
+                state.drawingNo = merged.drawingNo || state.drawingNo;
+                if (merged.startLat !== null) { state.startLat = merged.startLat; state.startLng = merged.startLng; }
+                if (merged.endLat !== null) { state.endLat = merged.endLat; state.endLng = merged.endLng; }
                 state.extractedPoles = merged.poles;
+
                 if (progressBar) progressBar.style.width = '100%';
-                if (progressText) progressText.textContent = `✅ สแกนหน้า ${pageNum} ซ้ำเสร็จแล้ว (รวมทั้งหมด ${merged.poles.length} ต้น)`;
-                renderDrawingPreviewResults();
+                if (progressText) progressText.textContent = `✅ สแกนหน้า ${pageNum} ซ้ำเสร็จแล้ว (พบในหน้านี้ ${out.report.foundCount} ต้น • รวมทั้งหมด ${merged.poles.length} ต้น)`;
             }
         } catch (err) {
-            alert(`สแกนหน้า ${pageNum} ซ้ำไม่สำเร็จ: ${err.message || err}`);
+            state.lastErrorMsg = err.message || String(err);
         } finally {
             state.isAnalyzing = false;
+            renderDrawingErrorBanner();
+            renderDrawingPreviewResults();
         }
     };
 
@@ -832,7 +1386,6 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
             .map(([k, v]) => `<span class="drawing-spec-chip"><i class="fa-solid fa-tower-broadcast"></i> ${escHtml(k)}: <strong>${v}</strong> ต้น</span>`)
             .join('');
 
-        // Missing sequence warning banner
         const missingHtml = missingNos.length > 0 ? `
             <div style="margin-top: 8px; padding: 8px 12px; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.45); border-radius: 8px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
                 <div style="font-size: 12px; color: #92400e;">
@@ -846,32 +1399,40 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
             </div>
         ` : (poles.length > 0 ? `
             <div style="margin-top: 8px; font-size: 11.5px; color: #059669; font-weight: 600;">
-                <i class="fa-solid fa-check-double"></i> ลำดับเบอร์เสาต่อเนื่องครบถ้วน ไม่มีเลขเสาที่ขาดหาย
+                <i class="fa-solid fa-check-double"></i> ลำดับเบอร์เสาต่อเนื่องครบถ้วน (${escHtml(poles[0].towerNo)} ถึง ${escHtml(poles[poles.length - 1].towerNo)}) ไม่มีเลขเสาที่ขาดหาย
             </div>
         ` : '');
 
-        // Per-sheet Legend verification badges (with 1-click rescan per page)
         const sheetReportsHtml = state.pageReports.length > 0 ? `
             <div style="margin-top: 8px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center;">
-                <span style="font-size: 11px; color: #64748b; font-weight: 600;">ตรวจรายหน้า:</span>
+                <span style="font-size: 11px; color: #64748b; font-weight: 600;">ตรวจรายหน้า (คลิกเพื่อซูมสแกนซ้ำ):</span>
                 ${state.pageReports.map(r => {
                     if (r.pageRole === 'key_map') {
-                        return `<span style="font-size: 10.5px; padding: 2px 7px; border-radius: 99px; background: #e2e8f0; color: #475569;">หน้า ${r.sheetNo}: ผังสังเขป</span>`;
+                        return `<button type="button" onclick="window.rescanDrawingSinglePage(${r.sheetNo})" title="คลิกเพื่อสแกนหน้า ${r.sheetNo} ซ้ำ" style="font-size: 10.5px; padding: 2px 8px; border-radius: 99px; border: 1px solid #cbd5e1; background: #f1f5f9; color: #475569; cursor: pointer; font-family: inherit;">หน้า ${r.sheetNo}: ผังสังเขป</button>`;
                     }
-                    const isWarn = r.status === 'warn' || r.status === 'error';
-                    const bg = isWarn ? 'rgba(239, 68, 68, 0.12)' : 'rgba(16, 185, 129, 0.12)';
-                    const fg = isWarn ? '#b91c1c' : '#047857';
-                    const countTxt = r.legendTotal > 0 ? `${r.foundCount}/${r.legendTotal}` : `${r.foundCount} ต้น`;
-                    return `<button type="button" onclick="window.rescanDrawingSinglePage(${r.sheetNo})" title="คลิกเพื่อสแกนหน้า ${r.sheetNo} ซ้ำ" style="font-size: 10.5px; padding: 2px 8px; border-radius: 99px; border: 1px solid ${fg}40; background: ${bg}; color: ${fg}; font-weight: 600; cursor: pointer; font-family: inherit;">หน้า ${r.sheetNo}: ${countTxt} ${isWarn ? '⚠️ สแกนซ้ำ' : '✓'}</button>`;
+                    if ((r.pageRole === 'cross_section' || r.pageRole === 'other') && r.foundCount === 0 && r.status !== 'error') {
+                        return `<button type="button" onclick="window.rescanDrawingSinglePage(${r.sheetNo})" title="คลิกเพื่อสแกนหน้า ${r.sheetNo} ซ้ำ" style="font-size: 10.5px; padding: 2px 8px; border-radius: 99px; border: 1px solid #cbd5e1; background: #f1f5f9; color: #475569; cursor: pointer; font-family: inherit;">หน้า ${r.sheetNo}: แบบขยาย/รูปตัด</button>`;
+                    }
+                    const isErr = r.status === 'error';
+                    const isWarn = r.status === 'warn';
+                    const bg = (isErr || isWarn) ? 'rgba(239, 68, 68, 0.12)' : 'rgba(16, 185, 129, 0.12)';
+                    const fg = (isErr || isWarn) ? '#b91c1c' : '#047857';
+                    const labelTxt = isErr ? 'รอสแกนซ้ำ ⚠️' : `${r.foundCount} ต้น ${isWarn ? '⚠️ สแกนซ้ำ' : '✓'}`;
+                    return `<button type="button" onclick="window.rescanDrawingSinglePage(${r.sheetNo})" title="คลิกเพื่อซูมสแกนหน้า ${r.sheetNo} ซ้ำ" style="font-size: 10.5px; padding: 2px 8px; border-radius: 99px; border: 1px solid ${fg}40; background: ${bg}; color: ${fg}; font-weight: 600; cursor: pointer; font-family: inherit;">หน้า ${r.sheetNo}: ${labelTxt}</button>`;
                 }).join('')}
             </div>
         ` : '';
+
+        const hasErr = state.pageReports.some(r => r.status === 'error');
+        const headIcon = (poles.length === 0 && hasErr)
+            ? '<i class="fa-solid fa-triangle-exclamation" style="color: #dc2626;"></i>'
+            : '<i class="fa-solid fa-circle-check" style="color: #10b981;"></i>';
 
         if (summaryEl) {
             summaryEl.innerHTML = `
                 <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                     <div style="font-size: 14px; font-weight: 700; color: var(--pea-purple);">
-                        <i class="fa-solid fa-circle-check" style="color: #10b981;"></i>
+                        ${headIcon}
                         อ่านพบเสาก่อสร้างทั้งหมด <span style="font-size: 18px; color: #1d4ed8;">${poles.length}</span> ต้น
                         ${state.drawingNo ? `<span style="font-size: 12px; color: #64748b; font-weight: 500; margin-left: 8px;">(แบบเลขที่: ${escHtml(state.drawingNo)})</span>` : ''}
                     </div>
@@ -880,7 +1441,7 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
                     </button>
                 </div>
                 <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">${specChipsHtml}</div>
-                <div style="display: flex; flex-wrap: wrap; gap: 5px;">${typeChipsHtml || '<span style="font-size:12px;color:#94a3b8;">ไม่พบรายการเสา — สามารถกด "+ เพิ่มแถวเสา" เพื่อกรอกเองได้</span>'}</div>
+                <div style="display: flex; flex-wrap: wrap; gap: 5px;">${typeChipsHtml || '<span style="font-size:12px;color:#94a3b8;">ไม่พบรายการเสา — สามารถกด "+ เพิ่มแถวเสา" เพื่อกรอกเอง หรือใส่ API Key สำรองแล้วสแกนใหม่</span>'}</div>
                 ${missingHtml}
                 ${sheetReportsHtml}
             `;
@@ -948,6 +1509,12 @@ ${retryHint ? `\n⚠️ คำสั่งตรวจซ้ำรอบที�
             state.extractedPoles[idx][field] = String(val || '').trim();
         }
         state.extractedPoles[idx].isGapFilled = false;
+        state.extractedPoles.sort((a, b) => {
+            const ka = poleSortKey(a.towerNo);
+            const kb = poleSortKey(b.towerNo);
+            if (ka[0] !== kb[0]) return ka[0] - kb[0];
+            return ka[1].localeCompare(kb[1]);
+        });
         renderDrawingPreviewResults();
     };
 
