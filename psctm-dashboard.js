@@ -2559,7 +2559,12 @@
 
     // Header info
     const fmtHeaderUpd = typeof window.formatDateTimeBE === 'function' && d.lastUpdated ? window.formatDateTimeBE(d.lastUpdated) : (d.lastUpdated || '-');
-    document.getElementById('activeFileName').textContent = `${d.fileName} (${fmtHeaderUpd})`;
+    const activeFileEl = document.getElementById('activeFileName');
+    if (activeFileEl) {
+      const fullFileLabel = `${d.fileName} (${fmtHeaderUpd})`;
+      activeFileEl.textContent = fullFileLabel;
+      activeFileEl.title = fullFileLabel;
+    }
 
     const sourceBadge = document.getElementById('fileDataSourceBadge');
     if (sourceBadge) {

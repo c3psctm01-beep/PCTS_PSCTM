@@ -1308,7 +1308,56 @@
     .export-dropdown-wrap {
         position: relative;
         display: inline-flex;
+        flex-shrink: 0;
         z-index: 50;
+    }
+
+    /* Keep PSCTM dashboard toolbar (Year + File Info + Upload Excel + Print/Export) cleanly on one single row on desktop */
+    @media (min-width: 960px) {
+        #psctm-dashboard-view .app-header {
+            gap: 0.9rem 1.25rem;
+        }
+        #psctm-dashboard-view .header-actions {
+            flex: 1 0 100%;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            flex-wrap: nowrap;
+            gap: 0.55rem;
+            min-width: 0;
+        }
+        #psctm-dashboard-view .psctm-year-filter {
+            flex: 0 0 auto;
+            white-space: nowrap;
+            padding: 0.38rem 0.72rem;
+        }
+        #psctm-dashboard-view .file-info-badge {
+            flex: 1 1 0;
+            min-width: 0;
+            max-width: 100%;
+            overflow: hidden;
+            white-space: nowrap;
+            gap: 0.45rem;
+            padding: 0.4rem 0.72rem;
+        }
+        #psctm-dashboard-view .file-info-badge > svg,
+        #psctm-dashboard-view .file-info-badge > i,
+        #psctm-dashboard-view .file-info-badge .badge-source {
+            flex-shrink: 0;
+        }
+        #psctm-dashboard-view #activeFileName {
+            flex: 0 1 auto;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        #psctm-dashboard-view #btnUploadExcel,
+        #psctm-dashboard-view #btnExportMenuToggle {
+            flex: 0 0 auto;
+            white-space: nowrap;
+            padding: 0.46rem 0.85rem;
+        }
     }
 
     .export-dropdown-menu {

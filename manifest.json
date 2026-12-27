@@ -1,6 +1,6 @@
 {
-  "name": "PEA Construction Tracking System (v8.30)",
-  "short_name": "PCTS PEA v8.30",
+  "name": "PEA Construction Tracking System (v8.31)",
+  "short_name": "PCTS PEA v8.31",
   "description": "ระบบติดตามและบริหารโครงการก่อสร้างสถานีไฟฟ้า การไฟฟ้าส่วนภูมิภาค",
   "start_url": "./index.html",
   "display": "standalone",
