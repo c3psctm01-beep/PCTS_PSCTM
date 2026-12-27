@@ -19,6 +19,7 @@
     selectedYear: String(new Date().getFullYear() + 543),
     overviewChartFilter: 'all',
     transChartMode: 'cumulative',
+    permitFilter: 'all',
     disbUnit: 'mb',
     charts: {
       overviewProgress: null,
@@ -189,6 +190,17 @@
     appState.activeTab = targetTab;
     if (window.DashboardStorage) {
       window.DashboardStorage.savePreferences({ activeTab: targetTab });
+    }
+    // Always re-render the target tab's table & counts on switch so data never appears blank
+    if (appState.data) {
+      try {
+        if (targetTab === 'tab-overview') renderOverviewTab();
+        else if (targetTab === 'tab-transmission') renderTransmissionTab();
+        else if (targetTab === 'tab-substations') renderSubstationsTab();
+        else if (targetTab === 'tab-permits') renderPermitsTab();
+      } catch (tabErr) {
+        console.warn('[PSCTM] Tab render warning:', targetTab, tabErr);
+      }
     }
     setTimeout(() => updateAllCharts(), 50);
   }
@@ -2314,7 +2326,14 @@
     }));
 
     // 3. Permits (รองรับปีเก่า, ปีปัจจุบัน และปีถัดไป รวมถึงใบอนุญาตที่อยู่ระหว่างดำเนินการโดยไม่ระบุปีในหมายเหตุ)
-    let activePermits = (d.permits || []).filter(item => {
+    const rawPermits = (Array.isArray(d.permits) && d.permits.length > 0)
+      ? d.permits
+      : (window.DEFAULT_DASHBOARD_DATA && Array.isArray(window.DEFAULT_DASHBOARD_DATA.permits) ? window.DEFAULT_DASHBOARD_DATA.permits : []);
+    if ((!Array.isArray(d.permits) || d.permits.length === 0) && rawPermits.length > 0) {
+      d.permits = rawPermits;
+    }
+    let activePermits = rawPermits.filter(item => {
+      if (!item) return false;
       const text = (item.statusText || '') + ' ' + (item.permitDetail || '') + ' ' + (item.projectName || '');
       const yearsInText = extractThaiYearsFromText(text);
       if (yearsInText.includes(yr)) return true;
@@ -2328,15 +2347,8 @@
       if (yr === currentYear && currentYear > 2569 && item.statusGroup !== 'approved') return true;
       return false;
     });
-    if (activePermits.length === 0 && Array.isArray(d.permits) && d.permits.length > 0) {
-      const anyHasExplicitYr = d.permits.some(item => {
-        const text = (item.statusText || '') + ' ' + (item.permitDetail || '') + ' ' + (item.projectName || '');
-        return extractThaiYearsFromText(text).includes(yr);
-      });
-      if (!anyHasExplicitYr) {
-        activePermits = d.permits.filter(item => item.statusGroup !== 'approved');
-        if (activePermits.length === 0) activePermits = d.permits;
-      }
+    if (activePermits.length === 0 && rawPermits.length > 0) {
+      activePermits = rawPermits.slice();
     }
 
     return {
@@ -4380,30 +4392,40 @@
 
   // Tab 5: Permits Tracking
   function renderPermitsTab() {
-    const d = appState.data;
+    const d = appState.data || {};
     const tableBody = document.getElementById('permitsTableBody');
     const searchInput = document.getElementById('searchPermitInput');
     const pillsContainer = document.getElementById('permitFilterPills');
 
-    if (!tableBody || !d.permits) return;
+    if (!tableBody) return;
+
+    // Guarantee permits data is never silently dropped if cached/loaded dashboard lacks it
+    if ((!Array.isArray(d.permits) || d.permits.length === 0) && window.DEFAULT_DASHBOARD_DATA && Array.isArray(window.DEFAULT_DASHBOARD_DATA.permits)) {
+      d.permits = window.DEFAULT_DASHBOARD_DATA.permits;
+    }
 
     const activeData = getActiveDataset() || d;
-    const permitList = activeData.activePermits || d.permits || [];
+    const permitList = (Array.isArray(activeData.activePermits) && activeData.activePermits.length > 0)
+      ? activeData.activePermits
+      : (Array.isArray(d.permits) ? d.permits : []);
+
+    if (!appState.permitFilter) appState.permitFilter = 'all';
 
     // Update Pill Counts
     const totalAll = permitList.length;
-    const totalSub = permitList.filter(p => p.workType.includes('สถานี')).length;
-    const totalTrans = permitList.filter(p => p.workType.includes('สายส่ง')).length;
-    const totalApproved = permitList.filter(p => p.statusGroup === 'approved').length;
-    const totalPending = permitList.filter(p => p.statusGroup === 'pending').length;
-    const totalRevising = permitList.filter(p => p.statusGroup === 'revising').length;
+    const totalSub = permitList.filter(p => String(p?.workType || '').includes('สถานี')).length;
+    const totalTrans = permitList.filter(p => String(p?.workType || '').includes('สายส่ง')).length;
+    const totalApproved = permitList.filter(p => p?.statusGroup === 'approved').length;
+    const totalPending = permitList.filter(p => p?.statusGroup === 'pending').length;
+    const totalRevising = permitList.filter(p => p?.statusGroup === 'revising').length;
 
-    document.getElementById('countPillAll').textContent = totalAll;
-    document.getElementById('countPillSub').textContent = totalSub;
-    document.getElementById('countPillTrans').textContent = totalTrans;
-    document.getElementById('countPillApproved').textContent = totalApproved;
-    document.getElementById('countPillPending').textContent = totalPending;
-    document.getElementById('countPillRevising').textContent = totalRevising;
+    const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setTxt('countPillAll', totalAll);
+    setTxt('countPillSub', totalSub);
+    setTxt('countPillTrans', totalTrans);
+    setTxt('countPillApproved', totalApproved);
+    setTxt('countPillPending', totalPending);
+    setTxt('countPillRevising', totalRevising);
     const permitDonutTitleEl = document.getElementById('permitsDonutChartTitleText');
     if (permitDonutTitleEl) {
       permitDonutTitleEl.textContent = `สัดส่วนสถานะการขออนุญาต (${totalAll} งาน)`;
@@ -4427,43 +4449,53 @@
 
     function filterPermits() {
       const searchVal = searchInput ? searchInput.value.toLowerCase().trim() : '';
-      const filter = appState.permitFilter;
+      const filter = appState.permitFilter || 'all';
 
       const filtered = permitList.filter(item => {
+        if (!item) return false;
+        const wt = String(item.workType || '');
+        const pName = String(item.projectName || '');
+        const pDetail = String(item.permitDetail || '');
+        const auth = String(item.authority || '');
+        const stTxt = String(item.statusText || '');
+
         let matchesPill = true;
-        if (filter === 'substation') matchesPill = item.workType.includes('สถานี');
-        else if (filter === 'transmission') matchesPill = item.workType.includes('สายส่ง');
+        if (filter === 'substation') matchesPill = wt.includes('สถานี');
+        else if (filter === 'transmission') matchesPill = wt.includes('สายส่ง');
         else if (filter === 'approved') matchesPill = item.statusGroup === 'approved';
         else if (filter === 'pending') matchesPill = item.statusGroup === 'pending';
         else if (filter === 'revising') matchesPill = item.statusGroup === 'revising';
 
         const matchesSearch = !searchVal ||
-          item.projectName.toLowerCase().includes(searchVal) ||
-          item.permitDetail.toLowerCase().includes(searchVal) ||
-          item.authority.toLowerCase().includes(searchVal) ||
-          item.statusText.toLowerCase().includes(searchVal);
+          pName.toLowerCase().includes(searchVal) ||
+          pDetail.toLowerCase().includes(searchVal) ||
+          auth.toLowerCase().includes(searchVal) ||
+          stTxt.toLowerCase().includes(searchVal);
 
         return matchesPill && matchesSearch;
       });
 
-      tableBody.innerHTML = filtered.length > 0 ? filtered.map(item => {
+      tableBody.innerHTML = filtered.length > 0 ? filtered.map((item, idx) => {
+        const wt = String(item.workType || '-');
         const badgeClass = item.statusGroup === 'approved' ? 'approved' : item.statusGroup === 'revising' ? 'revising' : 'pending';
         const statusIcon = item.statusGroup === 'approved' ? 'check-circle-2' : item.statusGroup === 'revising' ? 'alert-circle' : 'clock';
         return `
           <tr>
-            <td class="cell-num font-bold">${item.no}</td>
-            <td><span class="badge-status ${item.workType.includes('สถานี') ? 'wbs-crtd' : 'wbs-rel'}">${escapeHtml(item.workType)}</span></td>
-            <td class="cell-multiline cell-bold">${escapeHtml(item.projectName)}</td>
-            <td class="cell-multiline" style="font-weight:500;">${escapeHtml(item.permitDetail)}</td>
-            <td><span style="font-weight:600; color:var(--pea-purple);">${escapeHtml(item.authority)}</span></td>
+            <td class="cell-num font-bold" style="text-align:center;">${item.no || (idx + 1)}</td>
+            <td><span class="badge-status ${wt.includes('สถานี') ? 'wbs-crtd' : 'wbs-rel'}">${escapeHtml(wt)}</span></td>
+            <td class="cell-multiline cell-bold">${escapeHtml(item.projectName || '-')}</td>
+            <td class="cell-multiline" style="font-weight:500;">${escapeHtml(item.permitDetail || '-')}</td>
+            <td class="cell-multiline"><span style="font-weight:600; color:var(--pea-purple);">${escapeHtml(item.authority || '-')}</span></td>
             <td class="cell-multiline">
-              <span class="badge-status ${badgeClass}" style="margin-bottom:0.35rem;"><i data-lucide="${statusIcon}" style="width:12px;height:12px;"></i> ${escapeHtml(item.statusLabel)}</span>
-              <div>${formatTableRemarks(item.statusText)}</div>
+              <span class="badge-status ${badgeClass}" style="margin-bottom:0.35rem;display:inline-flex;align-items:center;gap:4px;"><i data-lucide="${statusIcon}" style="width:12px;height:12px;"></i> ${escapeHtml(item.statusLabel || '-')}</span>
+              <div style="line-height:1.5;">${formatTableRemarks(item.statusText)}</div>
             </td>
           </tr>
         `;
-      }).join('') : '<tr><td colspan="6" style="text-align: center; padding: 25px; color: var(--text-muted);">ไม่มีรายการใบอนุญาตในปีนี้</td></tr>';
-      lucide.createIcons({ root: tableBody });
+      }).join('') : '<tr><td colspan="6" style="text-align: center; padding: 28px; color: var(--text-muted);">ไม่มีรายการใบอนุญาตตามเงื่อนไขที่เลือก</td></tr>';
+      if (typeof lucide !== 'undefined' && lucide.createIcons) {
+        try { lucide.createIcons({ root: tableBody }); } catch (_) { }
+      }
     }
 
     appState._filterPermits = filterPermits;
