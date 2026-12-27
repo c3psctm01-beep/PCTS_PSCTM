@@ -811,8 +811,7 @@
         .view-section.active .project-card,
         .view-section.active .chart-card,
         .view-section.active .empw-emp-card,
-        .tab-content-panel.active .chart-card,
-        .tab-content-panel.active .dashboard-card {
+        .tab-content-panel.active .chart-card {
             animation: peaBentoRise 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
         }
 

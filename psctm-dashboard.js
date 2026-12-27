@@ -4620,6 +4620,24 @@
       permitDonutTitleEl.textContent = `สัดส่วนสถานะการขออนุญาต (${totalAll} งาน)`;
     }
 
+    // Auto-reset pill filter to 'all' if current filter has 0 items for the selected year while permits exist
+    const countByFilter = {
+      all: totalAll,
+      substation: totalSub,
+      transmission: totalTrans,
+      approved: totalApproved,
+      pending: totalPending,
+      revising: totalRevising
+    };
+    if (appState.permitFilter !== 'all' && totalAll > 0 && (countByFilter[appState.permitFilter] || 0) === 0) {
+      appState.permitFilter = 'all';
+    }
+    if (pillsContainer) {
+      pillsContainer.querySelectorAll('.filter-pill').forEach(p => {
+        p.classList.toggle('active', (p.getAttribute('data-filter') || 'all') === appState.permitFilter);
+      });
+    }
+
     // Filter pills event listeners
     if (pillsContainer && !pillsContainer.hasAttribute('data-initialized')) {
       pillsContainer.setAttribute('data-initialized', 'true');
@@ -4670,12 +4688,12 @@
         const statusIcon = item.statusGroup === 'approved' ? 'check-circle-2' : item.statusGroup === 'revising' ? 'alert-circle' : 'clock';
         return `
           <tr>
-            <td class="cell-num font-bold" style="text-align:center;">${item.no || (idx + 1)}</td>
-            <td><span class="badge-status ${wt.includes('สถานี') ? 'wbs-crtd' : 'wbs-rel'}">${escapeHtml(wt)}</span></td>
-            <td class="cell-multiline cell-bold">${escapeHtml(item.projectName || '-')}</td>
-            <td class="cell-multiline" style="font-weight:500;">${escapeHtml(item.permitDetail || '-')}</td>
-            <td class="cell-multiline"><span style="font-weight:600; color:var(--pea-purple);">${escapeHtml(item.authority || '-')}</span></td>
-            <td class="cell-multiline">
+            <td class="cell-num font-bold" data-label="ที่" style="text-align:center;">${item.no || (idx + 1)}</td>
+            <td data-label="ประเภทงาน"><span class="badge-status ${wt.includes('สถานี') ? 'wbs-crtd' : 'wbs-rel'}">${escapeHtml(wt)}</span></td>
+            <td class="cell-multiline cell-bold" data-label="รายชื่องานก่อสร้าง">${escapeHtml(item.projectName || '-')}</td>
+            <td class="cell-multiline" data-label="รายละเอียดงานที่ขออนุญาต" style="font-weight:500;">${escapeHtml(item.permitDetail || '-')}</td>
+            <td class="cell-multiline" data-label="หน่วยงานเจ้าของพื้นที่"><span style="font-weight:600; color:var(--pea-purple);">${escapeHtml(item.authority || '-')}</span></td>
+            <td class="cell-multiline permit-status-cell" data-label="สถานะการขออนุญาต">
               <span class="badge-status ${badgeClass}" style="margin-bottom:0.35rem;display:inline-flex;align-items:center;gap:4px;"><i data-lucide="${statusIcon}" style="width:12px;height:12px;"></i> ${escapeHtml(item.statusLabel || '-')}</span>
               <div style="line-height:1.5;">${formatTableRemarks(item.statusText)}</div>
             </td>
@@ -4695,10 +4713,13 @@
   function renderPermitsCharts() {
     if (!isDashboardVisible()) return;
     const d = appState.data;
-    if (!d || !d.permits || d.permits.length === 0) return;
+    if (!d) return;
 
     const activeData = getActiveDataset() || d;
-    const permitList = activeData.activePermits || d.permits || [];
+    const permitList = (Array.isArray(activeData.activePermits) && activeData.activePermits.length > 0)
+      ? activeData.activePermits
+      : (Array.isArray(d.permits) ? d.permits : []);
+    if (permitList.length === 0) return;
 
     const isDark = appState.currentTheme === 'dark';
     const textColor = isDark ? '#cbd5e1' : '#475569';
@@ -5589,6 +5610,31 @@
     }
   }
 
+  async function ensurePermitsHydrated(dataset) {
+    if (!dataset || (Array.isArray(dataset.permits) && dataset.permits.length > 0)) return dataset;
+    try {
+      if (typeof window.ensurePsctmDefaultData === 'function' && !window.DEFAULT_DASHBOARD_DATA) {
+        await window.ensurePsctmDefaultData();
+      }
+      if (window.DEFAULT_DASHBOARD_DATA && Array.isArray(window.DEFAULT_DASHBOARD_DATA.permits) && window.DEFAULT_DASHBOARD_DATA.permits.length > 0) {
+        dataset.permits = JSON.parse(JSON.stringify(window.DEFAULT_DASHBOARD_DATA.permits));
+        return dataset;
+      }
+    } catch (err) {
+      console.warn('[PSCTM] Permits default-data hydration warning:', err);
+    }
+    try {
+      const res = await fetch(`data/latest_data.json?_t=${Date.now()}`, { cache: 'no-store' });
+      if (res && res.ok) {
+        const fallbackJson = await res.json();
+        if (fallbackJson && Array.isArray(fallbackJson.permits) && fallbackJson.permits.length > 0) {
+          dataset.permits = fallbackJson.permits;
+        }
+      }
+    } catch (_) { /* ignore */ }
+    return dataset;
+  }
+
   async function reloadLatestData(showMessage) {
     if (!window.DashboardStorage) return;
     let fresh = await window.DashboardStorage.loadLatestData();
@@ -5602,6 +5648,7 @@
       }
     }
     if (!fresh) return;
+    await ensurePermitsHydrated(fresh);
     ensureGanttBaseline(fresh);
     appState.data = fresh;
     setHistoryView(null);
@@ -5933,12 +5980,17 @@
     }
 
     if (initialData) {
+      // Guarantee permits array is hydrated even if cached/cloud payload lacked it
+      await ensurePermitsHydrated(initialData);
       // Ensure Gantt timeline arrays are populated
       ensureGanttBaseline(initialData);
 
       appState.data = initialData;
       renderAll();
       appState._rendered = true;
+      if (appState.activeTab && appState.activeTab !== 'tab-overview') {
+        switchTab(appState.activeTab);
+      }
 
       if (isFromStorage) {
         console.log(`[Dashboard Init] Loaded data from ${initialData._storageSource || 'storage'}: ${initialData.fileName}`);

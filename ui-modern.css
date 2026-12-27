@@ -2183,32 +2183,62 @@
         vertical-align: middle !important;
     }
 
-    /* Permits table balanced column layout */
+    /* Permits tab chart height: compact enough so the Permits Status table card header peeks into view above the fold */
+    #tab-permits .charts-grid-2 {
+        margin-bottom: 1.05rem !important;
+    }
+    #tab-permits .chart-canvas-wrapper {
+        min-height: 245px !important;
+        height: 255px;
+    }
+
+    /* Permits table responsive proportional column layout — keeps all 6 columns including 'สถานะการขออนุญาต' 100% visible without clipping */
+    #tab-permits .table-responsive {
+        width: 100%;
+        max-width: 100%;
+        overflow-x: auto;
+    }
+    #tab-permits .modern-table {
+        table-layout: fixed;
+        width: 100%;
+        min-width: 0;
+    }
+    #tab-permits .modern-table thead th {
+        white-space: normal !important;
+        word-break: break-word;
+    }
+    #tab-permits .modern-table tbody td {
+        overflow-wrap: anywhere;
+        word-break: break-word;
+        vertical-align: top !important;
+    }
     #tab-permits .modern-table th:nth-child(1),
     #tab-permits .modern-table td:nth-child(1) {
-        width: 50px;
+        width: 5%;
         text-align: center;
+        padding-left: 6px !important;
+        padding-right: 6px !important;
     }
     #tab-permits .modern-table th:nth-child(2),
     #tab-permits .modern-table td:nth-child(2) {
-        width: 125px;
+        width: 14%;
         white-space: nowrap;
     }
     #tab-permits .modern-table th:nth-child(3),
     #tab-permits .modern-table td:nth-child(3) {
-        min-width: 210px;
+        width: 20%;
     }
     #tab-permits .modern-table th:nth-child(4),
     #tab-permits .modern-table td:nth-child(4) {
-        min-width: 190px;
+        width: 15%;
     }
     #tab-permits .modern-table th:nth-child(5),
     #tab-permits .modern-table td:nth-child(5) {
-        min-width: 155px;
+        width: 15%;
     }
     #tab-permits .modern-table th:nth-child(6),
     #tab-permits .modern-table td:nth-child(6) {
-        min-width: 230px;
+        width: 31%;
     }
 
     /* Balanced filter pills bar */
@@ -2236,6 +2266,24 @@
     }
 
     @media (max-width: 768px) {
+        #psctm-dashboard-view,
+        #psctm-dashboard-view .psctm-dashboard-container,
+        #psctm-dashboard-view .app-header,
+        #psctm-dashboard-view .kpi-grid,
+        #psctm-dashboard-view .charts-grid-2,
+        #psctm-dashboard-view .chart-card,
+        #psctm-dashboard-view .dashboard-card {
+            max-width: 100% !important;
+            min-width: 0 !important;
+            box-sizing: border-box !important;
+        }
+
+        #psctm-dashboard-view .file-info-badge {
+            flex-wrap: wrap !important;
+            max-width: 100% !important;
+            overflow: hidden !important;
+        }
+
         #psctm-dashboard-view .dashboard-card,
         .dashboard-card {
             padding: 13px 12px !important;
@@ -2248,6 +2296,55 @@
         .pea-table tbody td {
             padding: 9px 10px !important;
             font-size: 12px !important;
+        }
+
+        /* Mobile stacked card view for Permits table so 'สถานะการขออนุญาต' is always visible immediately without horizontal scrolling */
+        #tab-permits .table-responsive {
+            overflow-x: visible !important;
+        }
+        #tab-permits .modern-table,
+        #tab-permits .modern-table tbody {
+            display: block !important;
+            width: 100% !important;
+        }
+        #tab-permits .modern-table thead {
+            display: none !important;
+        }
+        #tab-permits .modern-table tbody tr {
+            display: block !important;
+            width: 100% !important;
+            background: var(--bg-surface, #ffffff);
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            border-radius: 12px;
+            padding: 10px 12px;
+            margin-bottom: 10px;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+        }
+        #tab-permits .modern-table tbody td {
+            display: flex !important;
+            flex-direction: column;
+            gap: 3px;
+            width: 100% !important;
+            padding: 5px 0 !important;
+            border: none !important;
+            border-bottom: 1px dashed rgba(148, 163, 184, 0.22) !important;
+            text-align: left !important;
+            white-space: normal !important;
+        }
+        #tab-permits .modern-table tbody td:last-child {
+            border-bottom: none !important;
+            padding-bottom: 2px !important;
+        }
+        #tab-permits .modern-table tbody td::before {
+            content: attr(data-label);
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--text-muted, #64748b);
+        }
+        #tab-permits .modern-table tbody td:nth-child(1) {
+            flex-direction: row !important;
+            align-items: center;
+            gap: 6px;
         }
     }
 }
