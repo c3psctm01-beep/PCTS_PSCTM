@@ -9,7 +9,7 @@
     'use strict';
 
     let deferredPrompt = null;
-    window.PCTS_APP_VERSION = 'v8.20';
+    window.PCTS_APP_VERSION = 'v8.21';
 
     function applyAppVersionToUI(verTag) {
         if (!verTag) return;
@@ -59,12 +59,13 @@
         syncVersionFromServiceWorkerCache();
     }
 
-    // ลงทะเบียน Service Worker เมื่อโหลดหน้าเว็บเสร็จ
+    // ลงทะเบียน Service Worker เมื่อโหลดหน้าเว็บเสร็จ (บังคับตรวจอัปเดตสดโดยไม่ติด HTTP Cache)
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
         window.addEventListener('load', () => {
-            navigator.serviceWorker.register('./service-worker.js')
+            navigator.serviceWorker.register('./service-worker.js', { updateViaCache: 'none' })
                 .then((reg) => {
                     console.log('[PWA] Service Worker ลงทะเบียนสำเร็จ: Scope คือ', reg.scope);
+                    reg.update().catch(() => {});
                 })
                 .catch((err) => {
                     console.warn('[PWA] ลงทะเบียน Service Worker ไม่สำเร็จ:', err);

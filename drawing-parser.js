@@ -1618,6 +1618,7 @@ ${extraHint ? `\n⚠️ คำสั่งเน้นพิเศษ: ${extraHi
             importBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังนำเข้าและบันทึก...';
         }
 
+        window._pctsSuppressLineForPoleMatrix = true;
         try {
             if (syncGpsCheck && state.startLat !== null && state.startLng !== null && !isNaN(state.startLat) && !isNaN(state.startLng)) {
                 p.latitude = state.startLat;
@@ -1741,6 +1742,7 @@ ${extraHint ? `\n⚠️ คำสั่งเน้นพิเศษ: ${extraHi
             console.error('[DrawingParser] Import error:', err);
             alert('นำเข้าข้อมูลเสาไม่สำเร็จ: ' + (err.message || err));
         } finally {
+            window._pctsSuppressLineForPoleMatrix = false;
             if (importBtn) {
                 importBtn.disabled = false;
                 importBtn.innerHTML = `<i class="fa-solid fa-file-import"></i> นำเข้าลง Pole Matrix (${state.extractedPoles.length} ต้น)`;

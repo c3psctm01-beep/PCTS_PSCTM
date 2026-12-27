@@ -6,7 +6,7 @@
  * แจ้งเตือนเข้า LINE OA & กลุ่มไลน์แผนกอัตโนมัติ (ผ่าน Google Apps Script Broadcast Webhook
  * ตัวเดียวกับระบบรายงานผลงานเดิม พร้อมซิงค์การตั้งค่าผ่าน Supabase หลักของ PCTS) เมื่อ:
  *   1. พนักงานรายงานผลงาน / อัปเดต / อนุมัติผลงาน (บันทึกผลงานพนักงาน)
- *   2. พนักงานบันทึกผลการก่อสร้าง / รายงานความก้าวหน้าโครงการ / Punch List / Pole Matrix
+ *   2. พนักงานบันทึกผลการก่อสร้าง / รายงานความก้าวหน้าโครงการ / Punch List (ยกเว้น Pole Matrix ไม่แจ้งเตือน)
  */
 (function () {
     'use strict';
@@ -211,6 +211,16 @@
         },
 
         async sendNotification({ title, message, fields = [], tag = 'pcts_alert', authorName = '', photoUrl = '', silentToast = false }) {
+            // Hard guard: ไม่ส่งแจ้งเตือน LINE ทุกกรณีที่เกี่ยวข้องกับการเพิ่มเสาหรืออัปเดต Pole Matrix เท่านั้น
+            if (
+                window._pctsSuppressLineForPoleMatrix ||
+                tag === 'construction_pole_matrix' ||
+                /pole[_\s-]*matrix|tower[_\s-]*matrix/i.test(String(tag || '')) ||
+                /pole\s*matrix/i.test(String(title || ''))
+            ) {
+                return { skipped: true, reason: 'pole_matrix_disabled' };
+            }
+
             const cfg = cachedConfig || this.getConfig();
             const webhookUrl = (cfg.webhookUrl || EMBEDDED_DEPT_WEBHOOK_URL).trim();
             const notifyToken = (cfg.notifyToken || '').trim();
@@ -392,7 +402,17 @@
             const cfg = this.getConfig();
             if (!cfg.enableConstructionProgress) return { skipped: true };
 
-            const kind = info.kind || 'wbs_progress'; // 'wbs_progress' | 'punch_list' | 'pole_matrix'
+            const kind = info.kind || 'wbs_progress'; // 'wbs_progress' | 'punch_list' (pole_matrix disabled)
+            // ปิดการแจ้งเตือน LINE เฉพาะการเพิ่มเสาหรืออัปเดตข้อมูลใดๆ ที่เกี่ยวกับ Pole Matrix เท่านั้น
+            if (
+                window._pctsSuppressLineForPoleMatrix ||
+                kind === 'pole_matrix' ||
+                info.isPoleMatrix ||
+                /pole[_\s-]*matrix|tower[_\s-]*matrix/i.test(String(kind || ''))
+            ) {
+                return { skipped: true, reason: 'pole_matrix_disabled' };
+            }
+
             const fallbackRep = getCurrentReporterFallback();
             const repName = info.reporterName || fallbackRep.name;
             const repEmpId = info.empId || fallbackRep.empId;
@@ -423,19 +443,7 @@
             }
 
             if (kind === 'pole_matrix') {
-                return this.sendNotification({
-                    title: '🗼 บันทึกผลการก่อสร้างเสาสายส่ง 115 kV (Pole Matrix)',
-                    message: `โครงการ: ${info.projectName || '-'}`,
-                    fields: [
-                        { label: 'หมายเลขเสา', value: `${info.towerNo || '-'}${info.towerType ? ' (' + info.towerType + ')' : ''}` },
-                        { label: 'ความก้าวหน้า 4 หมวด', value: info.phaseSummary || '-' },
-                        ...(info.obstacle ? [{ label: 'ปัญหา/อุปสรรค', value: truncateText(info.obstacle, 180) }] : []),
-                        { label: 'ผู้บันทึก', value: reporterDisplay },
-                        { label: 'วันที่บันทึก', value: fmtDateBE(new Date()) }
-                    ],
-                    tag: 'construction_pole_matrix',
-                    authorName: reporterDisplay
-                });
+                return { skipped: true, reason: 'pole_matrix_disabled' };
             }
 
             // Default: Primary WBS Construction Progress Report (#editorForm)
@@ -522,7 +530,7 @@
                                     <input type="checkbox" id="pctsLineChkConstruction" style="margin-top:3px;width:16px;height:16px;accent-color:#06C755;">
                                     <div>
                                         <div style="font-size:13px;font-weight:700;">🏗️ แจ้งเตือนเมื่อบันทึกผลการก่อสร้าง</div>
-                                        <div style="font-size:11.5px;color:var(--text-secondary,#64748b);">ส่งเข้า LINE เมื่อรายงานความก้าวหน้าโครงการ (% WBS + รูปถ่าย), Punch List และ Pole Matrix</div>
+                                        <div style="font-size:11.5px;color:var(--text-secondary,#64748b);">ส่งเข้า LINE เมื่อรายงานความก้าวหน้าโครงการ (% WBS + รูปถ่าย) และ Punch List (ไม่รวม Pole Matrix)</div>
                                     </div>
                                 </label>
                             </div>

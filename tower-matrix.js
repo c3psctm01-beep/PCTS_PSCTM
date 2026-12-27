@@ -577,6 +577,7 @@
             if (match) match.towers = p.towers;
         }
 
+        window._pctsSuppressLineForPoleMatrix = true;
         try {
             if (typeof window.saveProjects === 'function') {
                 await window.saveProjects(p.id);
@@ -584,6 +585,8 @@
             window.renderTowerMatrixTab(p);
         } catch (e) {
             console.error('Error updating tower status:', e);
+        } finally {
+            window._pctsSuppressLineForPoleMatrix = false;
         }
     };
 
@@ -733,6 +736,7 @@
             if (match) match.towers = p.towers;
         }
 
+        window._pctsSuppressLineForPoleMatrix = true;
         try {
             if (typeof window.saveProjects === 'function') {
                 await window.saveProjects(p.id);
@@ -748,6 +752,8 @@
             window.renderTowerMatrixTab(p);
         } catch (err) {
             alert('เกิดข้อผิดพลาดในการบันทึก: ' + err.message);
+        } finally {
+            window._pctsSuppressLineForPoleMatrix = false;
         }
     };
 
@@ -775,6 +781,7 @@
             if (match) match.towers = p.towers;
         }
 
+        window._pctsSuppressLineForPoleMatrix = true;
         try {
             let saved = true;
             if (typeof window.saveProjects === 'function') {
@@ -799,6 +806,8 @@
         } catch (err) {
             console.error('Error deleting tower:', err);
             window.renderTowerMatrixTab(p);
+        } finally {
+            window._pctsSuppressLineForPoleMatrix = false;
         }
     };
 
@@ -826,6 +835,7 @@
             if (match) match.towers = [];
         }
 
+        window._pctsSuppressLineForPoleMatrix = true;
         try {
             let saved = true;
             if (typeof window.saveProjects === 'function') {
@@ -850,6 +860,8 @@
         } catch (err) {
             console.error('Error deleting all towers:', err);
             window.renderTowerMatrixTab(p);
+        } finally {
+            window._pctsSuppressLineForPoleMatrix = false;
         }
     };
 
@@ -868,6 +880,7 @@
             if (match) match.towers = newTowers;
         }
 
+        window._pctsSuppressLineForPoleMatrix = true;
         try {
             if (typeof window.saveProjects === 'function') {
                 await window.saveProjects(p.id);
@@ -883,6 +896,8 @@
         } catch (err) {
             console.error('Error resetting towers:', err);
             window.renderTowerMatrixTab(p);
+        } finally {
+            window._pctsSuppressLineForPoleMatrix = false;
         }
     };
 
