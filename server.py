@@ -12,6 +12,7 @@ Usage:
 
 import os
 import sys
+import hmac
 import json
 import time
 import shutil
@@ -28,7 +29,8 @@ except Exception as _clsd_err:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, 'data')
 HISTORY_DIR = os.path.join(DATA_DIR, 'history')
-PASSCODE = '1212312121'
+# Security: never hardcode upload passcodes in source; configure via PCTS_UPLOAD_PASSCODE env var
+PASSCODE = os.environ.get('PCTS_UPLOAD_PASSCODE', '').strip()
 
 # Ensure directories exist
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -64,11 +66,14 @@ class PCTSRequestHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def _check_passcode(self, body_json=None):
+        if not PASSCODE:
+            return False
         header_code = self.headers.get('X-Upload-Passcode', '').strip()
-        if header_code == PASSCODE:
+        if header_code and hmac.compare_digest(header_code, PASSCODE):
             return True
         if body_json and isinstance(body_json, dict):
-            if str(body_json.get('passcode', '')).strip() == PASSCODE:
+            body_code = str(body_json.get('passcode', '')).strip()
+            if body_code and hmac.compare_digest(body_code, PASSCODE):
                 return True
         return False
 
@@ -134,154 +139,9 @@ class PCTSRequestHandler(SimpleHTTPRequestHandler):
             except Exception:
                 users = []
         if not users:
-            # Fallback to current real user accounts
-            seed_users = [
-                {
-                    "id": "6c9c9665-2820-40b6-95ab-cb65262ab428",
-                    "email": "puwadol0527@gmail.com",
-                    "employee_id": "500744",
-                    "name": "ภูวดล (Admin)",
-                    "role": "admin",
-                    "status": "active",
-                    "permissions": {
-                        "can_upload_excel": True, "can_edit_wbs": True, "can_manage_punchlist": True, "can_export_report": True, "can_manage_users": True
-                    },
-                    "last_login": time.strftime('%Y-%m-%d %H:%M:%S'),
-                    "created_at": "2026-01-01 08:00:00"
-                },
-                {
-                    "id": "013975c9-4ba9-4779-9182-a4c4c87a25a9",
-                    "email": "puwadol.suk@pea.co.th",
-                    "employee_id": "500744",
-                    "name": "ภูวดล สุขศรี (กบส.)",
-                    "role": "editor",
-                    "status": "active",
-                    "permissions": {
-                        "can_upload_excel": True, "can_edit_wbs": True, "can_manage_punchlist": True, "can_export_report": True, "can_manage_users": False
-                    },
-                    "last_login": "2026-10-17 22:25:00",
-                    "created_at": "2026-01-02 08:00:00"
-                },
-                {
-                    "id": "43c79b64-cb6d-47e9-b04c-77cab5ba35ae",
-                    "email": "jeerapol20@gmail.com",
-                    "employee_id": "515883",
-                    "name": "จิรพล (Editor)",
-                    "role": "editor",
-                    "status": "active",
-                    "permissions": {
-                        "can_upload_excel": True, "can_edit_wbs": True, "can_manage_punchlist": True, "can_export_report": True, "can_manage_users": False
-                    },
-                    "last_login": "2026-10-17 20:15:00",
-                    "created_at": "2026-02-01 08:00:00"
-                },
-                {
-                    "id": "d24e5505-3d40-4886-b2f3-6bc4d86194fb",
-                    "email": "bangkamclub@gmail.com",
-                    "employee_id": "504952",
-                    "name": "บางคำคลับ (Editor)",
-                    "role": "editor",
-                    "status": "active",
-                    "permissions": {
-                        "can_upload_excel": True, "can_edit_wbs": True, "can_manage_punchlist": True, "can_export_report": True, "can_manage_users": False
-                    },
-                    "last_login": "2026-10-17 19:40:00",
-                    "created_at": "2026-02-05 08:00:00"
-                },
-                {
-                    "id": "518644f2-4ade-45a3-95b8-5744d2729ec6",
-                    "email": "Ekachai.Mor@pea.co.th",
-                    "employee_id": "496800",
-                    "name": "เอกชัย (Editor กฟภ.)",
-                    "role": "editor",
-                    "status": "active",
-                    "permissions": {
-                        "can_upload_excel": True, "can_edit_wbs": True, "can_manage_punchlist": True, "can_export_report": True, "can_manage_users": False
-                    },
-                    "last_login": "2026-10-17 18:20:00",
-                    "created_at": "2026-02-10 08:00:00"
-                },
-                {
-                    "id": "f9cf223c-331a-4d59-97e2-c2c9082823ba",
-                    "email": "parakhon42@gmail.com",
-                    "employee_id": "515672",
-                    "name": "ภราดร (Editor)",
-                    "role": "editor",
-                    "status": "active",
-                    "permissions": {
-                        "can_upload_excel": True, "can_edit_wbs": True, "can_manage_punchlist": True, "can_export_report": True, "can_manage_users": False
-                    },
-                    "last_login": "2026-10-17 17:50:00",
-                    "created_at": "2026-02-12 08:00:00"
-                },
-                {
-                    "id": "fad38d33-e89f-4b02-83ee-a144f08d3250",
-                    "email": "notwatchara29@gmail.com",
-                    "employee_id": "504539",
-                    "name": "วัชระ (Editor)",
-                    "role": "editor",
-                    "status": "active",
-                    "permissions": {
-                        "can_upload_excel": True, "can_edit_wbs": True, "can_manage_punchlist": True, "can_export_report": True, "can_manage_users": False
-                    },
-                    "last_login": "2026-10-17 16:30:00",
-                    "created_at": "2026-02-15 08:00:00"
-                },
-                {
-                    "id": "cefdfc5f-21ad-4772-9592-bd83200de22b",
-                    "email": "adminpark@gmail.com",
-                    "employee_id": "466858",
-                    "name": "Adminpark",
-                    "role": "editor",
-                    "status": "active",
-                    "permissions": {
-                        "can_upload_excel": True, "can_edit_wbs": True, "can_manage_punchlist": True, "can_export_report": True, "can_manage_users": False
-                    },
-                    "last_login": "2026-10-17 15:10:00",
-                    "created_at": "2026-02-18 08:00:00"
-                },
-                {
-                    "id": "4b4bd851-137d-414a-addd-80b96cd55805",
-                    "email": "poppy17705@gmail.com",
-                    "employee_id": "478805",
-                    "name": "ป๊อปปี้ (Editor)",
-                    "role": "editor",
-                    "status": "active",
-                    "permissions": {
-                        "can_upload_excel": True, "can_edit_wbs": True, "can_manage_punchlist": True, "can_export_report": True, "can_manage_users": False
-                    },
-                    "last_login": "2026-10-17 14:00:00",
-                    "created_at": "2026-02-20 08:00:00"
-                },
-                {
-                    "id": "cea597ae-5477-498d-b9ed-36a3d7aaceea",
-                    "email": "suphasek3@gmail.com",
-                    "employee_id": "495353",
-                    "name": "ศุภเสกข์ (Editor)",
-                    "role": "editor",
-                    "status": "active",
-                    "permissions": {
-                        "can_upload_excel": True, "can_edit_wbs": True, "can_manage_punchlist": True, "can_export_report": True, "can_manage_users": False
-                    },
-                    "last_login": "2026-10-17 12:45:00",
-                    "created_at": "2026-02-22 08:00:00"
-                },
-                {
-                    "id": "40bd0bd5-fea2-49ec-952d-3b7ba181b421",
-                    "email": "dddd@ddd.com",
-                    "employee_id": "504669",
-                    "name": "ผู้ใช้ทดสอบ dddd",
-                    "role": "editor",
-                    "status": "active",
-                    "permissions": {
-                        "can_upload_excel": True, "can_edit_wbs": True, "can_manage_punchlist": True, "can_export_report": True, "can_manage_users": False
-                    },
-                    "last_login": "2026-10-17 10:00:00",
-                    "created_at": "2026-02-25 08:00:00"
-                }
-            ]
-            self._save_users(seed_users)
-            users = seed_users
+            # Do not ship hardcoded personal user directories in source code;
+            # manage real user roles via Supabase Auth & RLS (or local data/user_roles.json).
+            users = []
 
         # Filter against deleted users
         deleted_set = set(self._get_deleted_users())
@@ -302,6 +162,17 @@ class PCTSRequestHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
+        norm_path = path.replace('\\', '/').lower()
+
+        # Block direct static reads of sensitive local files/directories
+        if (
+            norm_path.startswith('/.git')
+            or norm_path.startswith('/.env')
+            or '/.env' in norm_path
+            or norm_path.startswith('/supabase/.temp')
+            or norm_path in ('/data/user_roles.json', '/data/deleted_users.json')
+        ):
+            return self._send_json({'error': 'Forbidden'}, 403)
 
         if path == '/api/server-info':
             return self._send_json({
@@ -371,7 +242,12 @@ class PCTSRequestHandler(SimpleHTTPRequestHandler):
                 return self._send_json({'error': f'Invalid JSON payload: {str(e)}'}, 400)
 
             if not self._check_passcode(payload):
-                return self._send_json({'error': 'รหัสผ่านสำหรับการอัปโหลดไม่ถูกต้อง (Passcode Invalid)'}, 403)
+                msg = (
+                    'เซิร์ฟเวอร์ยังไม่ได้ตั้งค่าตัวแปรสภาพแวดล้อม PCTS_UPLOAD_PASSCODE'
+                    if not PASSCODE
+                    else 'รหัสผ่านสำหรับการอัปโหลดไม่ถูกต้อง (Passcode Invalid)'
+                )
+                return self._send_json({'error': msg}, 403)
 
             now_ms = int(time.time() * 1000)
             now_text = time.strftime('%d/%m/%Y %H:%M:%S')
@@ -440,6 +316,8 @@ class PCTSRequestHandler(SimpleHTTPRequestHandler):
 
         # 2. /api/upload-excel
         if path == '/api/upload-excel':
+            if not self._check_passcode():
+                return self._send_json({'error': 'Passcode required or PCTS_UPLOAD_PASSCODE not configured'}, 403)
             upload_id = query.get('id', [None])[0]
             try:
                 length = int(self.headers.get('Content-Length', 0))
@@ -465,6 +343,8 @@ class PCTSRequestHandler(SimpleHTTPRequestHandler):
 
         # 3. /api/restore
         if path == '/api/restore':
+            if not self._check_passcode():
+                return self._send_json({'error': 'Passcode required or PCTS_UPLOAD_PASSCODE not configured'}, 403)
             upload_id = query.get('id', [None])[0]
             if not upload_id:
                 return self._send_json({'error': 'Missing history ID'}, 400)

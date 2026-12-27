@@ -1,8 +1,10 @@
-const CACHE_NAME = 'pcts-pea-v8.28-cache';
+const CACHE_NAME = 'pcts-pea-v8.29-cache';
 const STATIC_ASSETS = [
   './',
   './index.html',
+  './manual-content.html',
   './style.css',
+  './manual.css',
   './psctm-dashboard.css',
   './ui-modern.css',
   './clsd-closing.css',

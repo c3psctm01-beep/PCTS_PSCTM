@@ -11,7 +11,9 @@
 (function () {
     'use strict';
 
-    const EMBEDDED_DEPT_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbyEw9Y_UJ9ZKpkZOebhIMiqqzQRkYm0O-gu_dnt2EuYxKHL-Q1elxp5z9NjWXZyabDw/exec';
+    // Security: department LINE webhook URL is stored exclusively in Supabase Edge Function Secret (LINE_WEBHOOK_URL)
+    // and relayed through authenticated Edge Function `line-proxy` (Admin/Editor JWT required).
+    const PROXY_SENTINEL = 'supabase://line-proxy';
     const LOCAL_STORAGE_KEY = 'pcts_line_config_v1';
     const CLOUD_ROW_ID = 'pcts_line_config_v1';
 
@@ -95,15 +97,15 @@
     }
 
     const PEALineNotifier = {
-        DEFAULT_WEBHOOK_URL: EMBEDDED_DEPT_WEBHOOK_URL,
+        DEFAULT_WEBHOOK_URL: PROXY_SENTINEL,
 
         getConfig() {
             const def = {
-                webhookUrl: EMBEDDED_DEPT_WEBHOOK_URL,
+                webhookUrl: '',
                 notifyToken: '',
                 enableEmployeeWork: true,
                 enableConstructionProgress: true,
-                isEmbeddedDefault: true,
+                useSecureProxy: true,
                 isCloudSynced: false
             };
 
@@ -112,9 +114,11 @@
                 if (raw) {
                     const parsed = JSON.parse(raw);
                     if (parsed && typeof parsed === 'object') {
-                        if (parsed.webhookUrl && String(parsed.webhookUrl).trim()) {
-                            def.webhookUrl = String(parsed.webhookUrl).trim();
-                            def.isEmbeddedDefault = (def.webhookUrl === EMBEDDED_DEPT_WEBHOOK_URL);
+                        const rawUrl = String(parsed.webhookUrl || '').trim();
+                        // Treat empty, proxy sentinel, or legacy GAS default URL as secure proxy mode
+                        if (rawUrl && rawUrl !== PROXY_SENTINEL && !rawUrl.includes('script.google.com/macros/s/AKfycbyEw9Y_')) {
+                            def.webhookUrl = rawUrl;
+                            def.useSecureProxy = false;
                         }
                         if (parsed.notifyToken) def.notifyToken = String(parsed.notifyToken).trim();
                         if (typeof parsed.enableEmployeeWork === 'boolean') def.enableEmployeeWork = parsed.enableEmployeeWork;
@@ -124,22 +128,20 @@
                 }
             } catch (_) { }
 
-            if (!def.webhookUrl) {
-                def.webhookUrl = EMBEDDED_DEPT_WEBHOOK_URL;
-                def.isEmbeddedDefault = true;
-            }
             cachedConfig = def;
             return def;
         },
 
         saveLocalConfig(cfg) {
-            const cleanUrl = (cfg.webhookUrl && String(cfg.webhookUrl).trim()) || EMBEDDED_DEPT_WEBHOOK_URL;
+            const rawUrl = String(cfg.webhookUrl || '').trim();
+            const isDefaultProxy = !rawUrl || rawUrl === PROXY_SENTINEL || rawUrl.includes('script.google.com/macros/s/AKfycbyEw9Y_');
+            const cleanUrl = isDefaultProxy ? '' : rawUrl;
             const next = {
                 webhookUrl: cleanUrl,
                 notifyToken: String(cfg.notifyToken || '').trim(),
                 enableEmployeeWork: cfg.enableEmployeeWork !== false,
                 enableConstructionProgress: cfg.enableConstructionProgress !== false,
-                isEmbeddedDefault: cleanUrl === EMBEDDED_DEPT_WEBHOOK_URL,
+                useSecureProxy: isDefaultProxy,
                 isCloudSynced: Boolean(cfg.isCloudSynced)
             };
             cachedConfig = next;
@@ -161,7 +163,7 @@
                 if (!error && data && data.data && typeof data.data === 'object') {
                     const cloudCfg = data.data;
                     this.saveLocalConfig({
-                        webhookUrl: cloudCfg.webhookUrl || EMBEDDED_DEPT_WEBHOOK_URL,
+                        webhookUrl: cloudCfg.webhookUrl || '',
                         notifyToken: cloudCfg.notifyToken || '',
                         enableEmployeeWork: cloudCfg.enableEmployeeWork !== false,
                         enableConstructionProgress: cloudCfg.enableConstructionProgress !== false,
@@ -222,14 +224,10 @@
             }
 
             const cfg = cachedConfig || this.getConfig();
-            const webhookUrl = (cfg.webhookUrl || EMBEDDED_DEPT_WEBHOOK_URL).trim();
+            const customWebhookUrl = (cfg.webhookUrl || '').trim();
             const notifyToken = (cfg.notifyToken || '').trim();
 
-            if (!webhookUrl && !notifyToken) {
-                return { success: false, notConfigured: true };
-            }
-
-            const ver = window.PCTS_APP_VERSION || 'v8.1';
+            const ver = window.PCTS_APP_VERSION || 'v8.29';
             let text = `⚡ [ระบบ PCTS ${ver} • ผจส.กรย.(ก3)]\n${title}\n────────────────\n`;
             if (message) {
                 text += `${message}\n`;
@@ -249,30 +247,49 @@
             let webhookSuccess = false;
             let tokenSuccess = false;
 
-            if (webhookUrl) {
-                const payload = {
-                    source: `PCTS ${window.PCTS_APP_VERSION || 'v8.1'} (ผจส.กรย.(ก3))`,
-                    tag,
-                    title,
-                    message: message || '',
-                    author: authorName,
-                    authorName,
-                    reporter: authorName,
-                    employeeName: authorName,
-                    imageUrl: photoUrl || '',
-                    fullText: text,
-                    text,
-                    content: text,
-                    fields,
-                    timestamp: new Date().toISOString()
-                };
+            const payload = {
+                source: `PCTS ${ver} (ผจส.กรย.(ก3))`,
+                tag,
+                title,
+                message: message || '',
+                author: authorName,
+                authorName,
+                reporter: authorName,
+                employeeName: authorName,
+                imageUrl: photoUrl || '',
+                fullText: text,
+                text,
+                content: text,
+                fields,
+                timestamp: new Date().toISOString()
+            };
 
-                const isGas = webhookUrl.includes('script.google.com');
+            // Preferred secure path: relay via authenticated Supabase Edge Function (`line-proxy`)
+            const sb = getSupabaseClient();
+            if (sb && sb.functions && typeof sb.functions.invoke === 'function') {
+                try {
+                    const invokeBody = customWebhookUrl ? { payload, customWebhookUrl } : { payload };
+                    const { data: proxyData, error: proxyErr } = await sb.functions.invoke('line-proxy', {
+                        body: invokeBody
+                    });
+                    if (!proxyErr && proxyData && proxyData.success) {
+                        webhookSuccess = true;
+                    } else if (proxyErr) {
+                        console.warn('[PEALineNotifier] line-proxy invoke warning:', proxyErr.message || proxyErr);
+                    }
+                } catch (err) {
+                    console.warn('[PEALineNotifier] line-proxy error:', err);
+                }
+            }
+
+            // Fallback only if user explicitly configured a custom webhook URL and proxy call failed
+            if (!webhookSuccess && customWebhookUrl) {
+                const isGas = customWebhookUrl.includes('script.google.com');
                 if (isGas) {
                     try {
                         const controller = new AbortController();
                         const timer = setTimeout(() => controller.abort(), 12000);
-                        await fetch(webhookUrl, {
+                        await fetch(customWebhookUrl, {
                             method: 'POST',
                             mode: 'no-cors',
                             signal: controller.signal,
@@ -282,11 +299,11 @@
                         clearTimeout(timer);
                         webhookSuccess = true;
                     } catch (err) {
-                        console.warn('[PEALineNotifier] GAS webhook error:', err);
+                        console.warn('[PEALineNotifier] Custom GAS webhook error:', err);
                     }
                 } else {
                     try {
-                        const res = await fetch(webhookUrl, {
+                        const res = await fetch(customWebhookUrl, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify(payload)
@@ -294,7 +311,7 @@
                         webhookSuccess = res.ok || res.status === 200 || res.status === 204;
                     } catch (_) {
                         try {
-                            await fetch(webhookUrl, {
+                            await fetch(customWebhookUrl, {
                                 method: 'POST',
                                 mode: 'no-cors',
                                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -511,10 +528,10 @@
                             <div style="background:rgba(6,199,85,0.09);border:1px solid rgba(6,199,85,0.3);border-radius:12px;padding:12px 14px;margin-bottom:14px;">
                                 <div style="font-size:13px;font-weight:700;color:#059669;display:flex;align-items:center;gap:7px;margin-bottom:4px;">
                                     <span style="width:8px;height:8px;border-radius:50%;background:#06C755;display:inline-block;"></span>
-                                    เชื่อมต่อ LINE Webhook กลางของแผนกเรียบร้อยแล้ว
+                                    เชื่อมต่อ LINE ผ่าน Supabase Secure Proxy เรียบร้อยแล้ว
                                 </div>
                                 <div style="font-size:12px;color:var(--text-secondary,#475569);line-height:1.55;">
-                                    ระบบใช้ LINE Broadcast &amp; Group Webhook ตัวเดียวกับระบบรายงานผลงานของแผนก ผจส.กรย.(ก3) รองรับการใช้งานทุกเครื่องและมือถือทันทีโดยไม่ต้องกรอกลิงก์ใหม่
+                                    URL ของ Webhook กลางถูกเก็บเป็นความลับบน Supabase Server (รองรับเฉพาะบัญชี Admin/Editor ที่เข้าสู่ระบบ) ป้องกันการสแปมจากภายนอก
                                 </div>
                             </div>
 
@@ -539,11 +556,11 @@
                                 <summary style="font-size:12px;font-weight:600;color:var(--text-secondary,#475569);cursor:pointer;">ตั้งค่าขั้นสูง (LINE Webhook URL / คืนค่าเริ่มต้นแผนก)</summary>
                                 <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
                                     <div>
-                                        <label style="font-size:11.5px;font-weight:600;display:block;margin-bottom:4px;">Google Apps Script / LINE Webhook URL</label>
-                                        <input type="url" id="pctsLineWebhookInput" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border-color,#cbd5e1);border-radius:8px;font-size:12px;font-family:inherit;">
+                                        <label style="font-size:11.5px;font-weight:600;display:block;margin-bottom:4px;">Custom LINE Webhook URL (เว้นว่างเพื่อใช้ Secure Proxy ของแผนก)</label>
+                                        <input type="url" id="pctsLineWebhookInput" placeholder="ปล่อยว่างไว้เพื่อใช้ Supabase Secure Proxy (แนะนำ)" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border-color,#cbd5e1);border-radius:8px;font-size:12px;font-family:inherit;">
                                     </div>
                                     <div style="display:flex;justify-content:flex-end;">
-                                        <button type="button" id="pctsLineResetDefaultBtn" style="background:transparent;border:1px solid #cbd5e1;border-radius:7px;padding:4px 10px;font-size:11.5px;cursor:pointer;font-family:inherit;">คืนค่า Webhook มาตรฐานของแผนก</button>
+                                        <button type="button" id="pctsLineResetDefaultBtn" style="background:transparent;border:1px solid #cbd5e1;border-radius:7px;padding:4px 10px;font-size:11.5px;cursor:pointer;font-family:inherit;">ใช้ Secure Proxy มาตรฐานของแผนก</button>
                                     </div>
                                 </div>
                             </details>
@@ -569,15 +586,15 @@
 
                 modal.querySelector('#pctsLineResetDefaultBtn').addEventListener('click', () => {
                     const inp = modal.querySelector('#pctsLineWebhookInput');
-                    if (inp) inp.value = EMBEDDED_DEPT_WEBHOOK_URL;
-                    showLineToast('คืนค่า LINE Webhook มาตรฐานของแผนกแล้ว');
+                    if (inp) inp.value = '';
+                    showLineToast('สลับกลับไปใช้ Supabase Secure Proxy มาตรฐานของแผนกแล้ว');
                 });
 
                 modal.querySelector('#pctsLineSaveBtn').addEventListener('click', async () => {
                     const saveBtn = modal.querySelector('#pctsLineSaveBtn');
                     saveBtn.disabled = true;
                     const res = await this.saveConfig({
-                        webhookUrl: modal.querySelector('#pctsLineWebhookInput').value.trim() || EMBEDDED_DEPT_WEBHOOK_URL,
+                        webhookUrl: modal.querySelector('#pctsLineWebhookInput').value.trim(),
                         enableEmployeeWork: modal.querySelector('#pctsLineChkEmpWork').checked,
                         enableConstructionProgress: modal.querySelector('#pctsLineChkConstruction').checked
                     });
@@ -593,7 +610,7 @@
                     testBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังส่งทดสอบ...';
 
                     await this.saveConfig({
-                        webhookUrl: modal.querySelector('#pctsLineWebhookInput').value.trim() || EMBEDDED_DEPT_WEBHOOK_URL,
+                        webhookUrl: modal.querySelector('#pctsLineWebhookInput').value.trim(),
                         enableEmployeeWork: modal.querySelector('#pctsLineChkEmpWork').checked,
                         enableConstructionProgress: modal.querySelector('#pctsLineChkConstruction').checked
                     });
@@ -625,7 +642,7 @@
             const cfg = this.getConfig();
             modal.querySelector('#pctsLineChkEmpWork').checked = cfg.enableEmployeeWork !== false;
             modal.querySelector('#pctsLineChkConstruction').checked = cfg.enableConstructionProgress !== false;
-            modal.querySelector('#pctsLineWebhookInput').value = cfg.webhookUrl || EMBEDDED_DEPT_WEBHOOK_URL;
+            modal.querySelector('#pctsLineWebhookInput').value = cfg.webhookUrl || '';
             modal.style.display = 'flex';
         }
     };

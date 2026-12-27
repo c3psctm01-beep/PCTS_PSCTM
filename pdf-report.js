@@ -8,6 +8,27 @@
 (function () {
     'use strict';
 
+    function esc(str) {
+        if (typeof window.escapeHtml === 'function') return window.escapeHtml(str);
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function safeUrl(url) {
+        if (typeof window.sanitizeUrl === 'function') return window.sanitizeUrl(url);
+        if (!url || typeof url !== 'string') return '';
+        const trimmed = url.trim();
+        if (/^(https?:\/\/|data:image\/|\.?\/|[a-zA-Z0-9_\-]+[/\.])/i.test(trimmed)) {
+            return trimmed.replace(/["'<>]/g, '');
+        }
+        return '';
+    }
+
 // --- Print Report Modal ---
 window.openPrintModal = function () {
     document.getElementById('printModal').style.display = 'flex';
@@ -496,8 +517,8 @@ window.buildReportPayload = function (selected) {
         </div>
         <div class="print-kpi-card">
             <span class="print-kpi-label">สถานะโครงการ</span>
-            <span class="print-kpi-value text-status">${p.status || 'อยู่ระหว่างก่อสร้าง'}</span>
-            <span class="print-kpi-sub">${p.duration || 'ระยะเวลาตามสัญญา'}</span>
+            <span class="print-kpi-value text-status">${esc(p.status || 'อยู่ระหว่างก่อสร้าง')}</span>
+            <span class="print-kpi-sub">${esc(p.duration || 'ระยะเวลาตามสัญญา')}</span>
         </div>
     </div>`;
 
@@ -512,32 +533,32 @@ window.buildReportPayload = function (selected) {
             <table class="info-table">
                 <tr>
                     <td class="label-cell">ชื่อโครงการ</td>
-                    <td class="value-cell" colspan="3"><strong>${p.name}</strong></td>
+                    <td class="value-cell" colspan="3"><strong>${esc(p.name)}</strong></td>
                 </tr>
                 <tr>
                     <td class="label-cell">ประเภทการดำเนินงาน</td>
-                    <td class="value-cell">${p.type || 'ดำเนินการเอง'}</td>
+                    <td class="value-cell">${esc(p.type || 'ดำเนินการเอง')}</td>
                     <td class="label-cell">ผู้รับจ้าง / หน่วยงาน</td>
-                    <td class="value-cell">${p.contractor || 'การไฟฟ้าส่วนภูมิภาค'}</td>
+                    <td class="value-cell">${esc(p.contractor || 'การไฟฟ้าส่วนภูมิภาค')}</td>
                 </tr>
                 <tr>
                     <td class="label-cell">ผู้ควบคุมงาน กฟภ.</td>
-                    <td class="value-cell">${p.supervisor || '-'}</td>
+                    <td class="value-cell">${esc(p.supervisor || '-')}</td>
                     <td class="label-cell">คณะกรรมการตรวจรับ</td>
-                    <td class="value-cell">${p.committee || '-'}</td>
+                    <td class="value-cell">${esc(p.committee || '-')}</td>
                 </tr>
                 <tr>
                     <td class="label-cell">ระยะเวลาโครงการ</td>
-                    <td class="value-cell">${typeof window.formatTextDatesBE === 'function' ? window.formatTextDatesBE(p.duration || '-') : (p.duration || '-')} (${typeof window.formatDateBE === 'function' ? window.formatDateBE(p.startDate) : (p.startDate || '-')} ถึง ${typeof window.formatDateBE === 'function' ? window.formatDateBE(p.endDate) : (p.endDate || '-')})</td>
+                    <td class="value-cell">${esc(typeof window.formatTextDatesBE === 'function' ? window.formatTextDatesBE(p.duration || '-') : (p.duration || '-'))} (${esc(typeof window.formatDateBE === 'function' ? window.formatDateBE(p.startDate) : (p.startDate || '-'))} ถึง ${esc(typeof window.formatDateBE === 'function' ? window.formatDateBE(p.endDate) : (p.endDate || '-'))})</td>
                     <td class="label-cell">สถานะปัจจุบัน</td>
-                    <td class="value-cell"><span class="badge-status">${p.status}</span></td>
+                    <td class="value-cell"><span class="badge-status">${esc(p.status)}</span></td>
                 </tr>
                 ${(() => {
-                const cleanDesc = window.cleanProjectDetails(p.details);
+                const cleanDesc = typeof window.cleanProjectDetails === 'function' ? window.cleanProjectDetails(p.details) : (p.details || '');
                 return cleanDesc ? `
                 <tr>
                     <td class="label-cell">รายละเอียดเพิ่มเติม</td>
-                    <td class="value-cell" colspan="3">${window.escapeHtmlForReport(cleanDesc)}</td>
+                    <td class="value-cell" colspan="3">${esc(cleanDesc).replace(/\r?\n/g, '<br>')}</td>
                 </tr>` : '';
             })()}
             </table>
@@ -557,11 +578,11 @@ window.buildReportPayload = function (selected) {
                 <tr>
                     <td class="text-center">${idx + 1}</td>
                     <td>
-                        <strong>${t.name}</strong>
-                        ${t.description ? `<div class="task-desc-sub">${t.description}</div>` : ''}
+                        <strong>${esc(t.name)}</strong>
+                        ${t.description ? `<div class="task-desc-sub">${esc(t.description)}</div>` : ''}
                     </td>
-                    <td class="text-center">${typeof window.formatDateBE === 'function' ? window.formatDateBE(t.startDate) : (t.startDate || '-')}</td>
-                    <td class="text-center">${typeof window.formatDateBE === 'function' ? window.formatDateBE(t.endDate) : (t.endDate || '-')}</td>
+                    <td class="text-center">${esc(typeof window.formatDateBE === 'function' ? window.formatDateBE(t.startDate) : (t.startDate || '-'))}</td>
+                    <td class="text-center">${esc(typeof window.formatDateBE === 'function' ? window.formatDateBE(t.endDate) : (t.endDate || '-'))}</td>
                     <td class="text-center font-bold">${w.toFixed(2)}%</td>
                     <td>
                         <div class="prog-cell-content">
@@ -656,7 +677,7 @@ window.buildReportPayload = function (selected) {
                 scurveTableRows += `
                     <tr>
                         <td class="text-center">${idx + 1}</td>
-                        <td class="font-bold text-center">${lbl}</td>
+                        <td class="font-bold text-center">${esc(lbl)}</td>
                         <td class="text-center text-plan font-bold">${pVal !== '-' ? pVal + '%' : '-'}</td>
                         <td class="text-center text-actual font-bold">${aVal !== '-' ? aVal + '%' : '-'}</td>
                         <td class="text-center">${diffVal}</td>
@@ -835,11 +856,11 @@ window.buildReportPayload = function (selected) {
                         photoCards += `
                             <div class="gallery-print-card">
                                 <div class="gallery-print-img-wrapper">
-                                    <img src="${item.url}" onerror="this.src='mascot.jpg'" alt="${item.desc || 'ภาพความก้าวหน้า'}">
-                                    <span class="gallery-print-date-badge">${typeof window.formatDateBE === 'function' ? window.formatDateBE(item.date) : (item.date || '-')}</span>
+                                    <img src="${safeUrl(item.url) || 'mascot.jpg'}" onerror="this.src='mascot.jpg'" alt="${esc(item.desc || 'ภาพความก้าวหน้า')}">
+                                    <span class="gallery-print-date-badge">${esc(typeof window.formatDateBE === 'function' ? window.formatDateBE(item.date) : (item.date || '-'))}</span>
                                 </div>
                                 <div class="gallery-print-caption">
-                                    <strong>${item.desc || group.name}</strong>
+                                    <strong>${esc(item.desc || group.name)}</strong>
                                 </div>
                             </div>`;
                     });
@@ -848,10 +869,10 @@ window.buildReportPayload = function (selected) {
                     <div class="gallery-print-task-block">
                         <div class="gallery-print-task-header">
                             <span class="gallery-print-task-title">
-                                <i class="fa-solid fa-folder-open" style="color: #742C81; margin-right: 6px;"></i> ${group.name}
+                                <i class="fa-solid fa-folder-open" style="color: #742C81; margin-right: 6px;"></i> ${esc(group.name)}
                             </span>
                             <div class="gallery-print-task-meta">
-                                <span class="badge-task-progress">ความก้าวหน้างาน: ${group.actual}%</span>
+                                <span class="badge-task-progress">ความก้าวหน้างาน: ${esc(group.actual)}%</span>
                                 <span class="badge-photo-count">${group.photos.length} รูป</span>
                             </div>
                         </div>
@@ -869,11 +890,11 @@ window.buildReportPayload = function (selected) {
                     generalCards += `
                         <div class="gallery-print-card">
                             <div class="gallery-print-img-wrapper">
-                                <img src="${item.url}" onerror="this.src='mascot.jpg'" alt="${item.desc || 'ภาพความก้าวหน้า'}">
-                                <span class="gallery-print-date-badge">${typeof window.formatDateBE === 'function' ? window.formatDateBE(item.date) : (item.date || '-')}</span>
+                                <img src="${safeUrl(item.url) || 'mascot.jpg'}" onerror="this.src='mascot.jpg'" alt="${esc(item.desc || 'ภาพความก้าวหน้า')}">
+                                <span class="gallery-print-date-badge">${esc(typeof window.formatDateBE === 'function' ? window.formatDateBE(item.date) : (item.date || '-'))}</span>
                             </div>
                             <div class="gallery-print-caption">
-                                <strong>${item.desc || 'ภาพหน้างานทั่วไป'}</strong>
+                                <strong>${esc(item.desc || 'ภาพหน้างานทั่วไป')}</strong>
                             </div>
                         </div>`;
                 });
@@ -944,8 +965,8 @@ window.buildReportPayload = function (selected) {
                 disbRows += `
                     <tr>
                         <td class="text-center">${idx + 1}</td>
-                        <td><strong>${item.name}</strong></td>
-                        <td class="text-center"><code>${item.wbs || '-'}</code></td>
+                        <td><strong>${esc(item.name)}</strong></td>
+                        <td class="text-center"><code>${esc(item.wbs || '-')}</code></td>
                         <td class="text-right">${fmt(b)}</td>
                         <td class="text-right text-success font-bold">${fmt(tp)}</td>
                         <td class="text-right text-amber font-bold">${fmt(cmt)}</td>
@@ -955,7 +976,7 @@ window.buildReportPayload = function (selected) {
                         <td class="text-right">${fmt(ir)}</td>
                         <td class="text-right text-danger">${fmt(rm)}</td>
                         <td class="text-center font-bold">${pct}%</td>
-                        <td class="text-center"><span class="${statusClass}">${item.status || '-'}</span></td>
+                        <td class="text-center"><span class="${statusClass}">${esc(item.status || '-')}</span></td>
                     </tr>`;
             });
         } else {
@@ -1067,16 +1088,16 @@ window.buildReportPayload = function (selected) {
             ? window.getPctsSignatures()
             : { supervisor: null, contractor: null, committee: null };
 
-        const sigImgSupervisor = digitalSigs.supervisor
-            ? `<div style="height: 44px; display: flex; align-items: center; justify-content: center; margin-bottom: 2px;"><img src="${digitalSigs.supervisor}" alt="Supervisor Signature" style="max-height: 42px; max-width: 140px; object-fit: contain;"></div>`
+        const sigImgSupervisor = (digitalSigs.supervisor && safeUrl(digitalSigs.supervisor))
+            ? `<div style="height: 44px; display: flex; align-items: center; justify-content: center; margin-bottom: 2px;"><img src="${safeUrl(digitalSigs.supervisor)}" alt="Supervisor Signature" style="max-height: 42px; max-width: 140px; object-fit: contain;"></div>`
             : `<div class="sig-space"></div>`;
 
-        const sigImgContractor = digitalSigs.contractor
-            ? `<div style="height: 44px; display: flex; align-items: center; justify-content: center; margin-bottom: 2px;"><img src="${digitalSigs.contractor}" alt="Contractor Signature" style="max-height: 42px; max-width: 140px; object-fit: contain;"></div>`
+        const sigImgContractor = (digitalSigs.contractor && safeUrl(digitalSigs.contractor))
+            ? `<div style="height: 44px; display: flex; align-items: center; justify-content: center; margin-bottom: 2px;"><img src="${safeUrl(digitalSigs.contractor)}" alt="Contractor Signature" style="max-height: 42px; max-width: 140px; object-fit: contain;"></div>`
             : `<div class="sig-space"></div>`;
 
-        const sigImgCommittee = digitalSigs.committee
-            ? `<div style="height: 44px; display: flex; align-items: center; justify-content: center; margin-bottom: 2px;"><img src="${digitalSigs.committee}" alt="Committee Signature" style="max-height: 42px; max-width: 140px; object-fit: contain;"></div>`
+        const sigImgCommittee = (digitalSigs.committee && safeUrl(digitalSigs.committee))
+            ? `<div style="height: 44px; display: flex; align-items: center; justify-content: center; margin-bottom: 2px;"><img src="${safeUrl(digitalSigs.committee)}" alt="Committee Signature" style="max-height: 42px; max-width: 140px; object-fit: contain;"></div>`
             : `<div class="sig-space"></div>`;
 
         printContent += `
@@ -1090,25 +1111,25 @@ window.buildReportPayload = function (selected) {
                     <div class="sig-title">ผู้ควบคุมงาน</div>
                     ${sigImgSupervisor}
                     <div class="sig-dots">..................................................................</div>
-                    <div class="sig-name">( ${p.supervisor || '......................................................'} )</div>
+                    <div class="sig-name">( ${esc(p.supervisor || '......................................................')} )</div>
                     <div class="sig-position">ผู้ควบคุมงาน การไฟฟ้าส่วนภูมิภาค</div>
-                    <div class="sig-date">${digitalSigs.supervisor ? `วันที่ ${today}` : 'วันที่ ......... / ......... / .................'}</div>
+                    <div class="sig-date">${digitalSigs.supervisor ? `วันที่ ${esc(today)}` : 'วันที่ ......... / ......... / .................'}</div>
                 </div>
                 <div class="signature-card">
                     <div class="sig-title">${p.type === 'ดำเนินการเอง' ? 'หัวหน้าชุดงาน / ผู้ปฏิบัติงาน' : 'ผู้รับจ้าง / ผู้แทนผู้รับจ้าง'}</div>
                     ${sigImgContractor}
                     <div class="sig-dots">..................................................................</div>
-                    <div class="sig-name">( ${p.contractor || '......................................................'} )</div>
+                    <div class="sig-name">( ${esc(p.contractor || '......................................................')} )</div>
                     <div class="sig-position">${p.type === 'ดำเนินการเอง' ? 'การไฟฟ้าส่วนภูมิภาค' : 'ผู้รับจ้างตามสัญญา'}</div>
-                    <div class="sig-date">${digitalSigs.contractor ? `วันที่ ${today}` : 'วันที่ ......... / ......... / .................'}</div>
+                    <div class="sig-date">${digitalSigs.contractor ? `วันที่ ${esc(today)}` : 'วันที่ ......... / ......... / .................'}</div>
                 </div>
                 <div class="signature-card">
                     <div class="sig-title">ประธานกรรมการตรวจรับพัสดุ</div>
                     ${sigImgCommittee}
                     <div class="sig-dots">..................................................................</div>
-                    <div class="sig-name">( ${p.committee1 || p.committee || '......................................................'} )</div>
+                    <div class="sig-name">( ${esc(p.committee1 || p.committee || '......................................................')} )</div>
                     <div class="sig-position">ประธานกรรมการตรวจรับพัสดุ</div>
-                    <div class="sig-date">${digitalSigs.committee ? `วันที่ ${today}` : 'วันที่ ......... / ......... / .................'}</div>
+                    <div class="sig-date">${digitalSigs.committee ? `วันที่ ${esc(today)}` : 'วันที่ ......... / ......... / .................'}</div>
                 </div>
             </div>
         </div>`;
@@ -1912,15 +1933,15 @@ window.buildReportPayload = function (selected) {
                     <i class="fa-solid fa-bolt"></i>
                 </div>
                 <div class="report-title-block">
-                    <h1>${p.name}</h1>
+                    <h1>${esc(p.name)}</h1>
                     <div class="doc-subtitle">แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า กองก่อสร้างระบบไฟฟ้าและงานโยธา ฝ่ายวิศวกรรมและบริการ &bull; การไฟฟ้าส่วนภูมิภาค เขต 3 (ภาคกลาง) จังหวัดนครปฐม</div>
-                    <div class="doc-subtitle" style="margin-top:2px;font-size:11px;opacity:0.85;">รายงานติดตามและประเมินผลความก้าวหน้าโครงการก่อสร้าง &bull; ข้อมูล ณ วันที่ ${today}</div>
+                    <div class="doc-subtitle" style="margin-top:2px;font-size:11px;opacity:0.85;">รายงานติดตามและประเมินผลความก้าวหน้าโครงการก่อสร้าง &bull; ข้อมูล ณ วันที่ ${esc(today)}</div>
                 </div>
             </div>
             <div class="report-header-right">
                 <div class="brand-pcts">PCTS</div>
                 <div class="brand-sub">PEA Construction Tracking System</div>
-                <span class="report-meta-tag">พิมพ์เมื่อ: ${printTimestamp}</span>
+                <span class="report-meta-tag">พิมพ์เมื่อ: ${esc(printTimestamp)}</span>
             </div>
         </div>
 
@@ -1929,7 +1950,7 @@ window.buildReportPayload = function (selected) {
         <!-- Footer -->
         <div class="report-footer">
             <span>แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า กองก่อสร้างระบบไฟฟ้าและงานโยธา ฝ่ายวิศวกรรมและบริการ กฟก.3 (PCTS)</span>
-            <span>เอกสารนี้สร้างขึ้นโดยระบบอัตโนมัติ &bull; วันที่ ${today}</span>
+            <span>เอกสารนี้สร้างขึ้นโดยระบบอัตโนมัติ &bull; วันที่ ${esc(today)}</span>
         </div>
     `;
 
@@ -1939,7 +1960,7 @@ window.buildReportPayload = function (selected) {
 <html lang="th">
 <head>
     <meta charset="UTF-8">
-    <title>รายงานความก้าวหน้าโครงการ - ${p.name}</title>
+    <title>รายงานความก้าวหน้าโครงการ - ${esc(p.name)}</title>
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/frappe-gantt/0.6.1/frappe-gantt.css">
@@ -1952,7 +1973,7 @@ window.buildReportPayload = function (selected) {
     <div class="print-action-bar">
         <div class="print-action-info">
             <strong><i class="fa-solid fa-file-lines"></i> รายงานความก้าวหน้าโครงการก่อสร้าง (PCTS)</strong>
-            <span>${p.name}</span>
+            <span>${esc(p.name)}</span>
         </div>
         <div class="print-action-buttons">
             <button class="btn-print-action btn-print-confirm" onclick="window.print()">

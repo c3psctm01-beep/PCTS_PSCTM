@@ -8,8 +8,8 @@
 (function () {
     'use strict';
 
-    const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-    const INVALID_OR_LEGACY_MODELS = ['gemini-3.6-flash', 'gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-pro'];
+    const DEFAULT_GEMINI_MODEL = 'gemini-3-flash-preview';
+    const INVALID_OR_LEGACY_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-3.6-flash', 'gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-pro'];
 
     function escapeHtmlSafe(str) {
         if (!str) return '';

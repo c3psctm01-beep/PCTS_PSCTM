@@ -1,3 +1,23 @@
+// Global XSS-safe HTML & URL escaping helpers
+window.escapeHtml = window.escapeHtml || function (str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+};
+window.sanitizeUrl = window.sanitizeUrl || function (url) {
+    if (!url || typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    if (/^(https?:\/\/|data:image\/|\.?\/|[a-zA-Z0-9_\-]+[/\.])/i.test(trimmed)) {
+        return trimmed.replace(/["'<>]/g, '');
+    }
+    return '';
+};
+const escHtml = window.escapeHtml;
+
 // Default Data
 const defaultProjects = [
     {
@@ -1458,6 +1478,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             const mascot = document.querySelector('.mascot-widget');
             if (targetId === 'manual-view') {
                 if (mascot) mascot.style.display = 'none';
+                if (typeof window.ensureManualLoaded === 'function') {
+                    window.ensureManualLoaded();
+                }
             } else {
                 if (mascot) mascot.style.display = 'flex';
             }
@@ -1935,16 +1958,25 @@ document.addEventListener('DOMContentLoaded', async () => {
         window.mobileReportPhotos.forEach((item, idx) => {
             const card = document.createElement('div');
             card.className = 'photo-queue-card';
+            const safeImgUrl = window.sanitizeUrl(item.dataUrl);
+            const safeUploader = escHtml(item.uploaderName || '');
+            const safeEmpId = escHtml(item.uploaderEmpId || '');
             card.innerHTML = `
-                <img src="${item.dataUrl}" class="photo-queue-img" alt="ภาพที่ ${idx + 1}" onclick="openImageModal('${item.dataUrl}', '${item.uploaderName} - ภาพที่ ${idx + 1}')" style="cursor: pointer;" title="คลิกเพื่อดูภาพขนาดเต็ม (ไม่ตัดขอบ)">
+                <img src="${safeImgUrl}" class="photo-queue-img" alt="ภาพที่ ${idx + 1}" style="cursor: pointer;" title="คลิกเพื่อดูภาพขนาดเต็ม (ไม่ตัดขอบ)">
                 <span class="photo-queue-badge">ภาพที่ ${idx + 1}</span>
                 <button type="button" class="photo-queue-del-btn" onclick="removePhotoFromQueue(${idx})" title="ลบภาพนี้">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
-                <div class="photo-queue-wm-tag" title="ผู้ตรวจ: ${item.uploaderName} (${item.uploaderEmpId})">
-                    <i class="fa-solid fa-stamp"></i> PEA: ${item.uploaderName}
+                <div class="photo-queue-wm-tag" title="ผู้ตรวจ: ${safeUploader} (${safeEmpId})">
+                    <i class="fa-solid fa-stamp"></i> PEA: ${safeUploader}
                 </div>
             `;
+            const imgEl = card.querySelector('.photo-queue-img');
+            if (imgEl) {
+                imgEl.addEventListener('click', () => {
+                    window.openImageModal(item.dataUrl, `${item.uploaderName || ''} - ภาพที่ ${idx + 1}`);
+                });
+            }
             previewArea.appendChild(card);
         });
     };
@@ -3318,9 +3350,17 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             const wtInfo = window.getWorkTypeBadgeInfo(p.workType || window.inferProjectWorkType(p));
+            const safeWtLabel = escHtml(wtInfo.label);
+            const safeProjType = escHtml(projectType);
+            const safeProjStatus = escHtml(p.status);
+            const safeProjName = escHtml(p.name);
+            const safeContractor = escHtml(p.contractor || '-');
+            const safeSupervisor = escHtml(p.supervisor || '-');
+            const safeDuration = escHtml(durationText);
+            const safeProjId = escHtml(p.id);
             const workTypeBadgeHtml = `
-                <span class="project-worktype-badge ${wtInfo.badgeClass}" title="ประเภทของงาน: ${wtInfo.label}">
-                    <i class="${wtInfo.icon}"></i> ${wtInfo.label}
+                <span class="project-worktype-badge ${wtInfo.badgeClass}" title="ประเภทของงาน: ${safeWtLabel}">
+                    <i class="${wtInfo.icon}"></i> ${safeWtLabel}
                 </span>
             `;
 
@@ -3333,38 +3373,38 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                             ${workTypeBadgeHtml}
                             <span class="project-type-badge ${typeClass}">
-                                <i class="${typeIcon}"></i> ${projectType}
+                                <i class="${typeIcon}"></i> ${safeProjType}
                             </span>
                             ${multiYearBadgeHtml}
                         </div>
                         <span class="project-status-pill status-badge ${statusClass}">
                             <span class="status-dot" style="background: currentColor;"></span>
-                            ${p.status}
+                            ${safeProjStatus}
                         </span>
                     </div>
                     <div class="project-card-body">
-                        <h3 class="project-card-title" onclick="viewProjectDetails('${p.id}')" title="${p.name}">
-                            ${p.name}
+                        <h3 class="project-card-title" onclick="viewProjectDetails('${safeProjId}')" title="${safeProjName}">
+                            ${safeProjName}
                         </h3>
                         <div class="project-meta-grid">
                             <div class="meta-item">
                                 <span class="meta-item-label"><i class="fa-solid fa-building"></i> ผู้รับเหมา</span>
-                                <span class="meta-item-value" title="${p.contractor || '-'}">${p.contractor || '-'}</span>
+                                <span class="meta-item-value" title="${safeContractor}">${safeContractor}</span>
                             </div>
                             <div class="meta-item">
                                 <span class="meta-item-label"><i class="fa-solid fa-user-tie"></i> ผู้ควบคุมงาน</span>
-                                <span class="meta-item-value" title="${p.supervisor || '-'}">${p.supervisor || '-'}</span>
+                                <span class="meta-item-value" title="${safeSupervisor}">${safeSupervisor}</span>
                             </div>
                             <div class="meta-item" style="grid-column: span 2;">
                                 <span class="meta-item-label"><i class="fa-regular fa-calendar"></i> ระยะเวลา</span>
-                                <span class="meta-item-value">${durationText}</span>
+                                <span class="meta-item-value">${safeDuration}</span>
                             </div>
                         </div>
                         <div class="card-progress-section">
                             <div class="card-progress-header">
                                 <span class="progress-title">ความก้าวหน้าโครงการ</span>
                                 <span class="variance-badge ${varianceClass}">
-                                    <i class="${varianceIcon}"></i> ${varianceText}
+                                    <i class="${varianceIcon}"></i> ${escHtml(varianceText)}
                                 </span>
                             </div>
                             <div class="card-dual-progress" title="แผนงาน: ${p.plan}% | ผลงานจริง: ${p.actual}%">
@@ -3381,7 +3421,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                                         <span class="card-disb-stat"><i class="fa-solid fa-coins" style="color:#10b981;"></i> เบิกจ่าย: <strong>${disbPct}%</strong></span>
                                         ${planCompareTag}
                                     </div>
-                                    <span class="card-disb-budget">${budgetFormatted !== '-' ? budgetFormatted + ' บาท' : 'ไม่มีข้อมูลงบ'}</span>
+                                    <span class="card-disb-budget">${budgetFormatted !== '-' ? escHtml(budgetFormatted) + ' บาท' : 'ไม่มีข้อมูลงบ'}</span>
                                 </div>
                                 <div class="card-disb-track">
                                     <div class="card-disb-fill" style="width: ${Math.min(100, parseFloat(disbPct) || 0)}%;"></div>
@@ -3394,7 +3434,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             <span><i class="fa-solid fa-list-check"></i> ${taskCount} งาน</span>
                             <span><i class="fa-regular fa-images"></i> ${photoCount} รูป</span>
                         </div>
-                        <button class="btn-card-details" onclick="viewProjectDetails('${p.id}')">
+                        <button class="btn-card-details" onclick="viewProjectDetails('${safeProjId}')">
                             ดูรายละเอียด <i class="fa-solid fa-arrow-right"></i>
                         </button>
                     </div>
@@ -3412,17 +3452,17 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const tr = document.createElement('tr');
                 const tableTypeClass = projectType === 'ดำเนินการเอง' ? 'color: #2980b9; font-weight: 600;' : 'color: #e67e22; font-weight: 600;';
                 tr.innerHTML = `
-                    <td onclick="viewProjectDetails('${p.id}')" style="cursor: pointer;" title="คลิกเพื่อดูรายละเอียดโครงการ">
-                        <strong style="color: var(--pea-purple); cursor: pointer;">${p.name}</strong>
+                    <td onclick="viewProjectDetails('${safeProjId}')" style="cursor: pointer;" title="คลิกเพื่อดูรายละเอียดโครงการ">
+                        <strong style="color: var(--pea-purple); cursor: pointer;">${safeProjName}</strong>
                         <div style="margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; align-items: center;">
                             ${workTypeBadgeHtml}
                             ${multiYearBadgeHtml}
                         </div>
                     </td>
-                    <td><span style="${tableTypeClass}">${projectType}</span></td>
-                    <td>${p.contractor}</td>
-                    <td>${p.supervisor || '-'}</td>
-                    <td><span class="status-badge ${statusClass}">${p.status}</span></td>
+                    <td><span style="${tableTypeClass}">${safeProjType}</span></td>
+                    <td>${safeContractor}</td>
+                    <td>${safeSupervisor}</td>
+                    <td><span class="status-badge ${statusClass}">${safeProjStatus}</span></td>
                     <td style="min-width: 180px;">
                         <div style="display:flex; justify-content: space-between; font-size: 12px; margin-bottom: 2px;">
                             <span style="color: #7f8c8d;">แผน: ${p.plan}%</span>
@@ -3440,7 +3480,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             <div class="progress-bar-actual" style="width: ${disbPct}%; background-color: #2ecc71;"></div>
                         </div>
                     </td>
-                    <td><button class="btn btn-secondary" style="padding: 5px 10px; font-size: 12px;" onclick="viewProjectDetails('${p.id}')">ดูรายละเอียด</button></td>
+                    <td><button class="btn btn-secondary" style="padding: 5px 10px; font-size: 12px;" onclick="viewProjectDetails('${safeProjId}')">ดูรายละเอียด</button></td>
                 `;
                 dashboardTbody.appendChild(tr);
             }
@@ -3463,25 +3503,31 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const typeClass = projectType === 'ดำเนินการเอง' ? 'color: #2980b9; font-weight: 600;' : 'color: #e67e22; font-weight: 600;';
                 const pYears = window.getProjectActiveYears(p);
                 const yearLabel = pYears.length > 1 ? `งานข้ามปี ${pYears[0]}-${pYears[pYears.length - 1]}` : `ปี ${pYears[0]}`;
-                const yearChip = `<span class="badge-multi-year ${pYears.length > 1 ? 'badge-multi-year-ongoing' : ''}" style="margin-top: 3px;"><i class="fa-solid fa-calendar-days"></i> ${yearLabel}</span>`;
+                const yearChip = `<span class="badge-multi-year ${pYears.length > 1 ? 'badge-multi-year-ongoing' : ''}" style="margin-top: 3px;"><i class="fa-solid fa-calendar-days"></i> ${escHtml(yearLabel)}</span>`;
                 const wtInfoAdmin = window.getWorkTypeBadgeInfo(p.workType || window.inferProjectWorkType(p));
-                const adminWorkTypeBadge = `<span class="project-worktype-badge ${wtInfoAdmin.badgeClass}" style="margin-top: 3px;"><i class="${wtInfoAdmin.icon}"></i> ${wtInfoAdmin.label}</span>`;
+                const adminWorkTypeBadge = `<span class="project-worktype-badge ${wtInfoAdmin.badgeClass}" style="margin-top: 3px;"><i class="${wtInfoAdmin.icon}"></i> ${escHtml(wtInfoAdmin.label)}</span>`;
+                const safeAdmId = escHtml(p.id);
+                const safeAdmName = escHtml(p.name);
+                const safeAdmType = escHtml(projectType);
+                const safeAdmContractor = escHtml(p.contractor || '-');
+                const safeAdmSupervisor = escHtml(p.supervisor || '-');
+                const safeAdmStatus = escHtml(p.status);
                 tr.innerHTML = `
-                    <td onclick="viewProjectDetails('${p.id}')" style="cursor: pointer;" title="คลิกเพื่อดูรายละเอียดโครงการ">
-                        <strong style="color: var(--pea-purple);">${p.name}</strong>
+                    <td onclick="viewProjectDetails('${safeAdmId}')" style="cursor: pointer;" title="คลิกเพื่อดูรายละเอียดโครงการ">
+                        <strong style="color: var(--pea-purple);">${safeAdmName}</strong>
                         <div style="margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; align-items: center;">
                             ${adminWorkTypeBadge}
                             ${yearChip}
                         </div>
                     </td>
-                    <td><span style="${typeClass}">${projectType}</span></td>
-                    <td>${p.contractor}</td>
-                    <td>${p.supervisor || '-'}</td>
-                    <td><span class="status-badge ${statusClass}">${p.status}</span></td>
+                    <td><span style="${typeClass}">${safeAdmType}</span></td>
+                    <td>${safeAdmContractor}</td>
+                    <td>${safeAdmSupervisor}</td>
+                    <td><span class="status-badge ${statusClass}">${safeAdmStatus}</span></td>
                     <td style="white-space: nowrap;">
-                        <button class="btn btn-outline" style="padding: 5px 10px; font-size: 12px; margin-right: 5px; color: var(--pea-purple); border: 1px solid var(--pea-purple);" onclick="viewProjectDetails('${p.id}')" title="ดูรายละเอียดโครงการ"><i class="fa-solid fa-eye"></i> ดูรายละเอียด</button>
-                        <button class="btn btn-secondary" style="padding: 5px 10px; font-size: 12px; margin-right: 5px;" onclick="openProjectModal(${p.id})" title="แก้ไขโครงการ"><i class="fa-solid fa-edit"></i></button>
-                        <button class="btn btn-primary" style="padding: 5px 10px; font-size: 12px; background-color: #E74C3C;" onclick="deleteProject(${p.id})" title="ลบโครงการ"><i class="fa-solid fa-trash"></i></button>
+                        <button class="btn btn-outline" style="padding: 5px 10px; font-size: 12px; margin-right: 5px; color: var(--pea-purple); border: 1px solid var(--pea-purple);" onclick="viewProjectDetails('${safeAdmId}')" title="ดูรายละเอียดโครงการ"><i class="fa-solid fa-eye"></i> ดูรายละเอียด</button>
+                        <button class="btn btn-secondary" style="padding: 5px 10px; font-size: 12px; margin-right: 5px;" onclick="openProjectModal(${Number(p.id) || `'${safeAdmId}'`})" title="แก้ไขโครงการ"><i class="fa-solid fa-edit"></i></button>
+                        <button class="btn btn-primary" style="padding: 5px 10px; font-size: 12px; background-color: #E74C3C;" onclick="deleteProject(${Number(p.id) || `'${safeAdmId}'`})" title="ลบโครงการ"><i class="fa-solid fa-trash"></i></button>
                     </td>
                 `;
                 adminTbody.appendChild(tr);
@@ -4128,15 +4174,15 @@ window.viewProjectDetails = function (projectId) {
         badgesEl.innerHTML = `
             <span class="header-badge status-pill" style="background:${sColor.bg}; color:${sColor.color}; border: 1px solid ${sColor.color}40;">
                 <span class="status-dot-pulse" style="background:${sColor.color};"></span>
-                <span>${p.status}</span>
+                <span>${escHtml(p.status)}</span>
             </span>
             <span class="header-badge worktype-pill" style="background:${wtInfo.bg}; color:${wtInfo.color}; border: 1px solid ${wtInfo.border};">
                 <i class="${wtInfo.icon}"></i>
-                <span>${wtInfo.label}</span>
+                <span>${escHtml(wtInfo.label)}</span>
             </span>
             <span class="header-badge contract-type-pill" style="${typeBadgeStyle}">
                 <i class="fa-solid fa-file-contract"></i>
-                <span>${contractType}</span>
+                <span>${escHtml(contractType)}</span>
             </span>
         `;
     }
@@ -4148,14 +4194,18 @@ window.viewProjectDetails = function (projectId) {
         const rawDurationDetail = p.duration && p.duration !== '-' ? p.duration : (p.startDate && p.endDate ? `${p.startDate} ถึง ${p.endDate}` : '-');
         const durationFormatted = typeof window.formatTextDatesBE === 'function' ? window.formatTextDatesBE(rawDurationDetail) : rawDurationDetail;
 
+        const safeSup = escHtml(p.supervisor || '-');
+        const safeCon = escHtml(p.contractor || '-');
+        const safeCom = escHtml(committeeFormatted);
+        const safeDur = escHtml(durationFormatted);
         metaGridEl.innerHTML = `
             <div class="meta-card">
                 <div class="meta-card-label">
                     <i class="fa-solid fa-user-tie"></i>
                     <span>ผู้ควบคุมงาน</span>
                 </div>
-                <div class="meta-card-value" title="${p.supervisor || '-'}">
-                    ${p.supervisor || '-'}
+                <div class="meta-card-value" title="${safeSup}">
+                    ${safeSup}
                 </div>
             </div>
             <div class="meta-card">
@@ -4163,8 +4213,8 @@ window.viewProjectDetails = function (projectId) {
                     <i class="fa-solid fa-building"></i>
                     <span>ผู้รับเหมา</span>
                 </div>
-                <div class="meta-card-value" title="${p.contractor || '-'}">
-                    ${p.contractor || '-'}
+                <div class="meta-card-value" title="${safeCon}">
+                    ${safeCon}
                 </div>
             </div>
             <div class="meta-card">
@@ -4172,8 +4222,8 @@ window.viewProjectDetails = function (projectId) {
                     <i class="fa-solid fa-users"></i>
                     <span>คณะกรรมการตรวจรับ</span>
                 </div>
-                <div class="meta-card-value" title="${committeeFormatted}">
-                    ${committeeFormatted}
+                <div class="meta-card-value" title="${safeCom}">
+                    ${safeCom}
                 </div>
             </div>
             <div class="meta-card">
@@ -4181,8 +4231,8 @@ window.viewProjectDetails = function (projectId) {
                     <i class="fa-regular fa-calendar-days"></i>
                     <span>ระยะเวลาดำเนินงาน</span>
                 </div>
-                <div class="meta-card-value" title="${durationFormatted}">
-                    ${durationFormatted}
+                <div class="meta-card-value" title="${safeDur}">
+                    ${safeDur}
                 </div>
             </div>
         `;
@@ -4204,13 +4254,13 @@ window.viewProjectDetails = function (projectId) {
     const infoEl = document.getElementById('detailProjectInfo');
     if (infoEl) {
         infoEl.innerHTML = `
-            <span class="detail-info-item worktype-chip">${wtInfo.label}</span>
-            <span class="detail-info-item">${p.type || 'จ้างเหมา'}</span>
-            <span class="detail-info-item">${p.contractor || '-'}</span>
-            <span class="detail-info-item">${p.supervisor || '-'}</span>
-            <span class="detail-info-item">${p.committee || '-'}</span>
-            <span class="detail-info-item">${p.duration || '-'}</span>
-            <span class="detail-info-item status-chip">${p.status}</span>
+            <span class="detail-info-item worktype-chip">${escHtml(wtInfo.label)}</span>
+            <span class="detail-info-item">${escHtml(p.type || 'จ้างเหมา')}</span>
+            <span class="detail-info-item">${escHtml(p.contractor || '-')}</span>
+            <span class="detail-info-item">${escHtml(p.supervisor || '-')}</span>
+            <span class="detail-info-item">${escHtml(p.committee || '-')}</span>
+            <span class="detail-info-item">${escHtml(p.duration || '-')}</span>
+            <span class="detail-info-item status-chip">${escHtml(p.status)}</span>
         `;
     }
 
@@ -4224,13 +4274,13 @@ window.viewProjectDetails = function (projectId) {
                 const endTxt = typeof window.formatDateBE === 'function' ? window.formatDateBE(t.endDate) : (t.endDate || '-');
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
-                    <td><strong>${t.name}</strong>${t.description ? `<br><span style="font-size: 12px; color: #7f8c8d;">${t.description}</span>` : ''}</td>
-                    <td>${startTxt} ถึง ${endTxt}</td>
-                    <td>${t.weight}%</td>
+                    <td><strong>${escHtml(t.name)}</strong>${t.description ? `<br><span style="font-size: 12px; color: #7f8c8d;">${escHtml(t.description)}</span>` : ''}</td>
+                    <td>${escHtml(startTxt)} ถึง ${escHtml(endTxt)}</td>
+                    <td>${escHtml(t.weight)}%</td>
                     <td>
-                        <div style="font-size: 12px; margin-bottom: 3px;">${t.actual}%</div>
+                        <div style="font-size: 12px; margin-bottom: 3px;">${escHtml(t.actual)}%</div>
                         <div class="progress-bar-container" style="height: 6px;">
-                            <div class="progress-bar-actual" style="width: ${t.actual}%;"></div>
+                            <div class="progress-bar-actual" style="width: ${Math.min(100, Math.max(0, parseFloat(t.actual) || 0))}%;"></div>
                         </div>
                     </td>
                 `;
@@ -4515,11 +4565,11 @@ window.renderGalleryTab = function (p, selectedTaskId = 'all') {
         let opts = `<option value="all" ${selectedTaskId === 'all' ? 'selected' : ''}>แสดงทุกแผนงานย่อย (${projGallery.length} ภาพ)</option>`;
         taskMap.forEach(grp => {
             if (grp.photos.length > 0) {
-                opts += `<option value="${grp.taskId}" ${String(selectedTaskId) === String(grp.taskId) ? 'selected' : ''}>${grp.taskName} (${grp.photos.length} ภาพ)</option>`;
+                opts += `<option value="${escHtml(grp.taskId)}" ${String(selectedTaskId) === String(grp.taskId) ? 'selected' : ''}>${escHtml(grp.taskName)} (${grp.photos.length} ภาพ)</option>`;
             }
         });
         if (generalBucket.photos.length > 0) {
-            opts += `<option value="0" ${String(selectedTaskId) === '0' ? 'selected' : ''}>${generalBucket.taskName} (${generalBucket.photos.length} ภาพ)</option>`;
+            opts += `<option value="0" ${String(selectedTaskId) === '0' ? 'selected' : ''}>${escHtml(generalBucket.taskName)} (${generalBucket.photos.length} ภาพ)</option>`;
         }
         filterSelect.innerHTML = opts;
     }
@@ -4580,24 +4630,32 @@ window.renderGalleryTab = function (p, selectedTaskId = 'all') {
             const uploaderLabel = hasUploader
                 ? `${uploaderName || 'ผู้ตรวจงาน'} (รหัส: ${uploaderEmp || '-'}) • ${uploaderPos || '-'}`
                 : '';
-            const captionAttr = escapeHtmlForReport(`${item.desc || 'ภาพความก้าวหน้า'}${uploaderLabel ? ' — 👤 ' + uploaderLabel : ''}`);
+            const safeUrl = window.sanitizeUrl(item.url) || 'mascot.jpg';
+            const safeDesc = escHtml(item.desc || 'ไม่มีคำบรรยาย');
+            const safeDescAttr = escHtml(item.desc || 'ภาพความก้าวหน้า');
+            const safeGrpName = escHtml(grp.taskName);
+            const safeUpName = escHtml(uploaderName || 'ผู้ตรวจงาน');
+            const safeUpEmp = escHtml(uploaderEmp || '-');
+            const safeUpPos = escHtml(uploaderPos || '-');
+            const safeDateTxt = escHtml(typeof window.formatDateBE === 'function' ? window.formatDateBE(item.date) : (item.date || '-'));
+            const plainCaption = `${item.desc || 'ภาพความก้าวหน้า'}${uploaderLabel ? ' — 👤 ' + uploaderLabel : ''}`;
 
             photosHTML += `
                 <div class="gallery-card">
                     ${deleteBtnHTML}
-                    <div class="gallery-card-img-wrapper" onclick="openImageModal('${item.url}', '${captionAttr}')">
-                        <img src="${item.url}" alt="${item.desc || 'progress photo'}" loading="lazy" onerror="this.src='mascot.jpg'">
+                    <div class="gallery-card-img-wrapper" data-photo-url="${escHtml(safeUrl)}" data-photo-caption="${escHtml(plainCaption)}">
+                        <img src="${safeUrl}" alt="${safeDescAttr}" loading="lazy" onerror="this.src='mascot.jpg'">
                         <div class="gallery-card-date-badge">
-                            <i class="fa-regular fa-calendar"></i> ${typeof window.formatDateBE === 'function' ? window.formatDateBE(item.date) : (item.date || '-')}
+                            <i class="fa-regular fa-calendar"></i> ${safeDateTxt}
                         </div>
                     </div>
                     <div class="gallery-card-body">
-                        <p class="gallery-card-desc" title="${item.desc || '-'}">${item.desc || 'ไม่มีคำบรรยาย'}</p>
+                        <p class="gallery-card-desc" title="${safeDescAttr}">${safeDesc}</p>
                         <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px;">
-                            <span class="gallery-card-task-tag"><i class="fa-solid fa-tag"></i> ${grp.taskName}</span>
+                            <span class="gallery-card-task-tag"><i class="fa-solid fa-tag"></i> ${safeGrpName}</span>
                             ${hasUploader ? `
-                                <span class="gallery-card-uploader-tag" title="ผู้ตรวจงาน: ${uploaderName || '-'} | รหัส: ${uploaderEmp || '-'} | ตำแหน่ง: ${uploaderPos || '-'}">
-                                    <i class="fa-solid fa-id-badge" style="color: var(--pea-purple);"></i> ${uploaderName || 'ผู้ตรวจงาน'} (${uploaderEmp || '-'})
+                                <span class="gallery-card-uploader-tag" title="ผู้ตรวจงาน: ${safeUpName} | รหัส: ${safeUpEmp} | ตำแหน่ง: ${safeUpPos}">
+                                    <i class="fa-solid fa-id-badge" style="color: var(--pea-purple);"></i> ${safeUpName} (${safeUpEmp})
                                 </span>
                             ` : ''}
                         </div>
@@ -4610,7 +4668,7 @@ window.renderGalleryTab = function (p, selectedTaskId = 'all') {
             <div class="gallery-task-header">
                 <div class="gallery-task-title">
                     <i class="fa-solid fa-layer-group" style="color: var(--pea-purple);"></i>
-                    <span>${grp.taskName}</span>
+                    <span>${escHtml(grp.taskName)}</span>
                 </div>
                 <div class="gallery-task-meta">
                     ${progressBadgeHTML}
@@ -4623,6 +4681,11 @@ window.renderGalleryTab = function (p, selectedTaskId = 'all') {
                 ${photosHTML}
             </div>
         `;
+        sec.querySelectorAll('.gallery-card-img-wrapper').forEach(wrap => {
+            wrap.addEventListener('click', () => {
+                window.openImageModal(wrap.getAttribute('data-photo-url') || '', wrap.getAttribute('data-photo-caption') || '');
+            });
+        });
         container.appendChild(sec);
     });
 };
@@ -4656,7 +4719,7 @@ window.openEditGalleryModal = function (projectId, photoIndex) {
                 } else if (!photo.taskId && photo.desc && photo.desc.toLowerCase().includes(t.name.toLowerCase())) {
                     isSelected = true;
                 }
-                opts += `<option value="${t.id}" ${isSelected ? 'selected' : ''}>${t.id}: ${t.name} (ความก้าวหน้า ${t.actual || 0}%)</option>`;
+                opts += `<option value="${escHtml(t.id)}" ${isSelected ? 'selected' : ''}>${escHtml(t.id)}: ${escHtml(t.name)} (ความก้าวหน้า ${t.actual || 0}%)</option>`;
             });
         }
         taskSelect.innerHTML = opts;
@@ -5502,16 +5565,16 @@ function renderAdminWbsTable(projectId) {
     sortedAdminTasks.forEach(t => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
-            <td>${t.name}</td>
-            <td>${typeof window.formatDateBE === 'function' ? window.formatDateBE(t.startDate) : (t.startDate || '-')}</td>
-            <td>${typeof window.formatDateBE === 'function' ? window.formatDateBE(t.endDate) : (t.endDate || '-')}</td>
-            <td>${t.weight}%</td>
-            <td>${t.actual || 0}%</td>
+            <td>${escHtml(t.name)}</td>
+            <td>${escHtml(typeof window.formatDateBE === 'function' ? window.formatDateBE(t.startDate) : (t.startDate || '-'))}</td>
+            <td>${escHtml(typeof window.formatDateBE === 'function' ? window.formatDateBE(t.endDate) : (t.endDate || '-'))}</td>
+            <td>${escHtml(t.weight)}%</td>
+            <td>${escHtml(t.actual || 0)}%</td>
             <td style="display:flex; gap:5px;">
-                <button class="btn btn-secondary" style="color:var(--primary-color); padding: 5px 10px;" onclick="editWbsTask(${p.id}, ${t.id})">
+                <button class="btn btn-secondary" style="color:var(--primary-color); padding: 5px 10px;" onclick="editWbsTask(${Number(p.id) || `'${escHtml(p.id)}'`}, ${Number(t.id) || `'${escHtml(t.id)}'`})">
                     <i class="fa-solid fa-pen-to-square"></i>
                 </button>
-                <button class="btn btn-secondary" style="color:var(--danger-color); padding: 5px 10px;" onclick="deleteWbsTask(${p.id}, ${t.id})">
+                <button class="btn btn-secondary" style="color:var(--danger-color); padding: 5px 10px;" onclick="deleteWbsTask(${Number(p.id) || `'${escHtml(p.id)}'`}, ${Number(t.id) || `'${escHtml(t.id)}'`})">
                     <i class="fa-solid fa-trash"></i>
                 </button>
             </td>
@@ -6538,8 +6601,8 @@ window.renderAppNotifications = function () {
             item.style.backgroundColor = n.read ? '#fff' : '#fef9e7';
             item.style.cursor = 'pointer';
             item.innerHTML = `
-                <div style="color: ${n.type === 'danger' ? '#e74c3c' : '#27ae60'}">${n.msg}</div>
-                <div style="font-size: 11px; color: #999; margin-top: 5px;">${typeof window.formatDateTimeBE === 'function' ? window.formatDateTimeBE(n.date) : new Date(n.date).toLocaleString('th-TH')}</div>
+                <div style="color: ${n.type === 'danger' ? '#e74c3c' : '#27ae60'}">${escHtml(n.msg)}</div>
+                <div style="font-size: 11px; color: #999; margin-top: 5px;">${escHtml(typeof window.formatDateTimeBE === 'function' ? window.formatDateTimeBE(n.date) : new Date(n.date).toLocaleString('th-TH'))}</div>
             `;
             item.onclick = (e) => {
                 e.stopPropagation();
@@ -6669,9 +6732,64 @@ window.openProjectTab = function (evt, tabName) {
     }
 };
 
-// --- User Manual Tabs & A4 Document Engine ---
+// --- User Manual Lazy Loader, Tabs & A4 Document Engine ---
 window.currentManualTab = 'mCoverPage';
-window.openManualTab = function (evt, tabId) {
+window._pctsManualLoadPromise = null;
+
+window.ensureManualLoaded = function () {
+    const mount = document.getElementById('manualLazyMount');
+    if (!mount || mount.getAttribute('data-loaded') === 'true') {
+        return Promise.resolve(true);
+    }
+    if (window._pctsManualLoadPromise) {
+        return window._pctsManualLoadPromise;
+    }
+
+    // 1. Lazy-load dedicated manual.css stylesheet once
+    const cssPromise = new Promise((resolve) => {
+        if (document.getElementById('pctsManualStylesheet')) {
+            resolve();
+            return;
+        }
+        const link = document.createElement('link');
+        link.id = 'pctsManualStylesheet';
+        link.rel = 'stylesheet';
+        link.href = 'manual.css?v=1';
+        link.onload = () => resolve();
+        link.onerror = () => resolve();
+        document.head.appendChild(link);
+    });
+
+    // 2. Lazy-load manual-content.html once
+    const htmlPromise = fetch('manual-content.html?v=1', { cache: 'no-cache' })
+        .then((res) => {
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return res.text();
+        })
+        .then((html) => {
+            mount.innerHTML = html;
+            mount.setAttribute('data-loaded', 'true');
+            return true;
+        })
+        .catch((err) => {
+            console.error('[Manual] Lazy load error:', err);
+            window._pctsManualLoadPromise = null;
+            mount.innerHTML = `
+                <div class="card" style="padding: 36px 24px; text-align: center; color: var(--text-secondary);">
+                    <i class="fa-solid fa-triangle-exclamation" style="font-size: 28px; color: #f59e0b; margin-bottom: 10px;"></i>
+                    <div style="font-weight: 600; margin-bottom: 8px;">ไม่สามารถโหลดคู่มือการใช้งานได้ชั่วคราว</div>
+                    <button type="button" class="btn btn-primary" onclick="window.ensureManualLoaded()">ลองโหลดใหม่อีกครั้ง</button>
+                </div>
+            `;
+            return false;
+        });
+
+    window._pctsManualLoadPromise = Promise.all([cssPromise, htmlPromise]).then(([, ok]) => ok);
+    return window._pctsManualLoadPromise;
+};
+
+window.openManualTab = async function (evt, tabId) {
+    await window.ensureManualLoaded();
     const tabs = document.querySelectorAll('.manual-tabcontent');
     const btns = document.querySelectorAll('.manual-nav-btn');
     btns.forEach(b => b.classList.remove('active'));
@@ -6709,7 +6827,8 @@ window.openManualTab = function (evt, tabId) {
     }
 };
 
-window.printManualA4 = function (mode = 'all') {
+window.printManualA4 = async function (mode = 'all') {
+    await window.ensureManualLoaded();
     // 1. Temporarily display selected chapters so printing matches user intent
     const tabs = document.querySelectorAll('.manual-tabcontent');
     const prevDisplays = [];
@@ -6887,9 +7006,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     let savedModel = localStorage.getItem('geminiModel');
-    if (!savedModel || ['gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-2.0-flash', 'gemini-2.5-flash'].includes(savedModel)) {
-        savedModel = 'gemini-3.6-flash';
-        localStorage.setItem('geminiModel', 'gemini-3.6-flash');
+    if (!savedModel || ['gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-3.6-flash'].includes(savedModel)) {
+        savedModel = 'gemini-3-flash-preview';
+        localStorage.setItem('geminiModel', 'gemini-3-flash-preview');
     }
     if (document.getElementById('geminiModelSelect')) {
         document.getElementById('geminiModelSelect').value = savedModel;
@@ -6941,10 +7060,10 @@ window.analyzeImageWithAI = async function () {
         const base64Data = window.aiBase64Image.split(',')[1];
         const mimeType = window.aiBase64Image.split(';')[0].split(':')[1];
 
-        let modelName = localStorage.getItem('geminiModel') || 'gemini-3.6-flash';
-        if (!modelName || ['gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-2.0-flash', 'gemini-2.5-flash'].includes(modelName)) {
-            modelName = 'gemini-3.6-flash';
-            localStorage.setItem('geminiModel', 'gemini-3.6-flash');
+        let modelName = localStorage.getItem('geminiModel') || 'gemini-3-flash-preview';
+        if (!modelName || ['gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-3.6-flash'].includes(modelName)) {
+            modelName = 'gemini-3-flash-preview';
+            localStorage.setItem('geminiModel', 'gemini-3-flash-preview');
         }
 
         const payload = {
@@ -7066,11 +7185,11 @@ window.openImageModal = function (url, caption = '') {
     const capEl = document.getElementById('imageViewerCaption');
     if (capEl) {
         if (caption) {
-            capEl.innerHTML = caption;
+            capEl.textContent = String(caption);
             capEl.style.display = 'block';
         } else {
             capEl.style.display = 'none';
-            capEl.innerHTML = '';
+            capEl.textContent = '';
         }
     }
     modal.style.display = 'flex';

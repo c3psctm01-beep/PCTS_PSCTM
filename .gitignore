@@ -17,3 +17,14 @@ desktop.ini
 .idea/
 *.sublime-project
 *.sublime-workspace
+
+# Environment & Secrets
+.env
+.env.*
+
+# Supabase local CLI temp metadata
+supabase/.temp/
+
+# Local user directory snapshots (managed securely via Supabase Auth & RLS)
+data/user_roles.json
+data/deleted_users.json
