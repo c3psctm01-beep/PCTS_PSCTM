@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PEA Construction Tracking System (PCTS v8.39)</title>
+    <title>PEA Construction Tracking System (PCTS v8.40)</title>
     <script>
         (function() {
             var savedTheme = localStorage.getItem('pcts_theme');
@@ -202,7 +202,7 @@
                     </button>
                 </div>
                 <div class="sidebar-version-tag">
-                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.39</span>
+                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.40</span>
                 </div>
             </div>
         </aside>
@@ -218,7 +218,7 @@
                     <div class="top-header-title">
                         <span class="header-bolt-pill"><i class="fa-solid fa-bolt"></i></span>
                         <span>PEA Construction Tracking System</span>
-                        <span class="top-header-badge">v8.39</span>
+                        <span class="top-header-badge">v8.40</span>
                         <span class="header-live-pill" title="เชื่อมต่อฐานข้อมูลเรียลไทม์"><span class="live-dot"></span> Online</span>
                         <span class="pcts-telemetry-pill" title="สัญญาณเวลาซิงค์ระบบสด (Live Telemetry)"><i class="fa-solid fa-satellite-dish"></i> <span id="pctsTelemetryClock">--:--:-- น.</span></span>
                     </div>
@@ -5416,13 +5416,13 @@
             <div class="clsd-modal-body">
                 <div style="padding: 0.85rem 1rem; border: 1px solid var(--clsd-border); border-radius: 10px; margin-bottom: 0.85rem;">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
-                        <strong>ฐานข้อมูล Cloud (เชื่อมตรงกับระบบ CLSD_SAP)</strong>
+                        <strong>ฐานข้อมูลหลัก PCTS Supabase Cloud (ตาราง clsd_projects)</strong>
                         <span class="clsd-badge badge-purple" id="clsdModalSupabaseBadge">กำลังตรวจสอบ...</span>
                     </div>
                     <div id="clsdModalSupabaseMsg" style="font-size: 0.84rem;"></div>
                 </div>
                 <div id="clsdSupabaseGuideSection" style="display: none; font-size: 0.82rem; color: var(--clsd-text-muted);">
-                    หากต้องการสร้างตาราง <code>public.projects</code> บนโปรเจกต์ Supabase ใหม่ สามารถใช้สคีมาจากระบบ CLSD_SAP ได้ทันที
+                    หากยังไม่พบตาราง <code>public.clsd_projects</code> สามารถรันไฟล์ <code>supabase/migrate_clsd_projects.sql</code> บนฐานข้อมูลหลัก PCTS ได้ทันที
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 0.65rem;">
                     <span style="font-size: 0.83rem;">ส่งข้อมูลโครงการปิดงานทั้งหมดขึ้น Cloud:</span>
@@ -5597,7 +5597,7 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=6"></script>
     <script src="realtime-sync.js?v=8"></script>
-    <script src="pwa-setup.js?v=37"></script>
+    <script src="pwa-setup.js?v=38"></script>
     <script src="contract-eot.js?v=9"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
     <script src="tower-matrix.js?v=13"></script>
@@ -5619,7 +5619,7 @@
     <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
     <script src="psctm-dashboard.js?v=37"></script>
     <!-- PCTS Pro Operational & Executive Features Engine (v8.37) -->
-    <script src="pcts-pro-features.js?v=2"></script>
+    <script src="pcts-pro-features.js?v=3"></script>
     <!-- PCTS Direct Web Construction Manager: Transmission, Substations & Smart Merge (v8.38) -->
     <script src="pcts-construction-manager.js?v=1"></script>
 
@@ -5630,10 +5630,10 @@
     <script src="disbursement.js?v=4"></script>
     <script src="ai-chat.js?v=4"></script>
     <script src="work-report.js?v=9"></script>
-    <script src="clsd-closing.js?v=12"></script>
+    <script src="clsd-closing.js?v=13"></script>
     <script src="employee-work.js?v=10"></script>
     <script src="mobile-nav.js?v=5"></script>
-    <script src="ui-futuristic.js?v=5"></script>
+    <script src="ui-futuristic.js?v=6"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {
             window.addEventListener('load', () => {

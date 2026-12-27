@@ -775,8 +775,8 @@
       });
 
       let clsdSummary = { total: 0, closedCount: 0, pendingCount: 0, deficitCount: 0 };
-      if (window.CLSDClosing && typeof window.CLSDClosing.getSummary === 'function') {
-        try { clsdSummary = window.CLSDClosing.getSummary() || clsdSummary; } catch (_) { }
+      if (window.CLSDClosing && typeof (window.CLSDClosing.getProjectsSummary || window.CLSDClosing.getSummary) === 'function') {
+        try { clsdSummary = (window.CLSDClosing.getProjectsSummary || window.CLSDClosing.getSummary)() || clsdSummary; } catch (_) { }
       }
 
       const recentLogs = PCTSAuditLog.getRecentEntries(7).slice(0, 5);

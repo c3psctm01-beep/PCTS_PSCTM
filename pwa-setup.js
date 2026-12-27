@@ -9,7 +9,7 @@
     'use strict';
 
     let deferredPrompt = null;
-    window.PCTS_APP_VERSION = 'v8.39';
+    window.PCTS_APP_VERSION = 'v8.40';
 
     function applyAppVersionToUI(verTag) {
         if (!verTag) return;

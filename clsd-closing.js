@@ -27,11 +27,15 @@ window.CLSDClosing = (function () {
   let updateTargetProjectId = null;
   let initialized = false;
 
-  // Shared Supabase Cloud Configuration (same project & table as D:\CLSD_SAP)
+  // Unified Primary PCTS Supabase Cloud Configuration (consolidated single DB + shared Auth/RLS)
   const CLSD_SUPABASE_CONFIG = {
-    url: 'https://faeuyeulhzzgflmrtvfc.supabase.co',
-    anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZhZXV5ZXVsaHp6Z2ZsbXJ0dmZjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTEyMTMxODEsImV4cCI6MjEwNjc4OTE4MX0.Y4xgOOm4sjR92nzFUME7HbmNjz4xycCrRWpjb1FTDgc',
-    table: 'projects'
+    get url() {
+      return (window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.url) || 'https://maefwoecoortrvgbpmyp.supabase.co';
+    },
+    get anonKey() {
+      return (window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.anonKey) || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1hZWZ3b2Vjb29ydHJ2Z2JwbXlwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY2MjAwMTUsImV4cCI6MjEwMjE5NjAxNX0.oPDRRSfAo93CE4vHBErcxbBItJuN2OzWQrT3Yj6zmJo';
+    },
+    table: 'clsd_projects'
   };
 
   let clsdSupabase = null;
@@ -202,11 +206,23 @@ window.CLSDClosing = (function () {
   // Supabase Cloud & Local Cache Persistence
   // --------------------------------------------------------------------------
   function initClsdSupabase() {
+    // Prefer the shared authenticated PCTS Supabase client (window.db) so JWT & RLS apply seamlessly
+    if (window.db && typeof window.db.from === 'function') {
+      clsdSupabase = window.db;
+      return clsdSupabase;
+    }
+    if (window.DashboardStorage && typeof window.DashboardStorage.getSupabase === 'function') {
+      const shared = window.DashboardStorage.getSupabase();
+      if (shared && typeof shared.from === 'function') {
+        clsdSupabase = shared;
+        return clsdSupabase;
+      }
+    }
     if (clsdSupabase) return clsdSupabase;
     if (window.supabase && typeof window.supabase.createClient === 'function') {
       try {
         clsdSupabase = window.supabase.createClient(CLSD_SUPABASE_CONFIG.url, CLSD_SUPABASE_CONFIG.anonKey, {
-          auth: { persistSession: false }
+          auth: { persistSession: true }
         });
       } catch (e) {
         console.warn('CLSD Supabase init error:', e);
@@ -217,9 +233,19 @@ window.CLSDClosing = (function () {
 
   async function supabaseRest(endpoint, options = {}) {
     const url = `${CLSD_SUPABASE_CONFIG.url.replace(/\/$/, '')}/rest/v1/${endpoint.replace(/^\//, '')}`;
+    let bearer = CLSD_SUPABASE_CONFIG.anonKey;
+    try {
+      const sb = initClsdSupabase();
+      if (sb && sb.auth && typeof sb.auth.getSession === 'function') {
+        const { data } = await sb.auth.getSession();
+        if (data && data.session && data.session.access_token) {
+          bearer = data.session.access_token;
+        }
+      }
+    } catch (_) { }
     const headers = {
       apikey: CLSD_SUPABASE_CONFIG.anonKey,
-      Authorization: `Bearer ${CLSD_SUPABASE_CONFIG.anonKey}`,
+      Authorization: `Bearer ${bearer}`,
       'Content-Type': 'application/json',
       ...(options.headers || {})
     };
@@ -266,7 +292,7 @@ window.CLSDClosing = (function () {
       } catch (_) { }
     }
     try {
-      const res = await supabaseRest('projects?select=*&order=updated_at.desc');
+      const res = await supabaseRest(`${CLSD_SUPABASE_CONFIG.table}?select=*&order=updated_at.desc`);
       if (res && res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -300,7 +326,7 @@ window.CLSDClosing = (function () {
         if (!error) return true;
       } catch (_) { }
     }
-    const res = await supabaseRest('projects', {
+    const res = await supabaseRest(CLSD_SUPABASE_CONFIG.table, {
       method: 'POST',
       headers: { Prefer: 'resolution=merge-duplicates' },
       body: JSON.stringify(row)
@@ -322,7 +348,7 @@ window.CLSDClosing = (function () {
         if (!error) return true;
       } catch (_) { }
     }
-    const res = await supabaseRest(`projects?id=eq.${encodeURIComponent(projectId)}`, {
+    const res = await supabaseRest(`${CLSD_SUPABASE_CONFIG.table}?id=eq.${encodeURIComponent(projectId)}`, {
       method: 'PATCH',
       body: JSON.stringify(patchPayload)
     });
@@ -338,7 +364,7 @@ window.CLSDClosing = (function () {
         if (!error) return true;
       } catch (_) { }
     }
-    const res = await supabaseRest(`projects?id=eq.${encodeURIComponent(projectId)}`, { method: 'DELETE' });
+    const res = await supabaseRest(`${CLSD_SUPABASE_CONFIG.table}?id=eq.${encodeURIComponent(projectId)}`, { method: 'DELETE' });
     return !!(res && res.ok);
   }
 
@@ -348,7 +374,7 @@ window.CLSDClosing = (function () {
     try {
       clsdRealtimeChannel = clsdSupabase
         .channel('pcts-clsd-projects-realtime')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, (payload) => {
+        .on('postgres_changes', { event: '*', schema: 'public', table: CLSD_SUPABASE_CONFIG.table }, (payload) => {
           if (!payload || !payload.eventType) return;
           if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
             const row = payload.new;
@@ -411,11 +437,11 @@ window.CLSDClosing = (function () {
       }
     }
     if (modalBadge) {
-      modalBadge.textContent = status === 'connected' ? 'เชื่อมต่อแล้ว (Realtime)' : (status === 'table_missing' ? 'ยังไม่พบตาราง projects' : 'โหมดออฟไลน์');
+      modalBadge.textContent = status === 'connected' ? 'เชื่อมต่อแล้ว (Unified DB)' : (status === 'table_missing' ? 'ยังไม่พบตาราง clsd_projects' : 'โหมดออฟไลน์');
     }
     if (modalMsg) {
       modalMsg.innerHTML = status === 'connected'
-        ? '<span class="text-success"><i class="fa-solid fa-circle-check"></i> เชื่อมต่อฐานข้อมูล Cloud เดียวกับระบบ CLSD_SAP เรียบร้อยแล้ว</span>'
+        ? '<span class="text-success"><i class="fa-solid fa-circle-check"></i> เชื่อมต่อฐานข้อมูลหลัก PCTS Supabase Cloud (<code>public.clsd_projects</code> + RLS) เรียบร้อยแล้ว</span>'
         : '<span class="text-warning"><i class="fa-solid fa-circle-info"></i> ระบบกำลังใช้ข้อมูลสำรองในเครื่อง / เซิร์ฟเวอร์</span>';
     }
     if (guide) guide.style.display = status === 'table_missing' ? 'block' : 'none';
@@ -3075,6 +3101,7 @@ ${lines || '    - ไม่มีรายการโอนงบประม�
       el('clsdSupabaseModal')?.classList.add('show');
     },
     syncAllToCloud,
+    getSummary: () => window.CLSDClosing.getProjectsSummary(),
     getProjectsSummary: () => {
       const list = Array.isArray(allProjects) ? allProjects : [];
       const mapped = list.map(p => {

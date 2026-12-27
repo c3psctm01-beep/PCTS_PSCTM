@@ -767,9 +767,9 @@
             });
         }
 
-        // Group 4: CLSD SAP Projects from Cache
+        // Group 4: CLSD SAP Projects from Unified Cache / Module
         try {
-            const rawClsd = localStorage.getItem('clsd_sap_projects_cache_v2');
+            const rawClsd = localStorage.getItem('pcts_clsd_sap_projects_cache_v2') || localStorage.getItem('clsd_sap_projects_cache_v2');
             const clsdArr = rawClsd ? JSON.parse(rawClsd) : [];
             if (Array.isArray(clsdArr)) {
                 clsdArr.forEach((cp) => {
