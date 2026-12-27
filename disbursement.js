@@ -806,16 +806,20 @@
                     {
                         label: 'แผนเบิกจ่าย',
                         data: planData,
-                        backgroundColor: 'rgba(41, 128, 185, 0.7)',
-                        borderColor: 'rgba(41, 128, 185, 1)',
-                        borderWidth: 1
+                        backgroundColor: '#2563eb',
+                        borderColor: '#1d4ed8',
+                        borderWidth: 0,
+                        borderRadius: 8,
+                        maxBarThickness: 40
                     },
                     {
                         label: 'จ่ายจริง',
                         data: actualData,
-                        backgroundColor: 'rgba(46, 204, 113, 0.7)',
-                        borderColor: 'rgba(39, 174, 96, 1)',
-                        borderWidth: 1
+                        backgroundColor: '#10b981',
+                        borderColor: '#059669',
+                        borderWidth: 0,
+                        borderRadius: 8,
+                        maxBarThickness: 40
                     }
                 ]
             },

@@ -1785,21 +1785,31 @@ window.CLSDClosing = (function () {
     const displayNames = ['ค่าแรงงาน / ค่าจ้างเหมา', 'ค่าควบคุมงาน', 'ค่าขนส่ง / ยานพาหนะ', 'ค่าเบ็ดเตล็ด', 'ค่าดำเนินการ', 'ค่าพัสดุ', 'พัสดุเข้างาน'];
     const filtered = cats.filter(c => displayNames.includes(c.name));
     if (budgetChart) budgetChart.destroy();
+    const fullCatNames = filtered.map(c => c.name);
     budgetChart = new window.Chart(canvas.getContext('2d'), {
       type: 'bar',
       data: {
-        labels: filtered.map(c => c.name),
+        labels: fullCatNames,
+        fullLabels: fullCatNames,
         datasets: [{
           label: 'ผลต่างงบประมาณ (บาท)',
           data: filtered.map(c => c.diff),
+          fullNames: fullCatNames,
           backgroundColor: filtered.map(c => c.diff < 0 ? '#ef4444' : '#10b981'),
-          borderRadius: 6
+          borderRadius: 8
         }]
       },
       options: {
         indexAxis: 'y',
         responsive: true,
         maintainAspectRatio: false,
+        scales: {
+          x: {
+            ticks: {
+              callback: (v) => new Intl.NumberFormat('th-TH', { notation: 'compact', compactDisplay: 'short' }).format(v)
+            }
+          }
+        },
         plugins: {
           legend: { display: false },
           tooltip: {

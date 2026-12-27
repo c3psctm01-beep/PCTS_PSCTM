@@ -2519,20 +2519,25 @@
             ctx.font = '600 10.5px Prompt, -apple-system, sans-serif';
 
             if (isHorizontal) {
-              const isHigh = numVal >= 88;
+              const isHigh = numVal >= 82;
               const customLbl = Array.isArray(dataset.formattedLabels) ? dataset.formattedLabels[index] : null;
               const text = customLbl || (dataset.valueSuffix ? `${numVal}${dataset.valueSuffix}` : `${numVal}%`);
 
               if (isHigh) {
                 ctx.fillStyle = '#ffffff';
+                ctx.shadowColor = 'rgba(15, 23, 42, 0.45)';
+                ctx.shadowBlur = 4;
+                ctx.shadowOffsetY = 1;
                 ctx.textAlign = 'right';
                 ctx.textBaseline = 'middle';
-                ctx.fillText(text, Math.max(element.x - 8, 20), element.y);
+                ctx.fillText(text, Math.max(element.x - 9, 22), element.y);
               } else {
                 ctx.fillStyle = defaultTextColor;
+                ctx.shadowColor = isDark ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.85)';
+                ctx.shadowBlur = 3;
                 ctx.textAlign = 'left';
                 ctx.textBaseline = 'middle';
-                ctx.fillText(text, element.x + 6, element.y);
+                ctx.fillText(text, element.x + 8, element.y);
               }
             } else {
               const customLbl = Array.isArray(dataset.formattedLabels) ? dataset.formattedLabels[index] : null;
@@ -2712,6 +2717,7 @@
           const prog = Number(item.displayProgress ?? item.totalProgress) || 0;
           items.push({
             name: shortLabel(item.name),
+            fullName: item.name,
             progress: prog,
             progressLabel: `${formatItemProgressLabel(item, prog)}%`,
             category: 'สายส่ง 115 kV',
@@ -2724,6 +2730,7 @@
           const prog = Number(item.displayProgress ?? item.progress) || 0;
           items.push({
             name: shortLabel(item.name),
+            fullName: item.name,
             progress: prog,
             progressLabel: `${formatItemProgressLabel(item, prog)}%`,
             category: 'สถานีไฟฟ้า',
@@ -2733,6 +2740,7 @@
       }
 
       const labels = items.map(i => i.name);
+      const fullNames = items.map(i => i.fullName || i.name);
       const values = items.map(i => i.progress);
       const formattedLabels = items.map(i => i.progressLabel);
       const colors = items.map(i => i.color);
@@ -2742,13 +2750,15 @@
         plugins: [chartValueLabelsPlugin],
         data: {
           labels: labels,
+          fullLabels: fullNames,
           datasets: [{
             label: 'ผลงานความก้าวหน้า (%)',
             data: values,
+            fullNames: fullNames,
             formattedLabels: formattedLabels,
             backgroundColor: colors,
-            borderRadius: 6,
-            barThickness: items.length > 6 ? 16 : 24
+            borderRadius: 8,
+            barThickness: items.length > 6 ? 18 : 26
           }]
         },
         options: {
@@ -3000,6 +3010,7 @@
       if (appState.charts.transKmProgress) appState.charts.transKmProgress.destroy();
 
       const labels = transList.map((t, i) => getCompactTransLabel(t, i));
+      const fullNames = transList.map((t, i) => t.name || labels[i]);
       const kmData = transList.map(t => Number(t.circuitKm) || 0);
       const progData = transList.map(t => Number(t.displayProgress ?? t.totalProgress) || 0);
       const totalKm = kmData.reduce((s, v) => s + v, 0);
@@ -3013,15 +3024,17 @@
         plugins: [chartValueLabelsPlugin],
         data: {
           labels: labels,
+          fullLabels: fullNames,
           datasets: [
             {
               label: 'ผลงานสะสม (%) พร้อมระยะทาง (วงจร-กม.)',
               data: progData,
+              fullNames: fullNames,
               formattedLabels: barLabels,
               backgroundColor: progData.map(p => p >= 100 ? '#10b981' : (p >= 50 ? '#8b5cf6' : '#f59e0b')),
-              borderRadius: 6,
-              barPercentage: 0.72,
-              categoryPercentage: 0.82
+              borderRadius: 8,
+              barPercentage: 0.74,
+              categoryPercentage: 0.84
             }
           ]
         },
@@ -3195,7 +3208,8 @@
               callbacks: {
                 label: function(c) {
                   if (!isCumulative && Number(c.raw) === 0) return null;
-                  return ` ${c.dataset.label}: ${c.raw}%`;
+                  const full = c.dataset.fullName || c.dataset.label;
+                  return ` ${full}: ${c.raw}%`;
                 }
               }
             }
@@ -3469,6 +3483,7 @@
       if (appState.charts.subProgramsBar) appState.charts.subProgramsBar.destroy();
 
       const programs = d.substationsSummary.programs;
+      const fullProgramNames = programs.map(p => p.name);
       const labels = programs.map(p => {
         return p.name.replace('ประจำปี ', '').replace(' (ชั่วคราว)', '(ช)');
       });
@@ -3480,24 +3495,28 @@
         type: 'bar',
         data: {
           labels: labels,
+          fullLabels: fullProgramNames,
           datasets: [
             {
               label: 'แล้วเสร็จ',
               data: compData,
+              fullNames: fullProgramNames,
               backgroundColor: '#10b981',
-              borderRadius: 4
+              borderRadius: 6
             },
             {
               label: 'อยู่ระหว่างก่อสร้าง',
               data: inProgData,
+              fullNames: fullProgramNames,
               backgroundColor: '#0ea5e9',
-              borderRadius: 4
+              borderRadius: 6
             },
             {
               label: 'รอจัดจ้าง / ดำเนินการ',
               data: procData,
+              fullNames: fullProgramNames,
               backgroundColor: '#f59e0b',
-              borderRadius: 4
+              borderRadius: 6
             }
           ]
         },
@@ -3540,6 +3559,7 @@
     if (ctxActive) {
       if (appState.charts.subActiveProgress) appState.charts.subActiveProgress.destroy();
 
+      const fullSubNames = subList.map(s => s.name);
       const labels = subList.map(s => {
         return s.name.replace('สถานีไฟฟ้า', 'สฟ.').replace(' (ชั่วคราว)', '(ช)');
       });
@@ -3552,13 +3572,15 @@
         plugins: [chartValueLabelsPlugin],
         data: {
           labels: labels,
+          fullLabels: fullSubNames,
           datasets: [{
             label: 'ผลงานความก้าวหน้า (%)',
             data: data,
+            fullNames: fullSubNames,
             formattedLabels: formattedLabels,
             backgroundColor: colors,
-            borderRadius: 6,
-            barThickness: 20
+            borderRadius: 8,
+            barThickness: 22
           }]
         },
         options: {
@@ -4084,6 +4106,7 @@
       if (ctxStacked && d.disbursements) {
         if (appState.charts.disbStationsStacked) appState.charts.disbStationsStacked.destroy();
 
+        const fullProjNames = d.disbursements.map(p => p.projectName);
         const labels = d.disbursements.map(p => {
           return p.projectName.replace('สถานีไฟฟ้า', 'สฟ.').replace(' (ชั่วคราว)', '(ช)');
         });
@@ -4095,24 +4118,28 @@
           type: 'bar',
           data: {
             labels: labels,
+            fullLabels: fullProjNames,
             datasets: [
               {
                 label: 'เบิกจ่ายจริง (Act.)',
                 data: actMB,
+                fullNames: fullProjNames,
                 backgroundColor: '#10b981',
-                borderRadius: 4
+                borderRadius: 6
               },
               {
                 label: 'ภาระผูกพัน (PR/PO)',
                 data: poMB,
+                fullNames: fullProjNames,
                 backgroundColor: '#0ea5e9',
-                borderRadius: 4
+                borderRadius: 6
               },
               {
                 label: 'งบประมาณคงเหลือ',
                 data: remMB,
+                fullNames: fullProjNames,
                 backgroundColor: isDark ? '#334155' : '#cbd5e1',
-                borderRadius: 4
+                borderRadius: 6
               }
             ]
           },
@@ -4255,11 +4282,13 @@
       const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
 
       let labels = [];
+      let fullNames = [];
       let budData = [];
       let actData = [];
       let poData = [];
 
       if (isAll) {
+        fullNames = d.disbursements.map(p => p.projectName);
         labels = d.disbursements.map(p => p.projectName.replace('สถานีไฟฟ้า', 'สฟ.').replace(' (ชั่วคราว)', '(ช)'));
         budData = d.disbursements.map(p => isMB ? Number((p.totalBudget / 1e6).toFixed(2)) : p.totalBudget);
         actData = d.disbursements.map(p => isMB ? Number((p.totalActual / 1e6).toFixed(2)) : p.totalActual);
@@ -4268,7 +4297,8 @@
         const proj = d.disbursements[appState.disbSelectedProjectIndex] || d.disbursements[0];
         if (proj) {
           const topItems = proj.wbsItems.slice(0, 10);
-          labels = topItems.map(i => i.desc.length > 22 ? i.desc.substring(0, 20) + '...' : i.desc);
+          fullNames = topItems.map(i => i.desc);
+          labels = topItems.map(i => i.desc.length > 22 ? i.desc.substring(0, 20) + '…' : i.desc);
           budData = topItems.map(i => isMB ? Number((i.currBudget / 1e6).toFixed(2)) : i.currBudget);
           actData = topItems.map(i => isMB ? Number((i.actTotal / 1e6).toFixed(2)) : i.actTotal);
           poData = topItems.map(i => isMB ? Number((i.prPo / 1e6).toFixed(2)) : i.prPo);
@@ -4279,24 +4309,28 @@
         type: 'bar',
         data: {
           labels: labels,
+          fullLabels: fullNames,
           datasets: [
             {
               label: 'งบประมาณปัจจุบัน',
               data: budData,
+              fullNames: fullNames,
               backgroundColor: '#8b5cf6',
-              borderRadius: 4
+              borderRadius: 6
             },
             {
               label: 'เบิกจ่ายจริง (Act.)',
               data: actData,
+              fullNames: fullNames,
               backgroundColor: '#10b981',
-              borderRadius: 4
+              borderRadius: 6
             },
             {
               label: 'ภาระผูกพัน (PR/PO)',
               data: poData,
+              fullNames: fullNames,
               backgroundColor: '#0ea5e9',
-              borderRadius: 4
+              borderRadius: 6
             }
           ]
         },
@@ -4531,7 +4565,7 @@
 
       const sortedAuths = Object.keys(authMap).sort((a, b) => authMap[b].total - authMap[a].total);
 
-      const labels = sortedAuths.map(a => a.length > 22 ? a.substring(0, 20) + '...' : a);
+      const labels = sortedAuths.map(a => a.length > 22 ? a.substring(0, 20) + '…' : a);
       const appData = sortedAuths.map(a => authMap[a].approved);
       const pendData = sortedAuths.map(a => authMap[a].pending);
       const revData = sortedAuths.map(a => authMap[a].revising);
@@ -4540,24 +4574,28 @@
         type: 'bar',
         data: {
           labels: labels,
+          fullLabels: sortedAuths,
           datasets: [
             {
               label: 'ได้รับอนุญาตแล้ว',
               data: appData,
+              fullNames: sortedAuths,
               backgroundColor: '#10b981',
-              borderRadius: 4
+              borderRadius: 6
             },
             {
               label: 'อยู่ระหว่างพิจารณา',
               data: pendData,
+              fullNames: sortedAuths,
               backgroundColor: '#f59e0b',
-              borderRadius: 4
+              borderRadius: 6
             },
             {
               label: 'แก้ไขปรับแบบ',
               data: revData,
+              fullNames: sortedAuths,
               backgroundColor: '#ec4899',
-              borderRadius: 4
+              borderRadius: 6
             }
           ]
         },
