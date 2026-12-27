@@ -933,47 +933,153 @@
             border-radius: 12px !important;
         }
 
-        /* Compact PSCTM Hero Header on Mobile */
+        /* Compact PSCTM Hero Header on Mobile — strictly contained inside viewport with zero horizontal overflow */
+        #psctm-dashboard-view .app-header,
         .app-header {
-            padding: 14px 14px !important;
+            padding: 13px 13px !important;
             border-radius: 18px !important;
             margin-bottom: 12px !important;
-            gap: 12px !important;
+            gap: 10px !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            min-width: 0 !important;
+            box-sizing: border-box !important;
+        }
+
+        #psctm-dashboard-view .header-brand {
+            width: 100%;
+            min-width: 0;
+            gap: 10px !important;
+        }
+
+        #psctm-dashboard-view .brand-titles {
+            min-width: 0;
+            flex: 1;
         }
 
         .brand-icon-wrapper {
             width: 42px !important;
             height: 42px !important;
+            min-width: 42px !important;
             border-radius: 12px !important;
+            flex-shrink: 0;
         }
 
         .brand-titles h1 {
-            font-size: 1.08rem !important;
+            font-size: 1.05rem !important;
             flex-wrap: wrap;
         }
 
         .brand-titles p {
-            font-size: 0.78rem !important;
-            line-height: 1.35;
+            font-size: 0.76rem !important;
+            line-height: 1.38;
         }
 
+        #psctm-dashboard-view .header-actions,
         .header-actions {
-            width: 100%;
+            width: 100% !important;
+            max-width: 100% !important;
+            min-width: 0 !important;
             display: grid !important;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
             gap: 8px !important;
+            box-sizing: border-box !important;
         }
 
+        #psctm-dashboard-view .header-actions > * {
+            min-width: 0 !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+        }
+
+        #psctm-dashboard-view .header-actions .psctm-year-filter,
+        #psctm-dashboard-view .header-actions .file-info-badge,
         .header-actions .psctm-year-filter,
         .header-actions .file-info-chip {
-            grid-column: 1 / -1;
-            width: 100%;
-            justify-content: space-between;
+            grid-column: 1 / -1 !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            min-width: 0 !important;
+            box-sizing: border-box !important;
         }
 
+        #psctm-dashboard-view .psctm-year-filter {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: space-between !important;
+            gap: 8px !important;
+            padding: 6px 11px !important;
+        }
+
+        #psctm-dashboard-view .psctm-year-select-wrap {
+            flex: 1 1 auto;
+            min-width: 0;
+            justify-content: flex-end;
+        }
+
+        #psctm-dashboard-view .psctm-year-select {
+            min-height: 34px !important;
+            font-size: 14px !important;
+            max-width: 100% !important;
+            padding: 2px 22px 2px 4px !important;
+            text-align: right;
+        }
+
+        #psctm-dashboard-view .file-info-badge {
+            display: flex !important;
+            flex-wrap: wrap !important;
+            align-items: center !important;
+            justify-content: flex-start !important;
+            gap: 6px !important;
+            padding: 8px 10px !important;
+            overflow: hidden !important;
+        }
+
+        #psctm-dashboard-view .file-info-badge > svg,
+        #psctm-dashboard-view .file-info-badge > i {
+            flex-shrink: 0;
+        }
+
+        #psctm-dashboard-view #activeFileName {
+            flex: 1 1 calc(100% - 26px) !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            white-space: nowrap !important;
+            font-size: 0.78rem !important;
+        }
+
+        #psctm-dashboard-view .file-info-badge .badge-source {
+            max-width: 100%;
+            font-size: 0.7rem !important;
+            padding: 2px 8px !important;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #psctm-dashboard-view .header-actions #btnUploadExcel,
+        #psctm-dashboard-view .header-actions .export-dropdown-wrap {
+            width: 100% !important;
+            min-width: 0 !important;
+            max-width: 100% !important;
+        }
+
+        #psctm-dashboard-view .header-actions #btnUploadExcel[style*="display: none"] + #psctmExportDropdown {
+            grid-column: 1 / -1 !important;
+        }
+
+        #psctm-dashboard-view .header-actions button,
         .header-actions button {
-            width: 100%;
-            justify-content: center;
+            width: 100% !important;
+            min-width: 0 !important;
+            justify-content: center !important;
+            padding: 8px 10px !important;
+            font-size: 0.8rem !important;
+            white-space: nowrap !important;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         /* 2-Column Bento KPI Grid on Mobile (3rd KPI spans full width cleanly) */
@@ -1312,6 +1418,30 @@
         z-index: 50;
     }
 
+    /* Keep PSCTM dashboard toolbar safe on medium tablet screens (769px–959px) */
+    @media (min-width: 769px) and (max-width: 959px) {
+        #psctm-dashboard-view .header-actions {
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            flex-wrap: wrap;
+            gap: 0.55rem;
+        }
+        #psctm-dashboard-view .file-info-badge {
+            flex: 1 1 280px;
+            min-width: 0;
+            max-width: 100%;
+            flex-wrap: wrap;
+            overflow: hidden;
+        }
+        #psctm-dashboard-view #activeFileName {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+    }
+
     /* Keep PSCTM dashboard toolbar (Year + File Info + Upload Excel + Print/Export) cleanly on one single row on desktop */
     @media (min-width: 960px) {
         #psctm-dashboard-view .app-header {
@@ -1482,15 +1612,21 @@
     @media (max-width: 768px) {
         .export-dropdown-wrap {
             width: 100%;
+            min-width: 0;
         }
         .export-dropdown-wrap .export-dropdown-toggle {
             width: 100%;
             justify-content: center;
         }
         .export-dropdown-menu {
-            left: 0;
-            right: 0;
-            min-width: 100%;
+            left: auto !important;
+            right: 0 !important;
+            width: min(300px, calc(100vw - 36px)) !important;
+            min-width: 0 !important;
+            max-width: calc(100vw - 24px) !important;
+        }
+        .export-dropdown-item strong {
+            white-space: normal !important;
         }
     }
 
