@@ -2646,81 +2646,176 @@ ${lines || '    - ไม่มีรายการโอนงบประม�
     const networks = p.networks || [];
     const statusInfo = getProjectStatusInfo(p);
     const totalTransfer = netRecs.reduce((s, r) => s + Number(r.amount || 0), 0);
+    const printDateTxt = typeof window.formatDateBE === 'function' && p.print_date
+      ? window.formatDateBE(p.print_date)
+      : (p.print_date || (typeof window.formatDateBE === 'function' ? window.formatDateBE(new Date()) : new Date().toLocaleDateString('th-TH')));
 
     return `
-      <div style="font-family:'Sarabun','Prompt',sans-serif;padding:12px 16px;color:#0f172a;">
-        <div style="text-align:center;border-bottom:2.5px solid #1e1b4b;padding-bottom:8px;margin-bottom:14px;">
-          <div style="font-size:9pt;font-weight:bold;color:#581c87;">การไฟฟ้าส่วนภูมิภาค • PROVINCIAL ELECTRICITY AUTHORITY</div>
-          <h2 style="margin:3px 0;font-size:14pt;color:#0f172a;">รายงานผลการตรวจสอบการปิดงานก่อสร้างระบบไฟฟ้า และแผนการโอนงบประมาณ (กส.3)</h2>
-          <div style="font-size:8.5pt;color:#475569;">อ้างอิง SAP ${escapeHtml(p.template || 'ZPSR018')} | วันที่พิมพ์รายงาน: ${escapeHtml(typeof window.formatDateBE === 'function' && p.print_date ? window.formatDateBE(p.print_date) : (p.print_date || '-'))}</div>
+      <div class="clsd-doc-wrap">
+        <div class="clsd-doc-hdr">
+          <div class="clsd-doc-brand">การไฟฟ้าส่วนภูมิภาค &bull; PROVINCIAL ELECTRICITY AUTHORITY</div>
+          <h2 class="clsd-doc-title">รายงานผลการตรวจสอบการปิดงานก่อสร้างระบบไฟฟ้า และแผนการโอนงบประมาณ (กส.3)</h2>
+          <div class="clsd-doc-sub">แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ผจส.กรย.(ก3)) กฟก.3 &bull; อ้างอิง SAP ${escapeHtml(p.template || 'ZPSR018')} &bull; วันที่พิมพ์: ${escapeHtml(printDateTxt)}</div>
         </div>
-        <table style="width:100%;border-collapse:collapse;margin-bottom:14px;font-size:9pt;background:#f8fafc;border:1px solid #cbd5e1;">
+
+        <table class="clsd-meta-tbl">
           <tr>
-            <td style="padding:5px 8px;"><strong>หมายเลขงาน (WBS):</strong> <code>${escapeHtml(p.wbs || p.id)}</code></td>
-            <td style="padding:5px 8px;"><strong>แผนเดือนปิดงาน:</strong> ${escapeHtml(p.target_month || '-')}</td>
+            <td class="lbl">หมายเลขงาน (WBS)</td>
+            <td><code>${escapeHtml(p.wbs || p.id)}</code></td>
+            <td class="lbl">แผนเดือนปิดงาน</td>
+            <td><strong>${escapeHtml(p.target_month || '-')}</strong></td>
           </tr>
           <tr>
-            <td style="padding:5px 8px;"><strong>ชื่องานก่อสร้าง:</strong> ${escapeHtml(p.name)}</td>
-            <td style="padding:5px 8px;"><strong>สถานะ:</strong> <strong style="color:${statusInfo.color};">${escapeHtml(statusInfo.label)}</strong></td>
+            <td class="lbl">ชื่องานก่อสร้าง</td>
+            <td colspan="3"><strong>${escapeHtml(p.name)}</strong></td>
           </tr>
           <tr>
-            <td colspan="2" style="padding:5px 8px;"><strong>ผู้ควบคุมงาน:</strong> ${escapeHtml(p.officer || '-')} (รหัส ${escapeHtml(p.officer_id || '-')})</td>
+            <td class="lbl">ผู้ควบคุมงาน</td>
+            <td>${escapeHtml(p.officer || '-')} (รหัส ${escapeHtml(p.officer_id || '-')})</td>
+            <td class="lbl">สถานะปิดงาน</td>
+            <td><strong style="color:${statusInfo.color};">${escapeHtml(statusInfo.label)}</strong></td>
           </tr>
         </table>
 
-        <h4 style="font-size:10.5pt;margin:10px 0 6px;border-bottom:1px solid #475569;padding-bottom:3px;">1. สรุปงบประมาณ 10 หมวดค่าใช้จ่ายในระบบ SAP</h4>
-        <table style="width:100%;border-collapse:collapse;margin-bottom:12px;font-size:8.5pt;" border="1" bordercolor="#cbd5e1">
-          <thead><tr style="background:#f1f5f9;"><th style="padding:4px;">หมวดค่าใช้จ่าย</th><th style="padding:4px;">กลุ่ม</th><th style="padding:4px;text-align:right;">ประมาณการ (฿)</th><th style="padding:4px;text-align:right;">ใช้จริง (฿)</th><th style="padding:4px;text-align:right;">ผลต่างเดิม (฿)</th></tr></thead>
-          <tbody>
-            ${(b.categories || []).map(c => `<tr>
-              <td style="padding:3px 6px;">${escapeHtml(c.name)}</td>
-              <td style="padding:3px 6px;text-align:center;">${escapeHtml(c.group_name || '-')}</td>
-              <td style="padding:3px 6px;text-align:right;">${formatMoney(c.estimate)}</td>
-              <td style="padding:3px 6px;text-align:right;">${formatMoney(c.actual)}</td>
-              <td style="padding:3px 6px;text-align:right;font-weight:bold;color:${c.diff < 0 ? '#b91c1c' : '#047857'};">${c.diff < 0 ? '-' : '+'}${formatMoney(Math.abs(c.diff))}</td>
-            </tr>`).join('')}
-          </tbody>
-        </table>
+        <div class="clsd-sec">
+          <h4 class="clsd-sec-hdr">1. สรุปงบประมาณ 10 หมวดค่าใช้จ่ายในระบบ SAP</h4>
+          <table class="clsd-data-tbl">
+            <thead>
+              <tr>
+                <th style="text-align:left;">หมวดค่าใช้จ่าย</th>
+                <th style="width:95px;">กลุ่ม</th>
+                <th style="width:110px;text-align:right;">ประมาณการ (฿)</th>
+                <th style="width:110px;text-align:right;">ใช้จริง (฿)</th>
+                <th style="width:110px;text-align:right;">ผลต่างเดิม (฿)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(b.categories || []).map(c => `<tr>
+                <td>${escapeHtml(c.name)}</td>
+                <td class="c">${escapeHtml(c.group_name || '-')}</td>
+                <td class="r">${formatMoney(c.estimate)}</td>
+                <td class="r">${formatMoney(c.actual)}</td>
+                <td class="r" style="font-weight:700;color:${c.diff < 0 ? '#b91c1c' : '#047857'};">${c.diff < 0 ? '-' : '+'}${formatMoney(Math.abs(c.diff))}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
 
-        <h4 style="font-size:10.5pt;margin:10px 0 6px;border-bottom:1px solid #475569;padding-bottom:3px;">2. สรุปสถานะการเงินรายโครงข่าย (${networks.length} โครงข่าย)</h4>
-        <table style="width:100%;border-collapse:collapse;margin-bottom:12px;font-size:8.5pt;" border="1" bordercolor="#cbd5e1">
-          <thead><tr style="background:#f1f5f9;"><th style="padding:4px;">ที่</th><th style="padding:4px;">เลขที่โครงข่าย</th><th style="padding:4px;">รายการ</th><th style="padding:4px;text-align:right;">ประมาณการรวม</th><th style="padding:4px;text-align:right;">ใช้จริงรวม</th><th style="padding:4px;text-align:right;">ผลต่างสุทธิ</th></tr></thead>
-          <tbody>
-            ${networks.map(n => `<tr>
-              <td style="padding:3px 5px;text-align:center;">${n.seq}</td>
-              <td style="padding:3px 5px;font-family:monospace;">${escapeHtml(n.network_no)}</td>
-              <td style="padding:3px 5px;">${escapeHtml(n.description)}</td>
-              <td style="padding:3px 5px;text-align:right;">${formatMoney(n.total_estimate)}</td>
-              <td style="padding:3px 5px;text-align:right;">${formatMoney(n.total_actual)}</td>
-              <td style="padding:3px 5px;text-align:right;font-weight:bold;color:${n.total_diff < 0 ? '#b91c1c' : '#047857'};">${n.total_diff < 0 ? '-' : '+'}${formatMoney(Math.abs(n.total_diff))}</td>
-            </tr>`).join('')}
-          </tbody>
-        </table>
+        <div class="clsd-sec">
+          <h4 class="clsd-sec-hdr">2. สรุปสถานะการเงินรายโครงข่าย (${networks.length} โครงข่าย)</h4>
+          <table class="clsd-data-tbl">
+            <thead>
+              <tr>
+                <th style="width:36px;">ที่</th>
+                <th style="width:108px;">เลขที่โครงข่าย</th>
+                <th style="text-align:left;">รายการ</th>
+                <th style="width:102px;text-align:right;">ประมาณการรวม</th>
+                <th style="width:102px;text-align:right;">ใช้จริงรวม</th>
+                <th style="width:102px;text-align:right;">ผลต่างสุทธิ</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${networks.map(n => `<tr>
+                <td class="c">${n.seq}</td>
+                <td class="c" style="font-family:monospace;">${escapeHtml(n.network_no)}</td>
+                <td>${escapeHtml(n.description)}</td>
+                <td class="r">${formatMoney(n.total_estimate)}</td>
+                <td class="r">${formatMoney(n.total_actual)}</td>
+                <td class="r" style="font-weight:700;color:${n.total_diff < 0 ? '#b91c1c' : '#047857'};">${n.total_diff < 0 ? '-' : '+'}${formatMoney(Math.abs(n.total_diff))}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
 
-        <h4 style="font-size:10.5pt;margin:10px 0 6px;border-bottom:1px solid #475569;padding-bottom:3px;">3. แผนการโอนงบประมาณเพื่อแก้ไขยอดติดลบหน้างาน</h4>
-        ${netRecs.length === 0
-          ? '<div style="padding:8px;background:#ecfdf5;border:1px solid #6ee7b7;font-size:9pt;color:#065f46;">✓ ค่าใช้จ่ายหน้างานไม่มีหมวดติดลบ พร้อมปิดงานได้ทันที</div>'
-          : `<table style="width:100%;border-collapse:collapse;font-size:8.5pt;" border="1" bordercolor="#cbd5e1">
-               <thead><tr style="background:#f1f5f9;"><th style="padding:4px;">ขาที่</th><th style="padding:4px;">ประเภท</th><th style="padding:4px;">ต้นทาง</th><th style="padding:4px;">ปลายทาง</th><th style="padding:4px;text-align:right;">ยอดโอน (฿)</th></tr></thead>
-               <tbody>
-                 ${netRecs.map((r, i) => `<tr>
-                   <td style="padding:4px;text-align:center;">${i + 1}</td>
-                   <td style="padding:4px;">${escapeHtml(r.tag || r.type)}</td>
-                   <td style="padding:4px;">${escapeHtml(r.donor_category)} (${escapeHtml(r.donor_network)})</td>
-                   <td style="padding:4px;">${escapeHtml(r.target_category)} (${escapeHtml(r.target_network)})</td>
-                   <td style="padding:4px;text-align:right;font-weight:bold;color:#047857;">+${formatMoney(r.amount)}</td>
-                 </tr>`).join('')}
-                 <tr style="background:#f8fafc;font-weight:bold;"><td colspan="4" style="padding:5px;text-align:right;">รวมยอดขออนุมัติโอนทั้งสิ้น:</td><td style="padding:5px;text-align:right;color:#047857;">+${formatMoney(totalTransfer)} บาท</td></tr>
-               </tbody>
-             </table>`
-        }
+        <div class="clsd-sec">
+          <h4 class="clsd-sec-hdr">3. แผนการโอนงบประมาณเพื่อแก้ไขยอดติดลบหน้างาน</h4>
+          ${netRecs.length === 0
+            ? '<div class="clsd-ok-box">✓ ค่าใช้จ่ายหน้างานไม่มีหมวดติดลบ พร้อมดำเนินการปิดงานก่อสร้าง (CLSD) ได้ทันที</div>'
+            : `<table class="clsd-data-tbl">
+                 <thead>
+                   <tr>
+                     <th style="width:42px;">ขาที่</th>
+                     <th style="width:92px;">ประเภท</th>
+                     <th style="text-align:left;">ต้นทาง</th>
+                     <th style="text-align:left;">ปลายทาง</th>
+                     <th style="width:110px;text-align:right;">ยอดโอน (฿)</th>
+                   </tr>
+                 </thead>
+                 <tbody>
+                   ${netRecs.map((r, i) => `<tr>
+                     <td class="c">${i + 1}</td>
+                     <td class="c">${escapeHtml(r.tag || r.type)}</td>
+                     <td>${escapeHtml(r.donor_category)} (${escapeHtml(r.donor_network)})</td>
+                     <td>${escapeHtml(r.target_category)} (${escapeHtml(r.target_network)})</td>
+                     <td class="r" style="font-weight:700;color:#047857;">+${formatMoney(r.amount)}</td>
+                   </tr>`).join('')}
+                 </tbody>
+                 <tfoot>
+                   <tr class="clsd-total-row">
+                     <td colspan="4" class="r">รวมยอดขออนุมัติโอนทั้งสิ้น:</td>
+                     <td class="r" style="color:#047857;">+${formatMoney(totalTransfer)} บาท</td>
+                   </tr>
+                 </tfoot>
+               </table>`
+          }
+        </div>
+
+        <div class="clsd-sig-grid">
+          <div class="clsd-sig-card">
+            <div class="clsd-sig-role">ผู้ตรวจสอบ / ผู้ควบคุมงาน</div>
+            <div class="clsd-sig-dots">..............................................................</div>
+            <div class="clsd-sig-name">( ${escapeHtml(p.officer || '................................................')} )</div>
+            <div class="clsd-sig-pos">ผู้ควบคุมงาน การไฟฟ้าส่วนภูมิภาค</div>
+            <div class="clsd-sig-date">วันที่ ......... / ................... / พ.ศ. ............</div>
+          </div>
+          <div class="clsd-sig-card">
+            <div class="clsd-sig-role">ผู้รับรองรายงานการปิดงาน (กส.3)</div>
+            <div class="clsd-sig-dots">..............................................................</div>
+            <div class="clsd-sig-name">( ................................................ )</div>
+            <div class="clsd-sig-pos">หัวหน้าแผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า</div>
+            <div class="clsd-sig-date">วันที่ ......... / ................... / พ.ศ. ............</div>
+          </div>
+        </div>
       </div>
+    `;
+  }
+
+  function getClsdReportStylesCss() {
+    return `
+      .clsd-doc-wrap { font-family: 'Sarabun', 'Prompt', sans-serif; color: #0f172a; font-size: 10.8px; line-height: 1.48; font-variant-numeric: tabular-nums; }
+      .clsd-doc-hdr { text-align: center; border-bottom: 2.5px solid #742C81; padding-bottom: 9px; margin-bottom: 13px; }
+      .clsd-doc-brand { font-family: 'Prompt', sans-serif; font-size: 10.5px; font-weight: 700; color: #742C81; letter-spacing: 0.4px; }
+      .clsd-doc-title { font-family: 'Prompt', sans-serif; margin: 3px 0 4px; font-size: 14.5px; font-weight: 700; color: #0f172a; line-height: 1.35; }
+      .clsd-doc-sub { font-size: 9.8px; color: #475569; }
+      .clsd-meta-tbl { width: 100%; border-collapse: collapse; margin-bottom: 13px; font-size: 10.5px; border: 1px solid #cbd5e1; page-break-inside: avoid; break-inside: avoid; }
+      .clsd-meta-tbl td { padding: 5.5px 9px; border: 1px solid #e2e8f0; vertical-align: top; }
+      .clsd-meta-tbl .lbl { background: #f8fafc; color: #475569; font-family: 'Prompt', sans-serif; font-weight: 600; width: 125px; white-space: nowrap; }
+      .clsd-sec { margin-bottom: 13px; page-break-inside: auto; break-inside: auto; }
+      .clsd-sec-hdr { font-family: 'Prompt', sans-serif; font-size: 11.5px; font-weight: 700; color: #742C81; margin: 0 0 6px; padding-bottom: 4px; border-bottom: 1.5px solid #e2e8f0; page-break-after: avoid; break-after: avoid; }
+      .clsd-data-tbl { width: 100%; border-collapse: collapse; font-size: 10px; border: 1px solid #cbd5e1; }
+      .clsd-data-tbl thead { display: table-header-group; }
+      .clsd-data-tbl tfoot { display: table-row-group; page-break-inside: avoid; break-inside: avoid; }
+      .clsd-data-tbl th { background: #742C81; color: #ffffff; font-family: 'Prompt', sans-serif; font-weight: 600; padding: 6px 7px; border: 1px solid rgba(255,255,255,0.2); font-size: 9.8px; }
+      .clsd-data-tbl td { padding: 5px 7px; border: 1px solid #e2e8f0; vertical-align: top; word-break: break-word; }
+      .clsd-data-tbl tbody tr:nth-child(even) { background: #f8fafc; }
+      .clsd-data-tbl tr { page-break-inside: avoid; break-inside: avoid; }
+      .clsd-total-row td { background: #f1f5f9; font-weight: 700; border-top: 2px solid #94a3b8; padding: 6px 7px; }
+      .clsd-data-tbl .c { text-align: center; }
+      .clsd-data-tbl .r { text-align: right; white-space: nowrap; }
+      .clsd-ok-box { padding: 9px 12px; background: #ecfdf5; border: 1px solid #6ee7b7; border-left: 4px solid #10b981; border-radius: 6px; font-size: 10.5px; font-weight: 600; color: #065f46; page-break-inside: avoid; break-inside: avoid; }
+      .clsd-sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 18px; page-break-inside: avoid; break-inside: avoid; }
+      .clsd-sig-card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 12px 10px; text-align: center; background: #ffffff; display: flex; flex-direction: column; justify-content: space-between; min-height: 138px; }
+      .clsd-sig-role { font-family: 'Prompt', sans-serif; font-weight: 700; font-size: 10.8px; color: #742C81; margin-bottom: 26px; }
+      .clsd-sig-dots { color: #94a3b8; font-size: 10px; margin-bottom: 4px; }
+      .clsd-sig-name { font-weight: 600; color: #0f172a; font-size: 10.5px; margin-bottom: 2px; }
+      .clsd-sig-pos { font-size: 9.5px; color: #64748b; margin-bottom: 4px; }
+      .clsd-sig-date { font-size: 9.2px; color: #64748b; }
     `;
   }
 
   function openReportPreviewModal() {
     if (!currentProject) { notify('กรุณาเลือกโครงการก่อนพิมพ์รายงาน', 'warning'); return; }
-    const html = buildReportHtml(currentProject);
+    const html = `<style>${getClsdReportStylesCss()}</style>${buildReportHtml(currentProject)}`;
     if (el('clsdReportPreviewPaper')) el('clsdReportPreviewPaper').innerHTML = html;
     if (el('clsdPrintArea')) el('clsdPrintArea').innerHTML = html;
     el('clsdReportPreviewModal')?.classList.add('show');
@@ -2728,17 +2823,58 @@ ${lines || '    - ไม่มีรายการโอนงบประม�
 
   function executePrintReport() {
     if (!currentProject) return;
-    if (el('clsdPrintArea')) el('clsdPrintArea').innerHTML = buildReportHtml(currentProject);
-    document.body.classList.add('clsd-printing');
-    const cleanup = () => {
-      document.body.classList.remove('clsd-printing');
-      window.removeEventListener('afterprint', cleanup);
-    };
-    window.addEventListener('afterprint', cleanup);
-    setTimeout(() => {
-      window.print();
-      setTimeout(cleanup, 1200);
-    }, 80);
+    let printWin = null;
+    try { printWin = window.open('', '_blank', 'width=980,height=860'); } catch (_) { printWin = null; }
+
+    const p = currentProject;
+    const fullDocHtml = `<!DOCTYPE html>
+      <html lang="th">
+      <head>
+        <meta charset="UTF-8">
+        <title>รายงานผลการตรวจสอบปิดงาน กส.3 - ${escapeHtml(p.name || p.wbs || '')}</title>
+        <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+        <style>
+          @page { size: A4 portrait; margin: 11mm 12mm 13mm 12mm; }
+          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          body { margin: 0; font-family: 'Sarabun', 'Prompt', sans-serif; background: #e2e8f0; padding: 60px 16px 28px; color: #0f172a; }
+          .print-action-bar { position: fixed; top: 0; left: 0; right: 0; background: linear-gradient(135deg, #742C81, #531B5E); color: #fff; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; z-index: 999; box-shadow: 0 4px 14px rgba(15,23,42,0.22); }
+          .print-action-bar button { border: none; border-radius: 7px; padding: 6px 14px; font-family: 'Prompt', sans-serif; font-size: 12px; font-weight: 600; cursor: pointer; margin-left: 6px; }
+          .paper { max-width: 800px; margin: 0 auto; background: #ffffff; padding: 24px 26px; border-radius: 10px; box-shadow: 0 10px 28px rgba(15,23,42,0.12); }
+          ${getClsdReportStylesCss()}
+          @media print {
+            body { background: #ffffff; padding: 0; }
+            .print-action-bar { display: none !important; }
+            .paper { max-width: 100%; padding: 0; border-radius: 0; box-shadow: none; }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="print-action-bar">
+          <strong style="font-family:'Prompt',sans-serif;font-size:13.5px;">รายงานผลการตรวจสอบการปิดงานก่อสร้าง (กส.3) • ${escapeHtml(p.wbs || '')}</strong>
+          <div>
+            <button style="background:#f59e0b;color:#1e1e2d;" onclick="window.print()">พิมพ์ (Print)</button>
+            <button style="background:rgba(255,255,255,0.2);color:#fff;border:1px solid rgba(255,255,255,0.35);" onclick="window.close()">ปิดหน้าต่าง</button>
+          </div>
+        </div>
+        <div class="paper">${buildReportHtml(p)}</div>
+        <script>
+          (function() {
+            var waitFonts = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+            waitFonts.then(function() { setTimeout(function() { window.print(); }, 260); });
+          })();
+        <\/script>
+      </body>
+      </html>`;
+
+    el('clsdReportPreviewModal')?.classList.remove('show');
+    if (typeof window.openPctsPrintDocument === 'function') {
+      window.openPctsPrintDocument(fullDocHtml, `รายงานตรวจสอบปิดงาน กส.3 - ${p.name || p.wbs || ''}`, printWin);
+    } else if (printWin && !printWin.closed) {
+      printWin.document.open();
+      printWin.document.write(fullDocHtml);
+      printWin.document.close();
+      printWin.focus();
+    }
   }
 
   function exportBudgetCsv() {

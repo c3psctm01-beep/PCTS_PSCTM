@@ -1208,6 +1208,10 @@
                 padding: 10px 10px 9px 10px;
                 text-align: center;
                 background: #FFFFFF;
+                display: flex;
+                flex-direction: column;
+                justify-content: space-between;
+                min-height: 148px;
             }
             .sig-title {
                 font-weight: 700;
@@ -1233,8 +1237,8 @@
                 object-fit: contain;
             }
             .sig-dots {
-                color: #94A3B8;
-                letter-spacing: 1.5px;
+                color: #64748B;
+                letter-spacing: 1.4px;
                 font-size: 9.5px;
                 margin-bottom: 3px;
             }
@@ -1276,8 +1280,8 @@
                 .report-page-container { display: block !important; padding: 0 !important; margin: 0 !important; background: transparent !important; }
                 .wr-a4-sheet {
                     width: 100% !important;
-                    min-height: ${isLandscape ? '188mm' : '274mm'} !important;
-                    padding: 2mm 2mm !important;
+                    min-height: ${isLandscape ? '184mm' : '268mm'} !important;
+                    padding: 1.5mm 2mm !important;
                     box-shadow: none !important;
                     margin: 0 !important;
                     border: none !important;
@@ -1414,19 +1418,30 @@
     }
 
     window.printWorkReport = function () {
+        // Open popup synchronously on click gesture so browsers do not block it
+        let printWindow = null;
+        try { printWindow = window.open('', '_blank', 'width=1120,height=880'); } catch (_) { printWindow = null; }
+
         const payload = window.buildWorkReportPayload();
-        if (!payload) return;
-
-        window.closeWorkReportModal();
-
-        const printWindow = window.open('', '_blank', 'width=1120,height=880');
-        if (!printWindow) {
-            printHtmlViaHiddenIframe(payload.fullDocHtml);
+        if (!payload) {
+            if (printWindow && !printWindow.closed) try { printWindow.close(); } catch (_) { }
             return;
         }
 
-        printWindow.document.write(payload.fullDocHtml);
-        printWindow.document.close();
+        window.closeWorkReportModal();
+
+        if (typeof window.openPctsPrintDocument === 'function') {
+            window.openPctsPrintDocument(payload.fullDocHtml, `รายงานผลการปฏิบัติงาน - ${payload.project?.name || ''}`, printWindow);
+            return;
+        }
+        if (printWindow && !printWindow.closed) {
+            printWindow.document.open();
+            printWindow.document.write(payload.fullDocHtml);
+            printWindow.document.close();
+            printWindow.focus();
+            return;
+        }
+        printHtmlViaHiddenIframe(payload.fullDocHtml);
     };
 
     // Route legacy PDF call directly to native Print

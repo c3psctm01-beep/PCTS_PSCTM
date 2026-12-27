@@ -525,11 +525,53 @@
               permitsAuthorityBar: wantSection('tab-permits') ? getChartDataUrl('permitsAuthorityBarChart') : ''
             };
 
-            const chunkRows = (arr, size) => {
+            const estimateRowLines = (rowHtml) => {
+              const str = String(rowHtml || '');
+              const tdMatches = str.match(/<td[\s\S]*?<\/td>/gi) || [str];
+              let maxCellLines = 2;
+              tdMatches.forEach((td) => {
+                const divs = (td.match(/<div\b|<br\b/gi) || []).length;
+                const plain = td.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+                const est = Math.max(divs, Math.ceil(plain.length / 42));
+                if (est > maxCellLines) maxCellLines = est;
+              });
+              return Math.min(14, Math.max(2, maxCellLines));
+            };
+
+            const chunkRows = (arr, maxRows, maxLineBudget = 30) => {
               if (!Array.isArray(arr) || arr.length === 0) return [[]];
               const res = [];
-              for (let i = 0; i < arr.length; i += size) res.push(arr.slice(i, i + size));
+              let cur = [];
+              let used = 0;
+              arr.forEach((rowHtml) => {
+                const cost = estimateRowLines(rowHtml);
+                if (cur.length > 0 && (cur.length >= maxRows || (used + cost) > maxLineBudget)) {
+                  res.push(cur);
+                  cur = [rowHtml];
+                  used = cost;
+                } else {
+                  cur.push(rowHtml);
+                  used += cost;
+                }
+              });
+              if (cur.length > 0) res.push(cur);
               return res;
+            };
+
+            const splitFirstPageRows = (arr, firstMaxRows, firstLineBudget, restMaxRows, restLineBudget = 30) => {
+              if (!Array.isArray(arr) || arr.length === 0) return { first: [], rest: [] };
+              const first = [];
+              let used = 0;
+              let idx = 0;
+              while (idx < arr.length) {
+                const cost = estimateRowLines(arr[idx]);
+                if (first.length > 0 && (first.length >= firstMaxRows || (used + cost) > firstLineBudget)) break;
+                first.push(arr[idx]);
+                used += cost;
+                idx++;
+              }
+              const rest = idx < arr.length ? chunkRows(arr.slice(idx), restMaxRows, restLineBudget) : [];
+              return { first, rest };
             };
 
             const cleanMultiline = (txt) => {
@@ -867,9 +909,10 @@
                 </table>
               `;
 
-              // First substation detail page includes Active Progress Chart + first 3 rows; remaining pages fit 5 rows each
-              const firstSubSlice = subDetailRows.slice(0, 3);
-              const restSubSlices = subDetailRows.length > 3 ? chunkRows(subDetailRows.slice(3), 5) : [];
+              // Height-aware split: first substation detail page holds chart + rows that fit safely; rest flow cleanly
+              const subSplit = splitFirstPageRows(subDetailRows, 3, 14, 5, 30);
+              const firstSubSlice = subSplit.first;
+              const restSubSlices = subSplit.rest;
               const totalSubDetailPages = 1 + restSubSlices.length;
               pagePayloads.push({
                 sectionBanner: `ส่วนที่ 3: รายละเอียดสถานะงานก่อสร้างสถานีไฟฟ้าที่อยู่ระหว่างดำเนินการ${totalSubDetailPages > 1 ? ` (แผ่นที่ 1/${totalSubDetailPages})` : ''}`,
@@ -936,9 +979,10 @@
                 </table>
               `;
 
-              // First permit page shows the 2 summary charts + first 4 rows; continuation pages show 8 rows each
-              const firstPermitSlice = permitRows.slice(0, 4);
-              const restPermitSlices = permitRows.length > 4 ? chunkRows(permitRows.slice(4), 8) : [];
+              // Height-aware split: first permit page holds charts + rows that fit safely; continuation pages pack cleanly
+              const permSplit = splitFirstPageRows(permitRows, 4, 15, 8, 32);
+              const firstPermitSlice = permSplit.first;
+              const restPermitSlices = permSplit.rest;
               const totalPermitPages = 1 + restPermitSlices.length;
 
               pagePayloads.push({
@@ -978,7 +1022,7 @@
                   background: #ffffff !important;
                   padding: 2px 4px !important;
                   margin: 0 !important;
-                  overflow: hidden !important;
+                  overflow: visible !important;
                 }
                 .pdf-top-hdr {
                   display: flex !important;
@@ -1066,22 +1110,31 @@
                   table-layout: fixed !important;
                   border-collapse: collapse !important;
                   font-size: 8.6px !important;
-                  line-height: 1.32 !important;
+                  line-height: 1.36 !important;
+                  font-variant-numeric: tabular-nums !important;
+                }
+                .pdf-fixed-table thead {
+                  display: table-header-group !important;
+                }
+                .pdf-fixed-table tr {
+                  page-break-inside: avoid !important;
+                  break-inside: avoid !important;
                 }
                 .pdf-fixed-table th,
                 .pdf-fixed-table td {
                   border: 1px solid #cbd5e1 !important;
-                  padding: 4px 5px !important;
+                  padding: 4.5px 5.5px !important;
                   vertical-align: top !important;
                   word-break: break-word !important;
                   overflow-wrap: anywhere !important;
                   white-space: normal !important;
                 }
                 .pdf-fixed-table th {
-                  background: #f1f5f9 !important;
-                  font-weight: 700 !important;
+                  background: #742C81 !important;
+                  font-weight: 600 !important;
                   text-align: center !important;
-                  color: #0f172a !important;
+                  color: #ffffff !important;
+                  border-color: rgba(255, 255, 255, 0.22) !important;
                 }
                 .pdf-fixed-table tbody tr:nth-child(even) {
                   background: #f8fafc !important;
@@ -1220,7 +1273,7 @@
                     .psctm-sheets-wrap { display: block !important; padding: 0 !important; margin: 0 !important; }
                     .psctm-a4-page {
                       width: 100% !important;
-                      min-height: 188mm !important;
+                      min-height: 184mm !important;
                       padding: 1mm 2mm !important;
                       box-shadow: none !important;
                       border-radius: 0 !important;
@@ -1266,10 +1319,13 @@
               </body>
               </html>`;
 
-            if (printWin) {
+            if (typeof window.openPctsPrintDocument === 'function') {
+              window.openPctsPrintDocument(printDocHtml, `รายงานสรุปสถานะงานก่อสร้าง (PSCTM • ${scopeName})`, printWin);
+            } else if (printWin) {
               printWin.document.open();
               printWin.document.write(printDocHtml);
               printWin.document.close();
+              printWin.focus();
             } else {
               let frame = document.getElementById('psctmDashboardPrintFrame');
               if (frame && frame.parentNode) frame.parentNode.removeChild(frame);

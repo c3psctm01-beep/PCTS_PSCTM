@@ -542,15 +542,18 @@
         const info = window.calculateProjectContractInfo(project, 0);
         const eotList = Array.isArray(project.eot) ? project.eot : [];
 
+        const escEot = (s) => (typeof window.escapeHtml === 'function')
+            ? window.escapeHtml(s)
+            : String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
         let eotRowsHtml = '';
         if (eotList.length > 0) {
             eotRowsHtml = eotList.map((item, idx) => `
                 <tr>
                     <td style="text-align: center;">ครั้งที่ ${idx + 1}</td>
-                    <td style="text-align: center; font-weight: 700; color: #742C81;">+${item.days} วัน</td>
-                    <td>${item.reason || '-'}</td>
-                    <td>${item.docNo || '-'}</td>
-                    <td>${typeof window.formatDateBE === 'function' ? window.formatDateBE(item.approvedDate) : (item.approvedDate || '-')}</td>
+                    <td style="text-align: center; font-weight: 700; color: #742C81;">+${escEot(item.days)} วัน</td>
+                    <td>${escEot(item.reason || '-')}</td>
+                    <td>${escEot(item.docNo || '-')}</td>
+                    <td>${escEot(typeof window.formatDateBE === 'function' ? window.formatDateBE(item.approvedDate) : (item.approvedDate || '-'))}</td>
                 </tr>
             `).join('');
         } else {
@@ -561,15 +564,17 @@
             <div class="contract-official-sheet" id="printableContractSheet">
                 <div class="sheet-header">
                     <div style="display: flex; align-items: center; gap: 12px;">
-                        <img src="assets/pea-logo.png" onerror="this.src='https://upload.wikimedia.org/wikipedia/commons/9/91/Provincial_Electricity_Authority_Logo.svg'" alt="PEA Logo" style="height: 48px;">
+                        <div class="pea-emblem-badge" style="width:44px;height:44px;flex-shrink:0;background:linear-gradient(135deg,#742C81,#531B5E);color:#FBBF24;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:20px;box-shadow:0 3px 8px rgba(116,44,129,0.22);">
+                            <i class="fa-solid fa-bolt"></i>
+                        </div>
                         <div>
                             <h3 style="margin: 0; font-size: 15px; color: #742C81;">การไฟฟ้าส่วนภูมิภาค (PROVINCIAL ELECTRICITY AUTHORITY)</h3>
                             <p style="margin: 2px 0 0 0; font-size: 12px; color: #64748b;">บันทึกสรุปสถานะสัญญา การขยายระยะเวลา (EOT) และการคำนวณค่าปรับ</p>
                         </div>
                     </div>
                     <div style="text-align: right; font-size: 11px; color: #64748b;">
-                        วันที่ออกรายงาน: ${typeof window.formatDateBE === 'function' ? window.formatDateBE(new Date()) : new Date().toLocaleDateString('th-TH')}<br>
-                        ระบบ PCTS ${window.PCTS_APP_VERSION || 'v8.1'}
+                        วันที่ออกรายงาน: ${escEot(typeof window.formatDateBE === 'function' ? window.formatDateBE(new Date()) : new Date().toLocaleDateString('th-TH'))}<br>
+                        ระบบ PCTS ${escEot(window.PCTS_APP_VERSION || 'v8.29')}
                     </div>
                 </div>
 
@@ -577,11 +582,11 @@
                     <table class="sheet-table">
                         <tr>
                             <td class="col-head" style="width: 25%;">ชื่อโครงการ:</td>
-                            <td colspan="3"><strong>${project.name}</strong></td>
+                            <td colspan="3"><strong>${escEot(project.name)}</strong></td>
                         </tr>
                         <tr>
                             <td class="col-head">ผู้รับจ้าง / ผู้ดำเนินงาน:</td>
-                            <td>${project.contractor || 'กฟภ.'}</td>
+                            <td>${escEot(project.contractor || 'กฟภ.')}</td>
                             <td class="col-head" style="width: 20%;">วงเงินสัญญา:</td>
                             <td><strong>฿${info.contractValue.toLocaleString()} บาท</strong></td>
                         </tr>
@@ -635,16 +640,20 @@
                         </div>
                     ` : ''}
 
-                    <div class="sheet-signatures-grid" style="margin-top: 30px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; text-align: center; font-size: 12px;">
+                    <div class="sheet-signatures-grid" style="margin-top: 26px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; text-align: center; font-size: 12px;">
                         <div>
-                            ลงชื่อ............................................................<br>
-                            (${project.supervisor || 'ผู้ควบคุมงาน กฟภ.'})<br>
-                            ผู้ควบคุมงาน
+                            <div style="font-weight: 700; color: #742C81; margin-bottom: 28px;">ผู้ควบคุมงาน</div>
+                            <div style="color: #64748B;">ลงชื่อ............................................................</div>
+                            <div style="font-weight: 600; margin-top: 3px;">( ${escEot(project.supervisor || 'ผู้ควบคุมงาน กฟภ.')} )</div>
+                            <div style="font-size: 10.5px; color: #64748b;">ผู้ควบคุมงาน การไฟฟ้าส่วนภูมิภาค</div>
+                            <div style="font-size: 10px; color: #64748b; margin-top: 4px;">วันที่ ......... / ................... / พ.ศ. ............</div>
                         </div>
                         <div>
-                            ลงชื่อ............................................................<br>
-                            (${project.committee1 || 'ประธานกรรมการตรวจรับพัสดุ'})<br>
-                            ประธานกรรมการตรวจรับพัสดุ
+                            <div style="font-weight: 700; color: #742C81; margin-bottom: 28px;">ประธานกรรมการตรวจรับพัสดุ</div>
+                            <div style="color: #64748B;">ลงชื่อ............................................................</div>
+                            <div style="font-weight: 600; margin-top: 3px;">( ${escEot(project.committee1 || 'ประธานกรรมการตรวจรับพัสดุ')} )</div>
+                            <div style="font-size: 10.5px; color: #64748b;">ประธานกรรมการตรวจรับพัสดุ</div>
+                            <div style="font-size: 10px; color: #64748b; margin-top: 4px;">วันที่ ......... / ................... / พ.ศ. ............</div>
                         </div>
                     </div>
                 </div>
@@ -784,80 +793,94 @@
         const sheet = document.getElementById('printableContractSheet');
         if (!sheet) return;
 
-        const targetProj = window.projects ? window.projects.find(p => p.id === window.currentEotProjectId) : null;
-        const cleanProjName = ((targetProj && targetProj.name) ? targetProj.name : 'Project').replace(/[\\/:*?"<>|]/g, '_').trim();
+        let printWin = null;
+        try { printWin = window.open('', '_blank', 'width=960,height=820'); } catch (_) { printWin = null; }
 
-        const printWin = window.open('', '_blank', 'width=960,height=780');
-        if (!printWin) {
-            window.downloadEotPenaltyPDF();
-            return;
-        }
-        printWin.document.write(`
-            <!DOCTYPE html>
+        const targetProj = window.projects ? window.projects.find(p => p.id === window.currentEotProjectId) : null;
+        const escEot = (s) => (typeof window.escapeHtml === 'function')
+            ? window.escapeHtml(s)
+            : String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        const projNameSafe = escEot(targetProj ? targetProj.name : 'PCTS PEA');
+
+        const fullDocHtml = `<!DOCTYPE html>
             <html lang="th">
                 <head>
                     <meta charset="UTF-8">
-                    <title>รายงานสรุปสัญญาและค่าปรับ - ${targetProj ? targetProj.name : 'PCTS PEA'}</title>
+                    <title>รายงานสรุปสัญญาและค่าปรับ - ${projNameSafe}</title>
                     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
                     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-                    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"><\/script>
                     <style>
-                        @page { size: A4 portrait; margin: 12mm 14mm; }
+                        @page { size: A4 portrait; margin: 12mm 13mm 14mm 13mm; }
                         * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-                        body { font-family: 'Sarabun', sans-serif; margin: 0; padding: 70px 20px 30px; color: #1e293b; background: #f1f5f9; }
+                        body { font-family: 'Sarabun', 'Prompt', sans-serif; margin: 0; padding: 66px 20px 30px; color: #1e293b; background: #e2e8f0; font-variant-numeric: tabular-nums; line-height: 1.5; }
                         .print-action-bar {
                             position: fixed; top: 0; left: 0; right: 0;
                             background: linear-gradient(135deg, #742C81 0%, #531B5E 100%);
                             padding: 10px 20px; display: flex; justify-content: space-between; align-items: center;
-                            color: white; z-index: 9999; box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+                            color: white; z-index: 9999; box-shadow: 0 4px 14px rgba(15,23,42,0.22);
                         }
-                        .btn-bar { padding: 7px 14px; border-radius: 6px; border: none; font-family: 'Prompt', sans-serif; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-                        .sheet-container { max-width: 820px; margin: 0 auto; background: white; padding: 28px; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
-                        .sheet-table { width: 100%; border-collapse: collapse; margin-bottom: 15px; font-size: 13px; }
-                        .sheet-table td { border: 1px solid #cbd5e1; padding: 8px 12px; }
-                        .sheet-table .col-head { background: #f8fafc; font-weight: 600; color: #475569; width: 22%; }
-                        .pea-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-                        .pea-table th, .pea-table td { border: 1px solid #cbd5e1; padding: 6px 10px; }
-                        .pea-table th { background: #f1f5f9; }
+                        .btn-bar { padding: 7px 14px; border-radius: 7px; border: none; font-family: 'Prompt', sans-serif; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+                        .sheet-container { max-width: 820px; margin: 0 auto; background: white; padding: 26px 28px; border-radius: 10px; box-shadow: 0 10px 28px rgba(15,23,42,0.12); }
+                        .sheet-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 2.5px solid #742C81; padding-bottom: 10px; margin-bottom: 14px; }
+                        .sheet-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 12px; page-break-inside: avoid; break-inside: avoid; }
+                        .sheet-table td { border: 1px solid #cbd5e1; padding: 7px 10px; vertical-align: top; }
+                        .sheet-table .col-head { background: #f8fafc; font-family: 'Prompt', sans-serif; font-weight: 600; color: #334155; width: 22%; }
+                        h5 { font-family: 'Prompt', sans-serif; color: #742C81 !important; border-bottom: 1.5px solid #e2e8f0; padding-bottom: 4px; page-break-after: avoid; break-after: avoid; }
+                        .pea-table { width: 100%; border-collapse: collapse; font-size: 11.5px; border: 1px solid #cbd5e1; }
+                        .pea-table thead { display: table-header-group; }
+                        .pea-table tr { page-break-inside: avoid; break-inside: avoid; }
+                        .pea-table th { background: #742C81; color: #ffffff; font-family: 'Prompt', sans-serif; font-weight: 600; border: 1px solid rgba(255,255,255,0.2); padding: 6.5px 9px; }
+                        .pea-table td { border: 1px solid #e2e8f0; padding: 6px 9px; vertical-align: top; }
+                        .pea-table tbody tr:nth-child(even) { background: #f8fafc; }
+                        .sheet-badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-weight: 700; font-size: 11px; }
+                        .sheet-badge.success { background: #dcfce7; color: #166534; }
+                        .sheet-badge.warning { background: #fef3c7; color: #92400e; }
+                        .sheet-badge.danger { background: #fee2e2; color: #991b1b; }
+                        .sheet-alert-critical { margin: 12px 0; padding: 10px 12px; background: #fef2f2; border: 1px solid #fca5a5; border-left: 4px solid #dc2626; border-radius: 6px; font-size: 11.5px; color: #991b1b; page-break-inside: avoid; break-inside: avoid; }
+                        .sheet-signatures-grid { page-break-inside: avoid; break-inside: avoid; margin-top: 26px !important; }
+                        .sheet-signatures-grid > div { border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px 12px; line-height: 1.75; }
                         @media print {
                             body { padding: 0; background: white; }
                             .print-action-bar { display: none !important; }
-                            .sheet-container { max-width: 100%; padding: 0; box-shadow: none; }
+                            .sheet-container { max-width: 100%; padding: 0; border-radius: 0; box-shadow: none; }
                         }
                     </style>
                 </head>
                 <body>
                     <div class="print-action-bar">
-                        <div><strong><i class="fa-solid fa-file-contract"></i> รายงานสรุปสถานะสัญญา ขยายเวลา (EOT) และค่าปรับ</strong></div>
+                        <div><strong style="font-family:'Prompt',sans-serif;"><i class="fa-solid fa-file-contract"></i> รายงานสรุปสถานะสัญญา ขยายเวลา (EOT) และค่าปรับ</strong></div>
                         <div style="display: flex; gap: 8px;">
                             <button class="btn-bar" style="background: #F59E0B; color: #1e293b;" onclick="window.print()"><i class="fa-solid fa-print"></i> พิมพ์ (Print)</button>
-                            <button class="btn-bar" style="background: rgba(255,255,255,0.2); color: white;" onclick="window.close()"><i class="fa-solid fa-xmark"></i> ปิดหน้าต่าง</button>
+                            <button class="btn-bar" style="background: rgba(255,255,255,0.2); color: white; border: 1px solid rgba(255,255,255,0.35);" onclick="window.close()"><i class="fa-solid fa-xmark"></i> ปิดหน้าต่าง</button>
                         </div>
                     </div>
                     <div class="sheet-container" id="eotSheetMain">
                         ${sheet.innerHTML}
                     </div>
                     <script>
-                        function dlPdf() {
-                            var el = document.getElementById('eotSheetMain');
-                            if (!el || typeof html2pdf === 'undefined') { window.print(); return; }
-                            html2pdf().set({
-                                margin: [10, 12, 10, 12],
-                                filename: 'รายงานสรุปสัญญาและค่าปรับ_${cleanProjName}.pdf',
-                                image: { type: 'jpeg', quality: 0.95 },
-                                html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollY: 0, scrollX: 0 },
-                                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-                            }).from(el).save();
-                        }
-                        window.onload = function() {
-                            setTimeout(function() { window.print(); }, 450);
-                        };
+                        (function() {
+                            var imgs = Array.prototype.slice.call(document.images || []);
+                            var waitImgs = Promise.all(imgs.map(function(im) {
+                                if (im.complete && im.naturalWidth > 0) return Promise.resolve();
+                                return new Promise(function(res) { im.onload = res; im.onerror = res; setTimeout(res, 2500); });
+                            }));
+                            var waitFonts = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+                            Promise.all([waitImgs, waitFonts]).then(function() {
+                                setTimeout(function() { window.print(); }, 280);
+                            });
+                        })();
                     <\/script>
                 </body>
-            </html>
-        `);
-        printWin.document.close();
-        printWin.focus();
+            </html>`;
+
+        if (typeof window.openPctsPrintDocument === 'function') {
+            window.openPctsPrintDocument(fullDocHtml, `รายงานสรุปสัญญาและค่าปรับ - ${targetProj ? targetProj.name : 'PCTS PEA'}`, printWin);
+        } else if (printWin && !printWin.closed) {
+            printWin.document.open();
+            printWin.document.write(fullDocHtml);
+            printWin.document.close();
+            printWin.focus();
+        }
     };
 
     /**

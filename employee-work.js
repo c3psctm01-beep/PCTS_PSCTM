@@ -2252,7 +2252,7 @@
             </tr>
         `).join('');
 
-        const individualSectionsHtml = empBlocks.map(b => {
+        const individualSectionsHtml = empBlocks.map((b, blockIdx) => {
             const logRows = b.logs.map((r, i) => {
                 const { quarter } = getDateYearBeAndQuarter(r.work_date);
                 const cat = getCategoryMeta(r.category);
@@ -2281,7 +2281,7 @@
             }).join('') || `<tr><td colspan="7" class="c" style="padding:18px;color:#64748b;">ไม่มีรายการผลการปฏิบัติงานในช่วงเวลาที่เลือก</td></tr>`;
 
             return `
-                <div class="indiv-block">
+                <div class="indiv-block ${blockIdx > 0 ? 'indiv-page-break' : ''}">
                     <div class="indiv-hdr">
                         <div>
                             <strong>${b.idx}. ${esc(b.emp.name)}</strong>
@@ -2292,13 +2292,13 @@
                     <table class="ptbl">
                         <thead>
                             <tr>
-                                <th style="width:36px;">ลำดับ</th>
-                                <th style="width:98px;">วันที่ / ไตรมาส</th>
-                                <th style="width:175px;">ชื่องาน / ภารกิจ</th>
-                                <th style="width:125px;">ประเภทงาน</th>
-                                <th style="width:110px;">สถานที่ปฏิบัติงาน</th>
+                                <th style="width:34px;">ลำดับ</th>
+                                <th style="width:94px;">วันที่ / ไตรมาส</th>
+                                <th style="width:155px;">ชื่องาน / ภารกิจ</th>
+                                <th style="width:105px;">ประเภทงาน</th>
+                                <th style="width:96px;">สถานที่ปฏิบัติงาน</th>
                                 <th>รายละเอียดและภาพถ่ายผลการปฏิบัติงาน</th>
-                                <th style="width:64px;">สถานะ</th>
+                                <th style="width:62px;">สถานะ</th>
                             </tr>
                         </thead>
                         <tbody>${logRows}</tbody>
@@ -2314,46 +2314,52 @@
                 <title>รายงานสรุปผลการดำเนินงานการปฏิบัติงานของพนักงาน_${esc(periodLabel)}</title>
                 <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
                 <style>
-                    @page { size: A4 portrait; margin: 10mm 10mm 12mm 10mm; }
+                    @page { size: A4 portrait; margin: 11mm 11mm 13mm 11mm; }
                     * { box-sizing: border-box; }
-                    body { font-family: 'Sarabun', sans-serif; color: #1e293b; margin: 0; font-size: 10.5px; line-height: 1.42; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-                    .pbar { position: fixed; top: 0; left: 0; right: 0; background: #742c81; color: #fff; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; z-index: 999; }
-                    .pbar button { border: none; border-radius: 6px; padding: 6px 14px; font-family: 'Prompt', sans-serif; font-weight: 600; cursor: pointer; margin-left: 6px; }
+                    body { font-family: 'Sarabun', sans-serif; color: #1e293b; margin: 0; font-size: 10.5px; line-height: 1.48; font-variant-numeric: tabular-nums; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+                    .pbar { position: fixed; top: 0; left: 0; right: 0; background: linear-gradient(135deg, #742c81, #531b5e); color: #fff; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; z-index: 999; box-shadow: 0 4px 14px rgba(15,23,42,0.22); }
+                    .pbar button { border: none; border-radius: 7px; padding: 6px 14px; font-family: 'Prompt', sans-serif; font-weight: 600; cursor: pointer; margin-left: 6px; font-size: 12px; }
                     .wrap { max-width: 820px; margin: 0 auto; background: #fff; }
                     .hdr { display: flex; align-items: center; gap: 14px; border-bottom: 3px solid #742c81; padding-bottom: 10px; margin-bottom: 12px; }
-                    .logo { width: 46px; height: 46px; border-radius: 10px; background: #5b1f69; color: #fbbf24; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 800; }
-                    .hdr h1 { font-family: 'Prompt', sans-serif; font-size: 15px; margin: 2px 0; color: #0f172a; }
+                    .logo { width: 46px; height: 46px; border-radius: 10px; background: linear-gradient(135deg, #742c81, #4c1d57); color: #fbbf24; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 800; flex-shrink: 0; }
+                    .hdr h1 { font-family: 'Prompt', sans-serif; font-size: 15.5px; margin: 2px 0; color: #0f172a; line-height: 1.3; }
                     .hdr .org { font-size: 11px; color: #742c81; font-weight: 700; }
                     .period-pill { display: inline-block; border: 1px solid #a855f7; background: #faf5ff; color: #6b21a8; border-radius: 999px; padding: 2px 10px; font-size: 10px; font-weight: 700; margin-top: 3px; }
                     .meta-strip { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; font-size: 10px; }
-                    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
-                    .kpi { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; text-align: center; background: #fcfaff; }
-                    .kpi strong { display: block; font-family: 'Prompt', sans-serif; font-size: 16px; color: #742c81; }
-                    .sec-title { font-family: 'Prompt', sans-serif; font-size: 12.5px; font-weight: 700; color: #1e293b; margin: 14px 0 8px 0; padding-bottom: 4px; border-bottom: 2px solid #742c81; }
-                    .ptbl { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 10px; }
-                    .ptbl th, .ptbl td { border: 1px solid #94a3b8; padding: 5px 6px; vertical-align: top; word-break: break-word; }
-                    .ptbl th { background: #f1f5f9; font-weight: 700; text-align: center; }
+                    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; page-break-inside: avoid; break-inside: avoid; }
+                    .kpi { border: 1px solid #cbd5e1; border-top: 3px solid #742c81; border-radius: 8px; padding: 8px 10px; text-align: center; background: #fcfaff; }
+                    .kpi strong { display: block; font-family: 'Prompt', sans-serif; font-size: 16px; color: #742c81; margin: 2px 0; }
+                    .sec-title { font-family: 'Prompt', sans-serif; font-size: 12.5px; font-weight: 700; color: #742c81; margin: 14px 0 8px 0; padding-bottom: 5px; border-bottom: 2px solid #742c81; page-break-after: avoid; break-after: avoid; }
+                    .sec2-start { page-break-before: always; break-before: page; }
+                    .ptbl { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 9.8px; }
+                    .ptbl thead { display: table-header-group; }
+                    .ptbl th, .ptbl td { border: 1px solid #cbd5e1; padding: 5.5px 6px; vertical-align: top; word-break: break-word; }
+                    .ptbl th { background: #742c81; color: #ffffff; font-family: 'Prompt', sans-serif; font-weight: 600; text-align: center; font-size: 9.6px; }
+                    .ptbl tbody tr:nth-child(even) { background: #f8fafc; }
                     .ptbl tr { page-break-inside: avoid; break-inside: avoid; }
                     .c { text-align: center; }
-                    .indiv-block { page-break-before: always; break-before: page; }
-                    .indiv-hdr { background: #f5f3ff; border: 1px solid #c4b5fd; border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+                    .indiv-block { margin-bottom: 14px; }
+                    .indiv-block.indiv-page-break { page-break-before: always; break-before: page; }
+                    .indiv-hdr { background: #f5f3ff; border: 1px solid #c4b5fd; border-left: 4px solid #742c81; border-radius: 7px; padding: 8px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; page-break-inside: avoid; break-inside: avoid; page-break-after: avoid; break-after: avoid; }
                     .qpill { background: #ede9fe; color: #6b21a8; padding: 1px 5px; border-radius: 4px; font-weight: 700; font-size: 9px; }
                     .okpill { background: #dcfce7; color: #166534; padding: 1.5px 6px; border-radius: 999px; font-weight: 700; font-size: 9px; white-space: nowrap; }
                     .p-photos { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; align-items: center; }
                     .p-photos img { width: 54px; height: 54px; object-fit: cover; border-radius: 5px; border: 1px solid #cbd5e1; }
                     .p-more { font-size: 9px; font-weight: 700; color: #742c81; background: #f3e8ff; padding: 2px 6px; border-radius: 4px; }
                     .p-docs { font-size: 9px; color: #6b21a8; margin-top: 4px; }
-                    .sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 28px; page-break-inside: avoid; break-inside: avoid; text-align: center; }
-                    @media screen { body { background: #e2e8f0; padding: 62px 16px 32px 16px; } .wrap { padding: 24px; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.12); } }
-                    @media print { .pbar { display: none !important; } body { background: #fff; padding: 0; } .wrap { max-width: 100%; } }
+                    .sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 22px; page-break-inside: avoid; break-inside: avoid; text-align: center; }
+                    .sig-box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px 12px 12px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; min-height: 145px; }
+                    .report-ftr { margin-top: 16px; padding-top: 7px; border-top: 1px solid #cbd5e1; display: flex; justify-content: space-between; font-size: 9px; color: #64748b; page-break-inside: avoid; break-inside: avoid; }
+                    @media screen { body { background: #e2e8f0; padding: 62px 16px 32px 16px; } .wrap { padding: 26px 28px; border-radius: 10px; box-shadow: 0 10px 28px rgba(15,23,42,0.12); } }
+                    @media print { .pbar { display: none !important; } body { background: #fff; padding: 0; } .wrap { max-width: 100%; padding: 0; box-shadow: none; } }
                 </style>
             </head>
             <body>
                 <div class="pbar">
-                    <strong>รายงานสรุปผลการดำเนินงานการปฏิบัติงานของพนักงาน (${esc(periodLabel)})</strong>
+                    <strong style="font-family:'Prompt',sans-serif;">รายงานสรุปผลการดำเนินงานการปฏิบัติงานของพนักงาน (${esc(periodLabel)})</strong>
                     <div>
-                        <button style="background:#fff;color:#742c81;" onclick="window.print()">พิมพ์ (Print)</button>
-                        <button style="background:rgba(255,255,255,0.2);color:#fff;" onclick="window.close()">ปิดหน้าต่าง</button>
+                        <button style="background:#f59e0b;color:#1e1e2d;" onclick="window.print()">พิมพ์ (Print)</button>
+                        <button style="background:rgba(255,255,255,0.2);color:#fff;border:1px solid rgba(255,255,255,0.35);" onclick="window.close()">ปิดหน้าต่าง</button>
                     </div>
                 </div>
                 <div class="wrap">
@@ -2396,7 +2402,7 @@
                         </thead>
                         <tbody>
                             ${execRowsHtml}
-                            <tr style="background:#f8fafc;font-weight:700;">
+                            <tr style="background:#f1f5f9;font-weight:700;">
                                 <td colspan="3" style="text-align:right;">รวมทั้งสิ้น:</td>
                                 <td class="c">${totLogs}</td>
                                 <td class="c">${totTrans}</td>
@@ -2409,33 +2415,46 @@
                         </tbody>
                     </table>
 
-                    <div class="sec-title">ส่วนที่ 2: รายละเอียดผลการดำเนินงานแยกรายบุคคล (Individual Employee Work Performance)</div>
-                    ${individualSectionsHtml}
+                    <div class="sec2-start">
+                        <div class="sec-title" style="margin-top:0;">ส่วนที่ 2: รายละเอียดผลการดำเนินงานแยกรายบุคคล (Individual Employee Work Performance)</div>
+                        ${individualSectionsHtml}
+                    </div>
 
                     <div class="sigs">
-                        <div>
-                            <div>ผู้จัดทำและรวบรวมรายงาน</div>
-                            <div style="margin-top:38px;">............................................................</div>
-                            <div>(<strong>${esc(empBlocks.length === 1 ? empBlocks[0].emp.name : curUser.name)}</strong>)</div>
-                            <div>${esc(empBlocks.length === 1 ? empBlocks[0].emp.position : curUser.position)}</div>
-                            <div style="margin-top:4px;">วันที่ ......... / .................... / พ.ศ. ............</div>
+                        <div class="sig-box">
+                            <div style="font-family:'Prompt',sans-serif;font-weight:600;color:#742c81;">ผู้จัดทำและรวบรวมรายงาน</div>
+                            <div>
+                                <div style="margin-top:34px;color:#94a3b8;">............................................................</div>
+                                <div>(<strong>${esc(empBlocks.length === 1 ? empBlocks[0].emp.name : curUser.name)}</strong>)</div>
+                                <div style="font-size:9.8px;color:#64748b;">${esc(empBlocks.length === 1 ? empBlocks[0].emp.position : curUser.position)}</div>
+                                <div style="margin-top:6px;font-size:9.5px;color:#64748b;">วันที่ ......... / .................... / พ.ศ. ............</div>
+                            </div>
                         </div>
-                        <div>
-                            <div>ผู้ตรวจสอบและรับรองผลการปฏิบัติงาน</div>
-                            <div style="margin-top:38px;">............................................................</div>
-                            <div>(<strong>นายภูวดล สุขสงวน</strong>)</div>
-                            <div>หัวหน้าแผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ผจส.กรย.(ก3))</div>
-                            <div style="margin-top:4px;">วันที่ ......... / .................... / พ.ศ. ............</div>
+                        <div class="sig-box">
+                            <div style="font-family:'Prompt',sans-serif;font-weight:600;color:#742c81;">ผู้ตรวจสอบและรับรองผลการปฏิบัติงาน</div>
+                            <div>
+                                <div style="margin-top:34px;color:#94a3b8;">............................................................</div>
+                                <div>(<strong>นายภูวดล สุขสงวน</strong>)</div>
+                                <div style="font-size:9.8px;color:#64748b;">หัวหน้าแผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ผจส.กรย.(ก3))</div>
+                                <div style="margin-top:6px;font-size:9.5px;color:#64748b;">วันที่ ......... / .................... / พ.ศ. ............</div>
+                            </div>
                         </div>
+                    </div>
+
+                    <div class="report-ftr">
+                        <span>แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ผจส.กรย.(ก3)) กฟก.3 • ระบบ PCTS</span>
+                        <span>ออกรายงานเมื่อวันที่ ${todayThai}</span>
                     </div>
                 </div>
                 <script>
                     (function() {
                         var imgs = Array.prototype.slice.call(document.images || []);
-                        Promise.all(imgs.map(function(im) {
+                        var waitImgs = Promise.all(imgs.map(function(im) {
                             if (im.complete && im.naturalWidth > 0) return Promise.resolve();
                             return new Promise(function(res) { im.onload = res; im.onerror = res; setTimeout(res, 3500); });
-                        })).then(function() {
+                        }));
+                        var waitFonts = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+                        Promise.all([waitImgs, waitFonts]).then(function() {
                             setTimeout(function() { window.print(); }, 250);
                         });
                     })();
@@ -2443,11 +2462,15 @@
             </body>
             </html>`;
 
-        const win = window.open('', '_blank', 'width=1080,height=860');
-        if (win) {
-            win.document.open();
-            win.document.write(printHtml);
-            win.document.close();
+        if (typeof window.openPctsPrintDocument === 'function') {
+            window.openPctsPrintDocument(printHtml, `รายงานสรุปผลงานพนักงาน (${periodLabel})`);
+        } else {
+            const win = window.open('', '_blank', 'width=1080,height=860');
+            if (win) {
+                win.document.open();
+                win.document.write(printHtml);
+                win.document.close();
+            }
         }
     }
 

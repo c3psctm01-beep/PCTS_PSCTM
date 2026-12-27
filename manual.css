@@ -777,8 +777,8 @@ body:has(#editor-view.active) .mascot-widget {
 
 /* ---------------- Print Styles for User Manual (Optimized A4 Portrait) ---------------- */
 @media print {
-    /* Hide EVERYTHING in the application except #manual-view ONLY when printing the manual */
-    body.manual-printing-a4 > *:not(.app-container),
+    /* Hide EVERYTHING in the application except #manual-view or standalone manual wrapper */
+    body.manual-printing-a4 > *:not(.app-container):not(.manual-standalone-wrap),
     body.manual-printing-a4 .app-sidebar,
     body.manual-printing-a4 .sidebar-backdrop,
     body.manual-printing-a4 .top-header,
@@ -824,8 +824,8 @@ body:has(#editor-view.active) .mascot-widget {
         font-family: 'Prompt', 'Sarabun', system-ui, -apple-system, sans-serif !important;
     }
 
-    /* Executive Cover Page Printing */
-    .manual-cover-page {
+    /* Executive Cover Page Printing (fits cleanly on exactly 1 A4 Portrait sheet, never forces hidden cover to show) */
+    .manual-cover-page:not([style*="display: none"]) {
         display: flex !important;
         flex-direction: column !important;
         justify-content: space-between !important;
@@ -835,18 +835,33 @@ body:has(#editor-view.active) .mascot-widget {
         break-after: page !important;
         page-break-inside: avoid !important;
         break-inside: avoid !important;
-        min-height: 252mm !important;
-        max-height: 255mm !important;
+        height: 266mm !important;
+        min-height: 264mm !important;
+        max-height: 268mm !important;
         box-sizing: border-box !important;
         border: 2px solid #742C81 !important;
         border-radius: 8px !important;
-        padding: 12mm 10mm !important;
+        padding: 12mm 12mm !important;
         background: #ffffff !important;
-        margin: 0 0 10mm 0 !important;
+        margin: 0 !important;
         box-shadow: none !important;
     }
 
-    .manual-cover-page::before {
+    .manual-cover-wrapper {
+        flex: 1 1 auto !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: space-between !important;
+        height: 100% !important;
+    }
+
+    .manual-cover-page.manual-print-last {
+        page-break-after: auto !important;
+        break-after: auto !important;
+    }
+
+    .manual-cover-page::before,
+    .manual-tabcontent::before {
         display: none !important;
     }
 
@@ -1023,9 +1038,10 @@ body:has(#editor-view.active) .mascot-widget {
         overflow: visible !important;
     }
 
-    .manual-tabcontent:last-of-type {
-        page-break-after: avoid !important;
-        break-after: avoid !important;
+    .manual-tabcontent:last-of-type,
+    .manual-tabcontent.manual-print-last {
+        page-break-after: auto !important;
+        break-after: auto !important;
     }
 
     .manual-a4-header {
@@ -1091,8 +1107,8 @@ body:has(#editor-view.active) .mascot-widget {
     }
 
     .manual-figure {
-        margin: 8px auto !important;
-        padding: 6px !important;
+        margin: 6px auto !important;
+        padding: 5px !important;
         border: 1px solid #cbd5e1 !important;
         border-radius: 6px !important;
         background: #f8fafc !important;
@@ -1106,7 +1122,7 @@ body:has(#editor-view.active) .mascot-widget {
     .manual-img {
         max-width: 100% !important;
         height: auto !important;
-        max-height: 250px !important;
+        max-height: 205px !important;
         display: block !important;
         margin: 0 auto !important;
         object-fit: contain !important;
@@ -1115,9 +1131,9 @@ body:has(#editor-view.active) .mascot-widget {
     }
 
     .manual-figcaption {
-        font-size: 10.5px !important;
+        font-size: 10px !important;
         color: #475569 !important;
-        margin-top: 5px !important;
+        margin-top: 4px !important;
         font-weight: 600 !important;
     }
 
@@ -1125,32 +1141,45 @@ body:has(#editor-view.active) .mascot-widget {
         background: #ffffff !important;
         border: 1px solid #cbd5e1 !important;
         border-radius: 6px !important;
-        padding: 10px 14px !important;
-        margin-bottom: 10px !important;
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
+        padding: 8px 12px !important;
+        margin-bottom: 8px !important;
+        page-break-inside: auto !important;
+        break-inside: auto !important;
+        orphans: 3 !important;
+        widows: 3 !important;
         box-sizing: border-box !important;
     }
 
     .manual-section-box h3 {
-        font-size: 13.5px !important;
-        color: #1e293b !important;
-        margin: 0 0 6px 0 !important;
+        font-size: 13px !important;
+        color: #742C81 !important;
+        margin: 0 0 7px 0 !important;
+        padding-bottom: 4px !important;
+        border-bottom: 1px solid #e2e8f0 !important;
         font-weight: 700 !important;
         display: flex !important;
         align-items: center !important;
         gap: 6px !important;
         page-break-after: avoid !important;
         break-after: avoid !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
     }
 
     .manual-section-box p, 
     .manual-section-box li,
     .manual-bullet-list li,
     .manual-ordered-list li {
-        font-size: 11px !important;
-        line-height: 1.6 !important;
+        font-size: 10.8px !important;
+        line-height: 1.58 !important;
         color: #334155 !important;
+    }
+
+    .manual-bullet-list li,
+    .manual-ordered-list li {
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+        margin-bottom: 4px !important;
     }
 
     .manual-steps-grid {
@@ -1219,18 +1248,22 @@ body:has(#editor-view.active) .mascot-widget {
         box-sizing: border-box !important;
     }
 
+    .manual-table thead {
+        display: table-header-group !important;
+    }
+
     .manual-table tr {
         page-break-inside: avoid !important;
         break-inside: avoid !important;
     }
 
     .manual-table th {
-        background: #f1f5f9 !important;
-        color: #1e293b !important;
-        border: 1px solid #cbd5e1 !important;
-        padding: 6px 8px !important;
+        background: #742C81 !important;
+        color: #ffffff !important;
+        border: 1px solid rgba(255, 255, 255, 0.25) !important;
+        padding: 6.5px 8px !important;
         font-size: 10.5px !important;
-        font-weight: 700 !important;
+        font-weight: 600 !important;
         text-align: left !important;
     }
 
@@ -1278,10 +1311,12 @@ body:has(#editor-view.active) .mascot-widget {
         justify-content: space-between !important;
         align-items: center !important;
         border-top: 1px dashed #cbd5e1 !important;
-        padding-top: 6px !important;
-        margin-top: 12px !important;
-        font-size: 9.5px !important;
+        padding-top: 5px !important;
+        margin-top: 8px !important;
+        font-size: 9.2px !important;
         color: #64748b !important;
+        page-break-before: avoid !important;
+        break-before: avoid !important;
         page-break-inside: avoid !important;
         break-inside: avoid !important;
     }

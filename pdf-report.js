@@ -686,7 +686,7 @@ window.buildReportPayload = function (selected) {
             });
 
             printContent += `
-            <div class="print-section">
+            <div class="print-section ${selected.includes('scurve') ? 'pdf-page-break-before' : ''}">
                 <div class="print-section-header">
                     <span class="section-icon"><i class="fa-solid fa-table-cells"></i></span>
                     <h2 class="print-section-title">ตารางตัวเลขความก้าวหน้าสะสมรายเดือน (S-Curve Monthly Performance)</h2>
@@ -767,6 +767,10 @@ window.buildReportPayload = function (selected) {
                 el.setAttribute('font-weight', '600');
                 el.setAttribute('font-family', 'Prompt, sans-serif');
                 el.setAttribute('font-size', '11px');
+                el.setAttribute('paint-order', 'stroke');
+                el.setAttribute('stroke', '#ffffff');
+                el.setAttribute('stroke-width', '3px');
+                el.setAttribute('stroke-linejoin', 'round');
             });
             svgClone.querySelectorAll('text').forEach(el => {
                 if (!el.getAttribute('fill')) el.setAttribute('fill', '#64748B');
@@ -1038,11 +1042,11 @@ window.buildReportPayload = function (selected) {
             </div>
 
             ${disbImg ? `
-            <div class="chart-box-print" style="margin-bottom: 20px;">
-                <img src="${disbImg}" alt="Disbursement Chart" class="print-chart-img" style="max-height: 380px;">
+            <div class="chart-box-print" style="margin-bottom: 14px;">
+                <img src="${disbImg}" alt="Disbursement Chart" class="print-chart-img" style="max-height: 270px;">
             </div>` : ''}
             
-            <table class="wbs-table" style="font-size: 10.5px;">
+            <table class="wbs-table disb-print-table" style="font-size: 9.5px;">
                 <thead>
                     <tr>
                         <th style="width: 30px;">#</th>
@@ -1465,6 +1469,12 @@ window.buildReportPayload = function (selected) {
         .wbs-table tbody tr:last-child td {
             border-bottom: none;
         }
+        .wbs-table thead {
+            display: table-header-group;
+        }
+        .wbs-table tfoot {
+            display: table-row-group;
+        }
         .wbs-total-row td {
             background: #F1F5F9;
             font-family: 'Prompt', sans-serif;
@@ -1515,7 +1525,7 @@ window.buildReportPayload = function (selected) {
         }
         .print-chart-img {
             max-width: 100%;
-            max-height: 410px;
+            max-height: 126mm;
             object-fit: contain;
             display: block;
             margin: 0 auto;
@@ -1523,15 +1533,16 @@ window.buildReportPayload = function (selected) {
         .gantt-box-print {
             border: 1px solid #CBD5E1;
             border-radius: 8px;
-            padding: 12px 14px;
+            padding: 10px 12px;
             background: #FFFFFF;
             width: 100%;
             box-sizing: border-box;
-            overflow: visible;
+            overflow: hidden;
         }
         .gantt-box-print svg {
             width: 100% !important;
             height: auto !important;
+            max-height: 136mm !important;
             display: block !important;
             background: #FFFFFF;
             box-sizing: border-box;
@@ -1642,13 +1653,18 @@ window.buildReportPayload = function (selected) {
         .gallery-print-img-wrapper {
             position: relative;
             width: 100%;
-            height: 150px;
-            background: #F1F5F9;
+            height: 156px;
+            background: #0F172A;
+            display: flex;
+            align-items: center;
+            justify-content: center;
         }
         .gallery-print-img-wrapper img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
+            max-width: 100%;
+            max-height: 100%;
+            width: auto;
+            height: auto;
+            object-fit: contain;
             display: block;
         }
         .gallery-print-date-badge {
@@ -1713,62 +1729,62 @@ window.buildReportPayload = function (selected) {
 
         /* Signatures Section (Exact Horizontal Baseline Alignment across all 3 cards) */
         .signatures-section {
-            margin-top: 20px;
+            margin-top: 12px;
             page-break-inside: avoid;
             break-inside: avoid;
         }
         .signatures-grid {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 14px;
-            margin-top: 8px;
+            gap: 12px;
+            margin-top: 6px;
             align-items: stretch;
         }
         .signature-card {
             border: 1px solid #CBD5E1;
             border-radius: 8px;
-            padding: 14px 12px 12px;
+            padding: 10px 10px 9px;
             text-align: center;
             background: #FFFFFF;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
-            min-height: 158px;
+            min-height: 132px;
         }
         .sig-title {
             font-family: 'Prompt', sans-serif;
             font-weight: 600;
-            font-size: 11.5px;
-            color: #1E293B;
-            margin-bottom: 8px;
-            line-height: 1.35;
+            font-size: 11px;
+            color: #742C81;
+            margin-bottom: 6px;
+            line-height: 1.3;
         }
         .sig-space {
-            height: 46px;
+            height: 34px;
         }
         .sig-dots {
-            font-size: 10.5px;
-            color: #94A3B8;
-            margin: 2px 0 6px;
+            font-size: 10px;
+            color: #64748B;
+            margin: 2px 0 5px;
             letter-spacing: 0.6px;
             white-space: nowrap;
             overflow: hidden;
         }
         .sig-name {
-            font-size: 11px;
+            font-size: 10.8px;
             font-weight: 600;
             color: #0F172A;
-            margin-bottom: 3px;
-            line-height: 1.4;
-        }
-        .sig-position {
-            font-size: 10px;
-            color: #64748B;
-            margin-bottom: 8px;
+            margin-bottom: 2px;
             line-height: 1.35;
         }
-        .sig-date {
+        .sig-position {
             font-size: 9.8px;
+            color: #64748B;
+            margin-bottom: 5px;
+            line-height: 1.3;
+        }
+        .sig-date {
+            font-size: 9.5px;
             color: #64748B;
             white-space: nowrap;
         }
@@ -1831,20 +1847,32 @@ window.buildReportPayload = function (selected) {
 
         /* Footer */
         .report-footer {
-            margin-top: 18px;
-            padding-top: 9px;
+            margin-top: 10px;
+            padding-top: 6px;
             border-top: 1px solid #CBD5E1;
             display: flex;
             justify-content: space-between;
             align-items: center;
             gap: 12px;
-            font-size: 9.5px;
+            font-size: 9.2px;
             color: #64748B;
-            line-height: 1.4;
+            line-height: 1.35;
+            page-break-before: avoid;
+            break-before: avoid;
         }
         .report-footer span:last-child {
             white-space: nowrap;
             flex-shrink: 0;
+        }
+
+        .disb-print-table th,
+        .disb-print-table td {
+            padding: 5px 5px;
+            white-space: nowrap;
+        }
+        .disb-print-table td:nth-child(2) {
+            white-space: normal;
+            min-width: 120px;
         }
 
         /* Print Media Queries */
@@ -1882,6 +1910,7 @@ window.buildReportPayload = function (selected) {
                 display: table-header-group;
             }
             .wbs-table tfoot {
+                display: table-row-group !important;
                 page-break-inside: avoid;
                 break-inside: avoid;
             }
@@ -2047,7 +2076,13 @@ window.openReportPreviewFallback = function (fullDocHtml, projectName) {
     closeBtn.type = 'button';
     closeBtn.textContent = '✕ ปิด';
     closeBtn.style.cssText = 'padding:7px 14px;border:1px solid rgba(255,255,255,0.45);border-radius:8px;background:rgba(255,255,255,0.14);color:#fff;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;';
-    closeBtn.onclick = () => { if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+    const closeOverlay = () => {
+        if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        document.removeEventListener('keydown', onEsc);
+    };
+    const onEsc = (ev) => { if (ev.key === 'Escape') closeOverlay(); };
+    document.addEventListener('keydown', onEsc);
+    closeBtn.onclick = closeOverlay;
 
     btnWrap.appendChild(printBtn);
     btnWrap.appendChild(closeBtn);
@@ -2062,8 +2097,8 @@ window.openReportPreviewFallback = function (fullDocHtml, projectName) {
     overlay.appendChild(frame);
     document.body.appendChild(overlay);
 
-    // Strip only the script auto-print call so preview opens cleanly without double print dialog
-    const safeHtml = String(fullDocHtml || '').replace(/setTimeout\s*\(\s*function\s*\(\)\s*\{\s*window\.print\(\);\s*\}\s*,\s*\d+\s*\);/, '');
+    // Strip only the auto-print call inside iframe so preview opens cleanly without double print dialog
+    const safeHtml = String(fullDocHtml || '').replace(/setTimeout\s*\(\s*function\s*\(\)\s*\{\s*window\.print\(\);\s*\}\s*,\s*\d+\s*\);/g, '');
     const doc = frame.contentWindow.document;
     doc.open();
     doc.write(safeHtml);
@@ -2071,8 +2106,8 @@ window.openReportPreviewFallback = function (fullDocHtml, projectName) {
 
     // Hide duplicate inner action bar inside preview iframe so toolbar stays clean
     try {
-        const innerBar = doc.querySelector('.print-action-bar');
-        if (innerBar) innerBar.style.display = 'none';
+        doc.querySelectorAll('.print-action-bar, .psctm-print-bar, .pbar').forEach(el => { el.style.display = 'none'; });
+        if (doc.body) doc.body.style.paddingTop = '12px';
     } catch (_) { }
 
     printBtn.onclick = () => {
@@ -2083,6 +2118,32 @@ window.openReportPreviewFallback = function (fullDocHtml, projectName) {
             alert('ไม่สามารถเปิดหน้าต่างพิมพ์อัตโนมัติได้: ' + (err.message || err));
         }
     };
+};
+
+// Shared rock-solid print launcher used by all 7 PCTS reports & manual
+window.openPctsPrintDocument = function (fullDocHtml, titleText, preOpenedWin = null) {
+    let win = preOpenedWin;
+    if (!win || win.closed) {
+        try {
+            win = window.open('', '_blank', 'width=1180,height=880');
+        } catch (_) {
+            win = null;
+        }
+    }
+    if (win && !win.closed) {
+        try {
+            win.document.open();
+            win.document.write(fullDocHtml);
+            win.document.close();
+            win.focus();
+            return true;
+        } catch (writeErr) {
+            console.warn('[Print] Popup write failed, using preview overlay:', writeErr);
+            try { win.close(); } catch (_) { }
+        }
+    }
+    window.openReportPreviewFallback(fullDocHtml, titleText || 'เอกสารรายงาน PCTS');
+    return false;
 };
 
 window.printSelectedSections = function () {

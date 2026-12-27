@@ -6754,14 +6754,14 @@ window.ensureManualLoaded = function () {
         const link = document.createElement('link');
         link.id = 'pctsManualStylesheet';
         link.rel = 'stylesheet';
-        link.href = 'manual.css?v=1';
+        link.href = 'manual.css?v=2';
         link.onload = () => resolve();
         link.onerror = () => resolve();
         document.head.appendChild(link);
     });
 
     // 2. Lazy-load manual-content.html once
-    const htmlPromise = fetch('manual-content.html?v=1', { cache: 'no-cache' })
+    const htmlPromise = fetch('manual-content.html?v=2', { cache: 'no-cache' })
         .then((res) => {
             if (!res.ok) throw new Error('HTTP ' + res.status);
             return res.text();
@@ -6827,93 +6827,206 @@ window.openManualTab = async function (evt, tabId) {
     }
 };
 
-window.printManualA4 = async function (mode = 'all') {
+window.buildManualPrintDocument = async function (mode = 'all') {
     await window.ensureManualLoaded();
-    // 1. Temporarily display selected chapters so printing matches user intent
-    const tabs = document.querySelectorAll('.manual-tabcontent');
-    const prevDisplays = [];
-    tabs.forEach((t, i) => {
-        prevDisplays[i] = t.style.display;
-    });
+    const tabs = Array.from(document.querySelectorAll('#manualLazyMount .manual-tabcontent'));
+    if (tabs.length === 0) return null;
 
+    let selectedTabs = [];
+    let scopeTitle = 'คู่มือการใช้งานฉบับสมบูรณ์ (หน้าปก + บทที่ 1–6)';
     if (mode === 'current') {
-        // Print only current chapter or cover page
         let activeTab = null;
         if (window.currentManualTab && window.currentManualTab !== 'all') {
             activeTab = document.getElementById(window.currentManualTab);
         } else {
-            tabs.forEach(t => {
-                if (t.style.display !== 'none' && !activeTab) {
-                    activeTab = t;
-                }
-            });
+            activeTab = tabs.find(t => t.style.display !== 'none') || tabs[0];
         }
-        if (!activeTab && tabs.length > 0) activeTab = tabs[0];
-        tabs.forEach(t => {
-            t.style.display = (t === activeTab) ? 'block' : 'none';
-        });
+        if (window.currentManualTab === 'all') {
+            selectedTabs = tabs.slice();
+        } else if (activeTab) {
+            selectedTabs = [activeTab];
+            const h2 = activeTab.querySelector('h2, h1');
+            if (h2 && h2.textContent.trim()) scopeTitle = h2.textContent.trim();
+        }
     } else {
-        // Print all chapters + cover page
-        tabs.forEach(t => {
-            t.style.display = 'block';
-        });
+        selectedTabs = tabs.slice();
     }
 
-    // 2. Hide mascot widget
-    const mascot = document.querySelector('.mascot-widget');
-    if (mascot) mascot.style.display = 'none';
+    const bodyBlocksHtml = selectedTabs.map((tabEl, idx) => {
+        const clone = tabEl.cloneNode(true);
+        clone.style.display = clone.classList.contains('manual-cover-page') ? 'flex' : 'block';
+        if (idx === selectedTabs.length - 1) {
+            clone.classList.add('manual-print-last');
+        } else {
+            clone.classList.remove('manual-print-last');
+        }
+        return clone.outerHTML;
+    }).join('\n');
 
-    // 3. Ensure manual view is active
-    const manualView = document.getElementById('manual-view');
-    if (manualView) {
-        document.querySelectorAll('.view-section').forEach(v => v.classList.remove('active'));
-        manualView.classList.add('active');
-    }
-
-    // 4. Inject A4 print style specifically for manual
-    let printStyle = document.getElementById('manualPrintA4Style');
-    if (!printStyle) {
-        printStyle = document.createElement('style');
-        printStyle.id = 'manualPrintA4Style';
-        printStyle.innerHTML = `
-            @page {
-                size: A4 portrait !important;
-                margin: 12mm 14mm 14mm 14mm !important;
+    const baseHref = window.location.href.replace(/[^/]*([?#].*)?$/, '');
+    const verTag = window.PCTS_APP_VERSION || 'v8.30';
+    const fullDocHtml = `<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <base href="${escHtml(baseHref)}">
+    <title>คู่มือการใช้งานระบบ PCTS (${escHtml(verTag)}) - ${escHtml(scopeTitle)}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="manual.css?v=2">
+    <style>
+        @page {
+            size: A4 portrait;
+            margin: 11mm 13mm 13mm 13mm;
+        }
+        :root {
+            --pea-purple: #742C81;
+            --pea-purple-dark: #531B5E;
+            --pea-gold: #F39C12;
+            --text-primary: #0f172a;
+            --text-secondary: #475569;
+            --border-color: #cbd5e1;
+        }
+        * {
+            box-sizing: border-box;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        body {
+            margin: 0;
+            font-family: 'Sarabun', 'Prompt', sans-serif;
+            background: #e2e8f0;
+            color: #0f172a;
+            line-height: 1.55;
+        }
+        .print-action-bar {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            background: linear-gradient(135deg, #742C81 0%, #531B5E 100%);
+            color: #ffffff;
+            padding: 10px 22px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 14px;
+            z-index: 9999;
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.24);
+        }
+        .print-action-bar strong {
+            font-family: 'Prompt', sans-serif;
+            font-size: 14px;
+        }
+        .print-action-bar button {
+            border: none;
+            border-radius: 7px;
+            padding: 7px 15px;
+            font-family: 'Prompt', sans-serif;
+            font-size: 12.5px;
+            font-weight: 600;
+            cursor: pointer;
+            margin-left: 8px;
+        }
+        .manual-standalone-wrap {
+            max-width: 820px;
+            margin: 68px auto 32px auto;
+            padding: 0 12px;
+        }
+        .manual-standalone-wrap .manual-tabcontent {
+            background: #ffffff;
+            border-radius: 10px;
+            box-shadow: 0 8px 26px rgba(15, 23, 42, 0.12);
+            margin-bottom: 22px;
+            padding: 26px 28px;
+        }
+        .manual-standalone-wrap .user-role-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 10.5px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .manual-standalone-wrap .role-badge-viewer { background: #e0f2fe; color: #0369a1; }
+        .manual-standalone-wrap .role-badge-editor { background: #fef3c7; color: #92400e; }
+        .manual-standalone-wrap .role-badge-admin { background: #f3e8ff; color: #6b21a8; }
+        .manual-standalone-wrap code {
+            background: #f1f5f9;
+            color: #6b21a8;
+            padding: 1px 5px;
+            border-radius: 4px;
+            font-size: 0.92em;
+        }
+        @media print {
+            .print-action-bar { display: none !important; }
+            body { background: #ffffff !important; margin: 0 !important; padding: 0 !important; }
+            .manual-standalone-wrap {
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
             }
-        `;
-        document.head.appendChild(printStyle);
+            .manual-standalone-wrap .manual-tabcontent {
+                border-radius: 0 !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+        }
+    </style>
+</head>
+<body class="manual-printing-a4">
+    <div class="print-action-bar">
+        <div>
+            <strong><i class="fa-solid fa-book-open"></i> คู่มือการใช้งานระบบ PCTS (${escHtml(verTag)})</strong>
+            <span style="font-size:12px;opacity:0.9;margin-left:8px;">${escHtml(scopeTitle)}</span>
+        </div>
+        <div>
+            <button style="background:#f59e0b;color:#1e1e2d;" onclick="window.print()"><i class="fa-solid fa-print"></i> พิมพ์ (Print)</button>
+            <button style="background:rgba(255,255,255,0.2);color:#fff;border:1px solid rgba(255,255,255,0.35);" onclick="window.close()"><i class="fa-solid fa-xmark"></i> ปิดหน้าต่าง</button>
+        </div>
+    </div>
+    <div class="manual-standalone-wrap manual-a4-container">
+        ${bodyBlocksHtml}
+    </div>
+    <script>
+        (function() {
+            var imgs = Array.prototype.slice.call(document.images || []);
+            var waitImgs = Promise.all(imgs.map(function(im) {
+                if (im.complete && im.naturalWidth > 0) return Promise.resolve();
+                return new Promise(function(res) { im.onload = res; im.onerror = res; setTimeout(res, 3500); });
+            }));
+            var waitFonts = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+            Promise.all([waitImgs, waitFonts]).then(function() {
+                setTimeout(function() { window.print(); }, 300);
+            });
+        })();
+    <\/script>
+</body>
+</html>`;
+
+    return { scopeTitle, chapterCount: selectedTabs.length, fullDocHtml };
+};
+
+window.printManualA4 = async function (mode = 'all') {
+    // Open popup synchronously on user click gesture so browser does not block it
+    let printWin = null;
+    try { printWin = window.open('', '_blank', 'width=980,height=880'); } catch (_) { printWin = null; }
+
+    const docObj = await window.buildManualPrintDocument(mode);
+    if (!docObj || !docObj.fullDocHtml) {
+        if (printWin && !printWin.closed) try { printWin.close(); } catch (_) { }
+        alert('ไม่สามารถโหลดคู่มือสำหรับพิมพ์ได้ กรุณาลองใหม่อีกครั้ง');
+        return;
     }
 
-    // 5. Mark body
-    document.body.classList.add('manual-printing-a4');
-
-    // 6. Cleanup handler (only on afterprint or 2-minute safety timeout)
-    let cleaned = false;
-    const cleanup = () => {
-        if (cleaned) return;
-        cleaned = true;
-        document.body.classList.remove('manual-printing-a4');
-        if (printStyle && printStyle.parentNode) {
-            printStyle.parentNode.removeChild(printStyle);
-        }
-        tabs.forEach((t, i) => {
-            t.style.display = prevDisplays[i] || (i === 0 ? 'block' : 'none');
-        });
-        if (mascot && (!manualView || !manualView.classList.contains('active'))) {
-            mascot.style.display = 'flex';
-        }
-        window.removeEventListener('afterprint', cleanup);
-    };
-
-    window.addEventListener('afterprint', cleanup);
-    setTimeout(cleanup, 120000); // 2-minute fallback, avoids premature close during PDF generation
-
-    // 7. Allow browser layout engine to paint Base64 images before opening print dialog
-    requestAnimationFrame(() => {
-        setTimeout(() => {
-            window.print();
-        }, 150);
-    });
+    if (typeof window.openPctsPrintDocument === 'function') {
+        window.openPctsPrintDocument(docObj.fullDocHtml, `คู่มือการใช้งาน PCTS — ${docObj.scopeTitle}`, printWin);
+    } else if (printWin && !printWin.closed) {
+        printWin.document.open();
+        printWin.document.write(docObj.fullDocHtml);
+        printWin.document.close();
+        printWin.focus();
+    }
 };
 
 // --- Admin Tabs ---
