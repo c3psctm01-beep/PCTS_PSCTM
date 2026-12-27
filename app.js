@@ -2748,22 +2748,32 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     window.updateChartsTheme = function (theme) {
         const isDark = (theme === 'dark');
-        const textColor = isDark ? '#cbd5e1' : '#64748b';
-        const gridColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)';
-        if (window.sChart && window.sChart.options && window.sChart.options.scales) {
-            if (window.sChart.options.scales.x) {
-                window.sChart.options.scales.x.ticks = window.sChart.options.scales.x.ticks || {};
-                window.sChart.options.scales.x.ticks.color = textColor;
-                window.sChart.options.scales.x.grid = window.sChart.options.scales.x.grid || {};
-                window.sChart.options.scales.x.grid.color = gridColor;
+        const textColor = isDark ? '#cbd5e1' : '#475569';
+        const gridColor = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(226, 232, 240, 0.7)';
+        try {
+            const rawScales = window.sChart && window.sChart.config && window.sChart.config.options && window.sChart.config.options.scales;
+            if (rawScales) {
+                if (rawScales.x && typeof rawScales.x === 'object') {
+                    if (!rawScales.x.ticks || typeof rawScales.x.ticks !== 'object') rawScales.x.ticks = {};
+                    rawScales.x.ticks.color = textColor;
+                    if (!rawScales.x.grid || typeof rawScales.x.grid !== 'object') rawScales.x.grid = {};
+                    rawScales.x.grid.color = gridColor;
+                }
+                if (rawScales.y && typeof rawScales.y === 'object') {
+                    if (!rawScales.y.ticks || typeof rawScales.y.ticks !== 'object') rawScales.y.ticks = {};
+                    rawScales.y.ticks.color = textColor;
+                    if (!rawScales.y.grid || typeof rawScales.y.grid !== 'object') rawScales.y.grid = {};
+                    rawScales.y.grid.color = gridColor;
+                    if (rawScales.y.title && typeof rawScales.y.title === 'object') {
+                        rawScales.y.title.color = textColor;
+                    }
+                }
+                if (typeof window.sChart.update === 'function') {
+                    window.sChart.update('none');
+                }
             }
-            if (window.sChart.options.scales.y) {
-                window.sChart.options.scales.y.ticks = window.sChart.options.scales.y.ticks || {};
-                window.sChart.options.scales.y.ticks.color = textColor;
-                window.sChart.options.scales.y.grid = window.sChart.options.scales.y.grid || {};
-                window.sChart.options.scales.y.grid.color = gridColor;
-            }
-            window.sChart.update();
+        } catch (err) {
+            console.warn('updateChartsTheme skipped:', err);
         }
     };
 

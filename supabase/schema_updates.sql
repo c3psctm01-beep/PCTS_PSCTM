@@ -96,23 +96,39 @@ USING (
 -- 5. ตั้งค่า Row Level Security (RLS) สำหรับตาราง user_roles
 ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Allow public read roles" ON public.user_roles;
+DROP POLICY IF EXISTS "Allow public update roles" ON public.user_roles;
+DROP POLICY IF EXISTS "Allow update roles for app admin" ON public.user_roles;
+DROP POLICY IF EXISTS "Allow public delete roles" ON public.user_roles;
+DROP POLICY IF EXISTS "Allow insert for pending roles" ON public.user_roles;
+DROP POLICY IF EXISTS "Allow user to read own role" ON public.user_roles;
 DROP POLICY IF EXISTS "Users can view own role" ON public.user_roles;
 DROP POLICY IF EXISTS "Admins can view all roles" ON public.user_roles;
+DROP POLICY IF EXISTS "Admins can insert roles" ON public.user_roles;
 DROP POLICY IF EXISTS "Admins can update roles" ON public.user_roles;
 DROP POLICY IF EXISTS "Admins can delete roles" ON public.user_roles;
 DROP POLICY IF EXISTS "Users can register pending role" ON public.user_roles;
 
--- ผู้ใช้งานสามารถอ่านสิทธิ์ของตัวเองได้
+-- ผู้ใช้งานที่ล็อกอินแล้วสามารถอ่านสิทธิ์ของตัวเองได้เท่านั้น (Anon อ่านไม่ได้)
 CREATE POLICY "Users can view own role"
 ON public.user_roles FOR SELECT
 TO authenticated
-USING (id = auth.uid());
+USING (
+  id = auth.uid()
+  OR (LOWER(COALESCE(email, '')) <> '' AND LOWER(email) = LOWER(COALESCE(auth.jwt() ->> 'email', '')))
+);
 
 -- Admin สามารถดูสิทธิ์ผู้ใช้ทั้งหมดได้ (รวมถึงที่รออนุมัติ)
 CREATE POLICY "Admins can view all roles"
 ON public.user_roles FOR SELECT
 TO authenticated
 USING (public.get_current_user_role() = 'admin');
+
+-- Admin สามารถเพิ่มบัญชีผู้ใช้ใน user_roles ได้โดยตรง
+CREATE POLICY "Admins can insert roles"
+ON public.user_roles FOR INSERT
+TO authenticated
+WITH CHECK (public.get_current_user_role() = 'admin');
 
 -- เฉพาะ Admin เท่านั้นที่สามารถเปลี่ยนสิทธิ์หรืออนุมัติผู้ใช้ได้ (ป้องกัน Client แก้ไขเอง)
 CREATE POLICY "Admins can update roles"
@@ -132,7 +148,7 @@ CREATE POLICY "Users can register pending role"
 ON public.user_roles FOR INSERT
 TO authenticated
 WITH CHECK (
-  id = auth.uid() AND role = 'pending'
+  id = auth.uid() AND LOWER(role) = 'pending'
 );
 
 -- 6. Stored Procedure ที่ปลอดภัยสำหรับ Admin อนุมัติสิทธิ์ (RPC Function)
@@ -221,16 +237,34 @@ ALTER TABLE public.dashboard_data ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.dashboard_history ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Allow all read dashboard_data" ON public.dashboard_data;
-CREATE POLICY "Allow all read dashboard_data" ON public.dashboard_data FOR SELECT USING (true);
-
 DROP POLICY IF EXISTS "Allow all insert_update dashboard_data" ON public.dashboard_data;
-CREATE POLICY "Allow all insert_update dashboard_data" ON public.dashboard_data FOR ALL USING (true) WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Allow all read dashboard_history" ON public.dashboard_history;
-CREATE POLICY "Allow all read dashboard_history" ON public.dashboard_history FOR SELECT USING (true);
-
 DROP POLICY IF EXISTS "Allow all insert dashboard_history" ON public.dashboard_history;
-CREATE POLICY "Allow all insert dashboard_history" ON public.dashboard_history FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "pcts_read_dashboard_history" ON public.dashboard_history;
+DROP POLICY IF EXISTS "pcts_insert_dashboard_history" ON public.dashboard_history;
+DROP POLICY IF EXISTS "pcts_update_dashboard_history" ON public.dashboard_history;
+DROP POLICY IF EXISTS "pcts_delete_dashboard_history" ON public.dashboard_history;
+
+-- นโยบายของ dashboard_data ดูรายละเอียด Scoped RLS ฉบับเต็มใน supabase/rls_employee_work_2570.sql
+CREATE POLICY "pcts_read_dashboard_history"
+ON public.dashboard_history FOR SELECT
+USING (true);
+
+CREATE POLICY "pcts_insert_dashboard_history"
+ON public.dashboard_history FOR INSERT
+TO authenticated
+WITH CHECK (public.get_current_user_role() IN ('admin', 'editor'));
+
+CREATE POLICY "pcts_update_dashboard_history"
+ON public.dashboard_history FOR UPDATE
+TO authenticated
+USING (public.get_current_user_role() IN ('admin', 'editor'))
+WITH CHECK (public.get_current_user_role() IN ('admin', 'editor'));
+
+CREATE POLICY "pcts_delete_dashboard_history"
+ON public.dashboard_history FOR DELETE
+TO authenticated
+USING (public.get_current_user_role() = 'admin');
 
 DO $$
 BEGIN

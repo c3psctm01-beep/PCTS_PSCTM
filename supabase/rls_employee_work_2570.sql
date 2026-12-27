@@ -225,7 +225,88 @@ CREATE TRIGGER trg_enforce_empw_editor_pending
 BEFORE INSERT OR UPDATE ON public.dashboard_data
 FOR EACH ROW EXECUTE FUNCTION public.enforce_empw_editor_pending_fn();
 
--- 6. นโยบาย Storage Bucket 'project-images' (อ่านรูปได้ทั่วไป แต่อัปโหลดได้เฉพาะ Admin & Editor ที่ล็อกอิน)
+-- 6. ตั้งค่า Row Level Security (RLS) บนตาราง public.user_roles และ public.dashboard_history
+ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public read roles" ON public.user_roles;
+DROP POLICY IF EXISTS "Allow public update roles" ON public.user_roles;
+DROP POLICY IF EXISTS "Allow update roles for app admin" ON public.user_roles;
+DROP POLICY IF EXISTS "Allow public delete roles" ON public.user_roles;
+DROP POLICY IF EXISTS "Allow insert for pending roles" ON public.user_roles;
+DROP POLICY IF EXISTS "Allow user to read own role" ON public.user_roles;
+DROP POLICY IF EXISTS "Users can view own role" ON public.user_roles;
+DROP POLICY IF EXISTS "Admins can view all roles" ON public.user_roles;
+DROP POLICY IF EXISTS "Admins can insert roles" ON public.user_roles;
+DROP POLICY IF EXISTS "Admins can update roles" ON public.user_roles;
+DROP POLICY IF EXISTS "Admins can delete roles" ON public.user_roles;
+DROP POLICY IF EXISTS "Users can register pending role" ON public.user_roles;
+
+CREATE POLICY "Users can view own role"
+ON public.user_roles FOR SELECT
+TO authenticated
+USING (
+  id = auth.uid()
+  OR (LOWER(COALESCE(email, '')) <> '' AND LOWER(email) = LOWER(COALESCE(auth.jwt() ->> 'email', '')))
+);
+
+CREATE POLICY "Admins can view all roles"
+ON public.user_roles FOR SELECT
+TO authenticated
+USING (public.get_current_user_role() = 'admin');
+
+CREATE POLICY "Admins can insert roles"
+ON public.user_roles FOR INSERT
+TO authenticated
+WITH CHECK (public.get_current_user_role() = 'admin');
+
+CREATE POLICY "Admins can update roles"
+ON public.user_roles FOR UPDATE
+TO authenticated
+USING (public.get_current_user_role() = 'admin')
+WITH CHECK (public.get_current_user_role() = 'admin');
+
+CREATE POLICY "Admins can delete roles"
+ON public.user_roles FOR DELETE
+TO authenticated
+USING (public.get_current_user_role() = 'admin');
+
+CREATE POLICY "Users can register pending role"
+ON public.user_roles FOR INSERT
+TO authenticated
+WITH CHECK (
+  id = auth.uid() AND LOWER(role) = 'pending'
+);
+
+ALTER TABLE public.dashboard_history ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow all read dashboard_history" ON public.dashboard_history;
+DROP POLICY IF EXISTS "Allow all insert dashboard_history" ON public.dashboard_history;
+DROP POLICY IF EXISTS "pcts_read_dashboard_history" ON public.dashboard_history;
+DROP POLICY IF EXISTS "pcts_insert_dashboard_history" ON public.dashboard_history;
+DROP POLICY IF EXISTS "pcts_update_dashboard_history" ON public.dashboard_history;
+DROP POLICY IF EXISTS "pcts_delete_dashboard_history" ON public.dashboard_history;
+
+CREATE POLICY "pcts_read_dashboard_history"
+ON public.dashboard_history FOR SELECT
+USING (true);
+
+CREATE POLICY "pcts_insert_dashboard_history"
+ON public.dashboard_history FOR INSERT
+TO authenticated
+WITH CHECK (public.get_current_user_role() IN ('admin', 'editor'));
+
+CREATE POLICY "pcts_update_dashboard_history"
+ON public.dashboard_history FOR UPDATE
+TO authenticated
+USING (public.get_current_user_role() IN ('admin', 'editor'))
+WITH CHECK (public.get_current_user_role() IN ('admin', 'editor'));
+
+CREATE POLICY "pcts_delete_dashboard_history"
+ON public.dashboard_history FOR DELETE
+TO authenticated
+USING (public.get_current_user_role() = 'admin');
+
+-- 7. นโยบาย Storage Bucket 'project-images' (อ่านรูปได้ทั่วไป แต่อัปโหลดได้เฉพาะ Admin & Editor ที่ล็อกอิน)
 DROP POLICY IF EXISTS "pcts_public_read_project_images" ON storage.objects;
 CREATE POLICY "pcts_public_read_project_images"
 ON storage.objects FOR SELECT
