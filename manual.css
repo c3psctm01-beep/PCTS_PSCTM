@@ -466,11 +466,17 @@ body:has(#editor-view.active) .mascot-widget {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
     border-top: 1px dashed #cbd5e1;
     padding-top: 14px;
     margin-top: 28px;
-    font-size: 12px;
+    font-size: 11.5px;
     color: #64748b;
+}
+
+.manual-a4-footer > span:last-child {
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 
 /* --- Manual Cover Page (Screen Layout) --- */
@@ -540,13 +546,24 @@ body:has(#editor-view.active) .mascot-widget {
 }
 
 .manual-cover-dept-badge {
-    font-size: 12.5px;
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 7px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    max-width: 455px;
+    text-align: left;
     color: #742C81;
     background: rgba(116, 44, 129, 0.06);
     border: 1px solid rgba(116, 44, 129, 0.18);
-    padding: 7px 16px;
-    border-radius: 20px;
+    padding: 8px 14px;
+    border-radius: 14px;
     font-weight: 600;
+}
+
+.manual-cover-dept-badge i {
+    margin-top: 3px;
+    flex-shrink: 0;
 }
 
 .manual-cover-center {
@@ -713,6 +730,16 @@ body:has(#editor-view.active) .mascot-widget {
     gap: 6px;
 }
 
+.manual-cover-meta-footer .meta-item-org {
+    flex: 1 0 100%;
+    justify-content: center;
+    text-align: center;
+    font-weight: 600;
+    color: #475569;
+    padding-top: 4px;
+    border-top: 1px dashed #e2e8f0;
+}
+
 /* Responsive Styles for Manual View on Mobile & Tablets */
 @media screen and (max-width: 768px) {
     .manual-hero {
@@ -869,6 +896,8 @@ body:has(#editor-view.active) .mascot-widget {
         display: flex !important;
         justify-content: space-between !important;
         align-items: center !important;
+        flex-wrap: nowrap !important;
+        gap: 10px !important;
         border-bottom: 1.5px solid #742C81 !important;
         padding-bottom: 8px !important;
         margin-bottom: 12px !important;
@@ -895,12 +924,23 @@ body:has(#editor-view.active) .mascot-widget {
     }
 
     .manual-cover-dept-badge {
-        font-size: 10px !important;
+        display: inline-flex !important;
+        align-items: flex-start !important;
+        gap: 6px !important;
+        font-size: 8.5px !important;
+        line-height: 1.38 !important;
+        max-width: 345px !important;
+        text-align: left !important;
         color: #742C81 !important;
         background: #faf5ff !important;
         border: 1px solid #742C81 !important;
-        padding: 4px 10px !important;
-        border-radius: 14px !important;
+        padding: 5px 9px !important;
+        border-radius: 10px !important;
+    }
+
+    .manual-cover-dept-badge i {
+        margin-top: 2px !important;
+        flex-shrink: 0 !important;
     }
 
     .manual-cover-center {
@@ -1013,10 +1053,23 @@ body:has(#editor-view.active) .mascot-widget {
         display: flex !important;
         justify-content: space-between !important;
         align-items: center !important;
+        flex-wrap: wrap !important;
+        gap: 5px 10px !important;
         border-top: 1px solid #cbd5e1 !important;
-        padding-top: 8px !important;
-        font-size: 10px !important;
+        padding-top: 7px !important;
+        font-size: 9.5px !important;
         color: #64748b !important;
+    }
+
+    .manual-cover-meta-footer .meta-item-org {
+        flex: 1 0 100% !important;
+        justify-content: center !important;
+        text-align: center !important;
+        font-size: 9.5px !important;
+        font-weight: 600 !important;
+        color: #475569 !important;
+        padding-top: 4px !important;
+        border-top: 1px dashed #cbd5e1 !important;
     }
 
     /* Chapter Containers: Natural flow, each starts on new page, no overflow truncation */
@@ -1310,15 +1363,21 @@ body:has(#editor-view.active) .mascot-widget {
         display: flex !important;
         justify-content: space-between !important;
         align-items: center !important;
+        gap: 10px !important;
         border-top: 1px dashed #cbd5e1 !important;
         padding-top: 5px !important;
         margin-top: 8px !important;
-        font-size: 9.2px !important;
+        font-size: 8.5px !important;
         color: #64748b !important;
         page-break-before: avoid !important;
         break-before: avoid !important;
         page-break-inside: avoid !important;
         break-inside: avoid !important;
+    }
+
+    .manual-a4-footer > span:last-child {
+        flex-shrink: 0 !important;
+        white-space: nowrap !important;
     }
 }
 

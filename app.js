@@ -6754,14 +6754,14 @@ window.ensureManualLoaded = function () {
         const link = document.createElement('link');
         link.id = 'pctsManualStylesheet';
         link.rel = 'stylesheet';
-        link.href = 'manual.css?v=2';
+        link.href = 'manual.css?v=3';
         link.onload = () => resolve();
         link.onerror = () => resolve();
         document.head.appendChild(link);
     });
 
     // 2. Lazy-load manual-content.html once
-    const htmlPromise = fetch('manual-content.html?v=2', { cache: 'no-cache' })
+    const htmlPromise = fetch('manual-content.html?v=3', { cache: 'no-cache' })
         .then((res) => {
             if (!res.ok) throw new Error('HTTP ' + res.status);
             return res.text();
@@ -6864,7 +6864,7 @@ window.buildManualPrintDocument = async function (mode = 'all') {
     }).join('\n');
 
     const baseHref = window.location.href.replace(/[^/]*([?#].*)?$/, '');
-    const verTag = window.PCTS_APP_VERSION || 'v8.30';
+    const verTag = window.PCTS_APP_VERSION || 'v8.33';
     const fullDocHtml = `<!DOCTYPE html>
 <html lang="th">
 <head>
@@ -6873,7 +6873,7 @@ window.buildManualPrintDocument = async function (mode = 'all') {
     <title>คู่มือการใช้งานระบบ PCTS (${escHtml(verTag)}) - ${escHtml(scopeTitle)}</title>
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="manual.css?v=2">
+    <link rel="stylesheet" href="manual.css?v=3">
     <style>
         @page {
             size: A4 portrait;
