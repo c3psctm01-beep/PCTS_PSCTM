@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PEA Construction Tracking System (PCTS v8.38)</title>
+    <title>PEA Construction Tracking System (PCTS v8.39)</title>
     <script>
         (function() {
             var savedTheme = localStorage.getItem('pcts_theme');
@@ -202,7 +202,7 @@
                     </button>
                 </div>
                 <div class="sidebar-version-tag">
-                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.38</span>
+                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.39</span>
                 </div>
             </div>
         </aside>
@@ -218,7 +218,7 @@
                     <div class="top-header-title">
                         <span class="header-bolt-pill"><i class="fa-solid fa-bolt"></i></span>
                         <span>PEA Construction Tracking System</span>
-                        <span class="top-header-badge">v8.38</span>
+                        <span class="top-header-badge">v8.39</span>
                         <span class="header-live-pill" title="เชื่อมต่อฐานข้อมูลเรียลไทม์"><span class="live-dot"></span> Online</span>
                         <span class="pcts-telemetry-pill" title="สัญญาณเวลาซิงค์ระบบสด (Live Telemetry)"><i class="fa-solid fa-satellite-dish"></i> <span id="pctsTelemetryClock">--:--:-- น.</span></span>
                     </div>
@@ -4415,7 +4415,7 @@
               <i data-lucide="user" style="width: 13px; height: 13px;"></i>
               ชื่อผู้อัปโหลด (ไม่บังคับ · ยืนยันสิทธิ์อัตโนมัติตามบัญชี Editor / Admin)
             </label>
-            <input type="text" class="search-input uploader-input" id="uploaderNameInput" maxlength="60" placeholder="เช่น สมชาย ผบส." style="width: 100%;">
+            <input type="text" class="search-input uploader-input" id="uploaderNameInput" name="pcts_uploader_name" autocomplete="off" data-lpignore="true" data-1p-ignore="true" maxlength="60" placeholder="เช่น สมชาย ผบส." style="width: 100%;">
           </div>
         </div>
 
@@ -4764,7 +4764,7 @@
                         กรณีโควตาฟรีรายวันของระบบกลางเต็ม สามารถนำ Gemini API Key ฟรีจาก <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color: #2563eb; font-weight: 600; text-decoration: underline;">Google AI Studio</a> มาวางเพื่อใช้งานต่อได้ทันที (เก็บไว้เฉพาะในเบราว์เซอร์ของคุณ)
                     </div>
                     <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                        <input type="password" id="drawingCustomApiKeyInput" name="pcts_gemini_api_key" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="วาง Gemini API Key (เช่น AIzaSy...)" style="flex: 1; min-width: 210px; padding: 5px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-family: monospace;">
+                        <input type="text" id="drawingCustomApiKeyInput" name="pcts_gemini_api_key" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="วาง Gemini API Key (เช่น AIzaSy...)" style="flex: 1; min-width: 210px; padding: 5px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-family: monospace; -webkit-text-security: disc;">
                         <button type="button" class="btn btn-primary btn-sm" onclick="window.saveDrawingCustomApiKey()" style="font-size: 11.5px; padding: 5px 12px;">บันทึก Key</button>
                         <button type="button" class="btn btn-secondary btn-sm" onclick="window.clearDrawingCustomApiKey()" style="font-size: 11.5px; padding: 5px 10px;">ใช้โควตาระบบกลาง</button>
                     </div>
@@ -5597,10 +5597,10 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=6"></script>
     <script src="realtime-sync.js?v=8"></script>
-    <script src="pwa-setup.js?v=36"></script>
+    <script src="pwa-setup.js?v=37"></script>
     <script src="contract-eot.js?v=9"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
-    <script src="tower-matrix.js?v=12"></script>
+    <script src="tower-matrix.js?v=13"></script>
     <script src="drawing-parser.js?v=7"></script>
     <script src="scurve-export.js?v=4"></script>
     <script src="punch-list.js?v=7"></script>
@@ -5624,7 +5624,7 @@
     <script src="pcts-construction-manager.js?v=1"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=56"></script>
+    <script src="app.js?v=57"></script>
     <script src="pdf-report.js?v=10"></script>
     <script src="admin-users.js?v=3"></script>
     <script src="disbursement.js?v=4"></script>
@@ -5633,7 +5633,7 @@
     <script src="clsd-closing.js?v=12"></script>
     <script src="employee-work.js?v=10"></script>
     <script src="mobile-nav.js?v=5"></script>
-    <script src="ui-futuristic.js?v=4"></script>
+    <script src="ui-futuristic.js?v=5"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {
             window.addEventListener('load', () => {

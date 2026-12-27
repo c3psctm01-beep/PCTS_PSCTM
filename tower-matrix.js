@@ -366,9 +366,13 @@
                 <div style="display: flex; gap: 8px; align-items: center;">
                     <div class="search-input-wrap" style="position: relative;">
                         <i class="fa-solid fa-magnifying-glass" style="position: absolute; left: 10px; top: 9px; font-size: 12px; color: #94a3b8;"></i>
-                        <input type="text" id="towerSearchInput" placeholder="ค้นหาเบอร์เสา เช่น P05..." 
-                               value="${window.currentTowerSearch}" 
-                               oninput="window.onTowerSearchChange(this.value)"
+                        <input type="search" id="towerSearchInput" name="pcts_tower_pole_search"
+                               autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other"
+                               readonly onfocus="this.removeAttribute('readonly')"
+                               onkeydown="this.dataset.userTyped='1'" onpaste="this.dataset.userTyped='1'"
+                               placeholder="ค้นหาเบอร์เสา เช่น P05..." 
+                               value="${escHtml(window.currentTowerSearch)}" 
+                               oninput="window.onTowerSearchChange(this.value, this)"
                                style="padding: 6px 10px 6px 30px; font-size: 12px; border: 1px solid var(--border-color); border-radius: 6px; width: 170px;">
                     </div>
                 </div>
@@ -391,6 +395,15 @@
             filteredTowers = filteredTowers.filter(t => t.testing === 'done');
         }
 
+        // Never allow browser password-manager autofilled email to hide all poles in Pole Matrix
+        const rawTowerSearch = String(window.currentTowerSearch || '').trim();
+        if (rawTowerSearch) {
+            const vLower = rawTowerSearch.toLowerCase();
+            const userEmail = String(window.currentUserEmail || window.currentUser?.email || '').trim().toLowerCase();
+            if ((userEmail && vLower === userEmail) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(vLower)) {
+                window.currentTowerSearch = '';
+            }
+        }
         const q = (window.currentTowerSearch || '').toLowerCase().trim();
         if (q) {
             filteredTowers = filteredTowers.filter(t => 
@@ -546,9 +559,27 @@
     /**
      * ค้นหาต้นเสา
      */
-    window.onTowerSearchChange = function (val) {
-        window.currentTowerSearch = val;
+    window.onTowerSearchChange = function (val, inputEl) {
+        const str = String(val || '');
+        const trimmed = str.trim().toLowerCase();
+        const userEmail = String(window.currentUserEmail || window.currentUser?.email || '').trim().toLowerCase();
+        const isAutofilledEmail = (!inputEl || inputEl.dataset.userTyped !== '1') &&
+            ((userEmail && trimmed === userEmail) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed));
+        if (isAutofilledEmail) {
+            window.currentTowerSearch = '';
+            if (inputEl) inputEl.value = '';
+            return;
+        }
+        const selStart = inputEl && typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : str.length;
+        window.currentTowerSearch = str;
         window.renderTowerMatrixTab();
+        const nextEl = document.getElementById('towerSearchInput');
+        if (nextEl) {
+            nextEl.removeAttribute('readonly');
+            nextEl.dataset.userTyped = str ? '1' : '';
+            nextEl.focus();
+            try { nextEl.setSelectionRange(selStart, selStart); } catch (_) { }
+        }
     };
 
     /**

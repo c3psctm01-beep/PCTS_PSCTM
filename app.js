@@ -7373,3 +7373,79 @@ window.getStatusBadgeClass = function (status) {
 
 // [Modularized] Work Operations & Photo Report extracted to work-report.js
 // [Modularized] Mobile Bottom Navigation & Profile Controller extracted to mobile-nav.js
+
+// ==============================================================================
+// Global Anti-Autofill Shield for ALL static & dynamic Search Inputs (v8.39)
+// Blocks browser Password Managers from injecting saved email into search boxes
+// ==============================================================================
+(function initGlobalSearchAutofillShield() {
+    const AUTH_IDS = new Set(['loginEmail', 'forgotEmail', 'regEmail', 'permModalEmail']);
+    const isLikelyEmail = (val) => {
+        const v = String(val || '').trim().toLowerCase();
+        if (!v) return false;
+        const userEmail = String(window.currentUserEmail || window.currentUser?.email || '').trim().toLowerCase();
+        return (!!userEmail && v === userEmail) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+    };
+    const isSearchBox = (el) => {
+        if (!el || el.tagName !== 'INPUT') return false;
+        if (AUTH_IDS.has(el.id)) return false;
+        const t = (el.type || 'text').toLowerCase();
+        if (t === 'search') return true;
+        if (t !== 'text') return false;
+        const idCls = `${el.id || ''} ${el.className || ''} ${el.placeholder || ''}`.toLowerCase();
+        return idCls.includes('search') || idCls.includes('ค้นหา');
+    };
+    const protectEl = (el) => {
+        if (!isSearchBox(el) || el.dataset.pctsGlobalShield === '1') return;
+        el.dataset.pctsGlobalShield = '1';
+        el.setAttribute('autocomplete', 'off');
+        el.setAttribute('data-lpignore', 'true');
+        el.setAttribute('data-1p-ignore', 'true');
+        el.setAttribute('data-form-type', 'other');
+        const markTyped = () => { el.dataset.userTyped = '1'; };
+        el.addEventListener('keydown', markTyped, true);
+        el.addEventListener('paste', markTyped, true);
+        el.addEventListener('input', (e) => {
+            if (el.dataset.userTyped !== '1' && isLikelyEmail(el.value)) {
+                e.stopImmediatePropagation();
+                el.value = '';
+                if (el.id === 'towerSearchInput') window.currentTowerSearch = '';
+            }
+        }, true);
+        if (el.dataset.userTyped !== '1' && isLikelyEmail(el.value)) {
+            el.value = '';
+        }
+    };
+    const sweepAll = () => {
+        document.querySelectorAll('input[type="search"], input[type="text"]').forEach(el => {
+            protectEl(el);
+            if (isSearchBox(el) && el.dataset.userTyped !== '1' && isLikelyEmail(el.value)) {
+                el.value = '';
+                if (el.id === 'towerSearchInput' && window.currentTowerSearch) {
+                    window.currentTowerSearch = '';
+                    if (typeof window.renderTowerMatrixTab === 'function') window.renderTowerMatrixTab();
+                }
+            }
+        });
+    };
+    const startObserver = () => {
+        sweepAll();
+        setTimeout(sweepAll, 400);
+        setTimeout(sweepAll, 1400);
+        if (typeof MutationObserver !== 'undefined' && document.body) {
+            const mo = new MutationObserver((muts) => {
+                let touched = false;
+                for (const m of muts) {
+                    if (m.addedNodes && m.addedNodes.length) { touched = true; break; }
+                }
+                if (touched) sweepAll();
+            });
+            mo.observe(document.body, { childList: true, subtree: true });
+        }
+    };
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', startObserver);
+    } else {
+        startObserver();
+    }
+})();

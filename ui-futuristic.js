@@ -406,9 +406,9 @@
             <div class="pcts-cmd-dialog" onclick="event.stopPropagation()">
                 <div class="pcts-cmd-input-row">
                     <i class="fa-solid fa-magnifying-glass"></i>
-                    <input type="text" id="pctsCmdInput" class="pcts-cmd-input"
+                    <input type="search" id="pctsCmdInput" name="pcts_cmd_palette_search" class="pcts-cmd-input"
                         placeholder="ค้นหาโครงการ, สถานีไฟฟ้า, สายส่ง 115 kV, รหัส WBS หรือคำสั่งด่วน..."
-                        autocomplete="off" spellcheck="false">
+                        autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other">
                     <button type="button" class="pcts-cmd-esc-btn" onclick="window.closePctsCommandPalette()">ESC</button>
                 </div>
                 <div id="pctsCmdResults" class="pcts-cmd-results"></div>
