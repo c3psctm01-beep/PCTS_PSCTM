@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pcts-pea-v8.41-cache';
+const CACHE_NAME = 'pcts-pea-v8.42-cache';
 const STATIC_ASSETS = [
   './',
   './index.html',

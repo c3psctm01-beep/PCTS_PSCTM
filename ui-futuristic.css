@@ -776,6 +776,217 @@
     }
 
     /* ==========================================================================
+       v8.42 WAR-ROOM TV AUTO-CYCLE FLOATING HUD DOCK (?tv=1)
+       ========================================================================== */
+    .warroom-hud-dock {
+        position: fixed;
+        left: 50%;
+        bottom: 18px;
+        transform: translateX(-50%);
+        z-index: 10950;
+        display: none;
+        flex-direction: column;
+        max-width: calc(100vw - 24px);
+        border-radius: 18px;
+        background: rgba(15, 23, 42, 0.9);
+        color: #f8fafc;
+        border: 1px solid rgba(192, 132, 252, 0.42);
+        box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), 0 0 24px rgba(147, 51, 234, 0.3);
+        backdrop-filter: blur(18px) saturate(180%);
+        -webkit-backdrop-filter: blur(18px) saturate(180%);
+        overflow: hidden;
+        font-family: 'Prompt', 'Sarabun', sans-serif;
+        transition: opacity 0.3s ease, transform 0.25s ease;
+    }
+
+    body.pcts-warroom-mode .warroom-hud-dock {
+        display: flex;
+    }
+
+    .warroom-hud-dock.is-auto-cycling {
+        opacity: 0.72;
+    }
+
+    .warroom-hud-dock:hover,
+    .warroom-hud-dock:focus-within {
+        opacity: 1 !important;
+    }
+
+    .wr-hud-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 14px;
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+
+    .wr-hud-live-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: rgba(168, 85, 247, 0.22);
+        border: 1px solid rgba(253, 224, 71, 0.45);
+        color: #fde047;
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        white-space: nowrap;
+    }
+
+    .wr-hud-live-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #22c55e;
+        box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+        animation: wrLiveBlink 1.8s ease-in-out infinite;
+    }
+
+    @keyframes wrLiveBlink {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    .wr-hud-dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .wr-hud-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 999px;
+        border: none;
+        padding: 0;
+        background: rgba(255, 255, 255, 0.26);
+        cursor: pointer;
+        transition: all 0.22s ease;
+    }
+
+    .wr-hud-dot:hover {
+        background: rgba(253, 224, 71, 0.75);
+    }
+
+    .wr-hud-dot.active {
+        width: 24px;
+        background: linear-gradient(90deg, #c084fc, #fde047);
+    }
+
+    .wr-hud-slide-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12.5px;
+        font-weight: 700;
+        color: #ffffff;
+        white-space: nowrap;
+        padding: 0 4px;
+    }
+
+    .wr-hud-countdown {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: rgba(253, 224, 71, 0.16);
+        color: #fde047;
+        font-size: 11px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .wr-hud-controls {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .wr-hud-icon-btn,
+    .wr-hud-auto-btn,
+    .wr-hud-exit-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        height: 30px;
+        border-radius: 9px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: rgba(255, 255, 255, 0.08);
+        color: #f8fafc;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        font-family: inherit;
+        transition: all 0.16s ease;
+    }
+
+    .wr-hud-icon-btn {
+        width: 30px;
+        padding: 0;
+    }
+
+    .wr-hud-auto-btn {
+        padding: 0 10px;
+        background: linear-gradient(135deg, #742C81, #9333ea);
+        border-color: rgba(216, 180, 254, 0.45);
+    }
+
+    .wr-hud-auto-btn.is-playing {
+        background: linear-gradient(135deg, #059669, #10b981);
+        border-color: rgba(110, 231, 183, 0.5);
+    }
+
+    .wr-hud-exit-btn {
+        padding: 0 10px;
+        background: rgba(239, 68, 68, 0.22);
+        border-color: rgba(248, 113, 113, 0.45);
+        color: #fecaca;
+    }
+
+    .wr-hud-icon-btn:hover,
+    .wr-hud-auto-btn:hover,
+    .wr-hud-exit-btn:hover {
+        filter: brightness(1.15);
+        transform: translateY(-1px);
+    }
+
+    .wr-hud-select {
+        height: 30px;
+        padding: 0 7px;
+        border-radius: 9px;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        background: rgba(15, 23, 42, 0.85);
+        color: #f8fafc;
+        font-size: 11.5px;
+        font-weight: 600;
+        font-family: inherit;
+        cursor: pointer;
+    }
+
+    .wr-hud-progress-track {
+        width: 100%;
+        height: 3px;
+        background: rgba(255, 255, 255, 0.1);
+    }
+
+    .wr-hud-progress-bar {
+        width: 0%;
+        height: 100%;
+        background: linear-gradient(90deg, #a855f7, #fde047, #10b981);
+        transition: width 0.22s linear;
+    }
+
+    body.pcts-warroom-mode #aiFabBtn,
+    body.pcts-warroom-mode .mascot-widget,
+    body.pcts-warroom-mode .pcts-back-to-top {
+        display: none !important;
+    }
+
+    /* ==========================================================================
        4. "PEA MIDNIGHT NEON" — SCADA SMART-GRID CONTROL ROOM DARK MODE
        ========================================================================== */
 
@@ -1116,6 +1327,7 @@
     .cmd-search-trigger-btn,
     .pcts-telemetry-pill,
     .warroom-exit-pill,
+    .warroom-hud-dock,
     #warRoomToggleBtn,
     .kpi-radial-svg,
     .kpi-radial-pct-badge,

@@ -175,8 +175,122 @@
     }
 
     // ==========================================================================
-    // 2. LIVE TELEMETRY CLOCK & WAR-ROOM / PRESENTATION MODE
+    // 2. LIVE TELEMETRY CLOCK & WAR-ROOM TV AUTO-CYCLE WALL (?tv=1)
     // ==========================================================================
+    const WARROOM_SLIDES = [
+        {
+            id: 'overview',
+            label: 'ภาพรวมแดชบอร์ด',
+            icon: 'fa-solid fa-gauge-high',
+            activate: () => {
+                if (window.switchToViewSection) window.switchToViewSection('psctm-dashboard-view');
+                if (window.handlePsctmSubtabClick) window.handlePsctmSubtabClick('tab-overview');
+            }
+        },
+        {
+            id: 'transmission',
+            label: 'สายส่ง 115 kV',
+            icon: 'fa-solid fa-tower-broadcast',
+            activate: () => {
+                if (window.switchToViewSection) window.switchToViewSection('psctm-dashboard-view');
+                if (window.handlePsctmSubtabClick) window.handlePsctmSubtabClick('tab-transmission');
+            }
+        },
+        {
+            id: 'substations',
+            label: 'สถานีไฟฟ้า',
+            icon: 'fa-solid fa-industry',
+            activate: () => {
+                if (window.switchToViewSection) window.switchToViewSection('psctm-dashboard-view');
+                if (window.handlePsctmSubtabClick) window.handlePsctmSubtabClick('tab-substations');
+            }
+        },
+        {
+            id: 'permits',
+            label: 'งานขออนุญาตก่อสร้าง',
+            icon: 'fa-solid fa-file-circle-check',
+            activate: () => {
+                if (window.switchToViewSection) window.switchToViewSection('psctm-dashboard-view');
+                if (window.handlePsctmSubtabClick) window.handlePsctmSubtabClick('tab-permits');
+            }
+        },
+        {
+            id: 'clsd',
+            label: 'ปิดงานบัญชี SAP (CLSD)',
+            icon: 'fa-solid fa-clipboard-check',
+            activate: () => {
+                if (window.switchToViewSection) window.switchToViewSection('clsd-closing-view');
+            }
+        }
+    ];
+
+    const tvState = {
+        active: false,
+        autoCycle: false,
+        slideIdx: 0,
+        intervalSec: 20,
+        elapsedMs: 0,
+        tickTimer: null,
+        lastRefreshMs: 0,
+        wakeLock: null
+    };
+
+    function tvToast(msg) {
+        if (typeof window.Toastify === 'function') {
+            window.Toastify({
+                text: msg,
+                duration: 2800,
+                gravity: 'top',
+                position: 'right',
+                style: {
+                    background: 'linear-gradient(135deg,#581c87,#742C81)',
+                    borderRadius: '10px',
+                    fontFamily: "'Prompt','Sarabun',sans-serif",
+                    fontSize: '13px',
+                    fontWeight: '600'
+                }
+            }).showToast();
+        }
+    }
+
+    async function acquireWakeLock() {
+        try {
+            if ('wakeLock' in navigator && !tvState.wakeLock && tvState.active && tvState.autoCycle) {
+                tvState.wakeLock = await navigator.wakeLock.request('screen');
+                tvState.wakeLock.addEventListener('release', () => { tvState.wakeLock = null; });
+            }
+        } catch (_) { /* ignore on unsupported browsers */ }
+    }
+
+    async function releaseWakeLock() {
+        try {
+            if (tvState.wakeLock) {
+                await tvState.wakeLock.release();
+                tvState.wakeLock = null;
+            }
+        } catch (_) { tvState.wakeLock = null; }
+    }
+
+    async function silentRefreshTvData() {
+        const now = Date.now();
+        if (now - tvState.lastRefreshMs < 60000) return;
+        tvState.lastRefreshMs = now;
+        try {
+            if (window.DashboardStorage && typeof window.DashboardStorage.loadLatestData === 'function' && window.appState) {
+                const fresh = await window.DashboardStorage.loadLatestData();
+                if (fresh && (Array.isArray(fresh.transmissionLines) || Array.isArray(fresh.substationsDetail))) {
+                    const prevSaved = window.appState.data?.savedAt || 0;
+                    if (!prevSaved || (fresh.savedAt && fresh.savedAt !== prevSaved)) {
+                        window.appState.data = fresh;
+                        if (window.psctmDashboard && typeof window.psctmDashboard.renderAll === 'function') {
+                            window.psctmDashboard.renderAll();
+                        }
+                    }
+                }
+            }
+        } catch (_) { /* ignore offline tick */ }
+    }
+
     function initLiveTelemetryClock() {
         const updateClock = () => {
             if (document.hidden) return;
@@ -191,28 +305,162 @@
         updateClock();
         setInterval(updateClock, 1000);
         document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) updateClock();
+            if (!document.hidden) {
+                updateClock();
+                if (tvState.active && tvState.autoCycle) acquireWakeLock();
+            }
         });
     }
 
-    function ensureWarRoomExitPill() {
-        if (document.getElementById('pctsWarRoomExitPill')) return;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.id = 'pctsWarRoomExitPill';
-        btn.className = 'warroom-exit-pill';
-        btn.title = 'ออกจากโหมดนำเสนอห้องประชุม (กด Alt+P)';
-        btn.innerHTML = `<i class="fa-solid fa-tv" style="color:#fde047;"></i> <span>โหมดนำเสนอห้องประชุม • คลิกเพื่อออก</span>`;
-        btn.addEventListener('click', () => window.toggleWarRoomMode(false));
-        document.body.appendChild(btn);
+    function detectCurrentSlideIndex() {
+        const clsdSec = document.getElementById('clsd-closing-view');
+        if (clsdSec && clsdSec.classList.contains('active')) return 4;
+        const activePanel = document.querySelector('#psctm-dashboard-view .tab-content-panel.active');
+        if (!activePanel) return 0;
+        if (activePanel.id === 'tab-transmission') return 1;
+        if (activePanel.id === 'tab-substations') return 2;
+        if (activePanel.id === 'tab-permits') return 3;
+        return 0;
     }
 
-    window.toggleWarRoomMode = function (forceState) {
+    function updateWarRoomHudUI() {
+        const hud = document.getElementById('pctsWarRoomHud');
+        if (!hud) return;
+        const slide = WARROOM_SLIDES[tvState.slideIdx] || WARROOM_SLIDES[0];
+        const remainSec = Math.max(0, Math.ceil((tvState.intervalSec * 1000 - tvState.elapsedMs) / 1000));
+        const pct = tvState.autoCycle
+            ? Math.min(100, Math.max(0, (tvState.elapsedMs / (tvState.intervalSec * 1000)) * 100))
+            : 0;
+
+        const titleEl = document.getElementById('wrHudSlideLabel');
+        if (titleEl) {
+            titleEl.innerHTML = `<i class="${slide.icon}" style="color:#fde047;"></i> <span>${tvState.slideIdx + 1}/${WARROOM_SLIDES.length} ${slide.label}</span>${tvState.autoCycle ? `<span class="wr-hud-countdown">${remainSec} วิ</span>` : ''}`;
+        }
+
+        const playBtn = document.getElementById('wrHudAutoToggle');
+        if (playBtn) {
+            playBtn.classList.toggle('is-playing', tvState.autoCycle);
+            playBtn.innerHTML = tvState.autoCycle
+                ? '<i class="fa-solid fa-pause"></i> <span>หยุดหมุน</span>'
+                : '<i class="fa-solid fa-play"></i> <span>หมุนอัตโนมัติ</span>';
+        }
+
+        const sel = document.getElementById('wrHudIntervalSel');
+        if (sel && String(sel.value) !== String(tvState.intervalSec)) {
+            sel.value = String(tvState.intervalSec);
+        }
+
+        const bar = document.getElementById('wrHudProgressBar');
+        if (bar) bar.style.width = `${pct.toFixed(1)}%`;
+
+        hud.classList.toggle('is-auto-cycling', tvState.autoCycle);
+        hud.querySelectorAll('.wr-hud-dot').forEach((d, i) => {
+            d.classList.toggle('active', i === tvState.slideIdx);
+        });
+    }
+
+    function goToWarRoomSlide(idx, triggeredByAuto = false) {
+        const total = WARROOM_SLIDES.length;
+        const prevIdx = tvState.slideIdx;
+        tvState.slideIdx = ((idx % total) + total) % total;
+        tvState.elapsedMs = 0;
+
+        const slide = WARROOM_SLIDES[tvState.slideIdx];
+        if (slide && typeof slide.activate === 'function') {
+            slide.activate();
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        const mainEl = document.querySelector('.main-content');
+        if (mainEl) mainEl.scrollTop = 0;
+
+        // Silently refresh Supabase Cloud data upon completing each full loop
+        if (triggeredByAuto && prevIdx === total - 1 && tvState.slideIdx === 0) {
+            silentRefreshTvData();
+        }
+
+        setTimeout(() => window.dispatchEvent(new Event('resize')), 160);
+        updateWarRoomHudUI();
+    }
+
+    function stopTvTickTimer() {
+        if (tvState.tickTimer) {
+            clearInterval(tvState.tickTimer);
+            tvState.tickTimer = null;
+        }
+    }
+
+    function startTvTickTimer() {
+        stopTvTickTimer();
+        tvState.elapsedMs = 0;
+        tvState.tickTimer = setInterval(() => {
+            if (!tvState.active || !tvState.autoCycle) return;
+            if (document.hidden) return;
+            tvState.elapsedMs += 250;
+            if (tvState.elapsedMs >= tvState.intervalSec * 1000) {
+                goToWarRoomSlide(tvState.slideIdx + 1, true);
+            } else {
+                updateWarRoomHudUI();
+            }
+        }, 250);
+    }
+
+    function ensureWarRoomExitPill() {
+        if (document.getElementById('pctsWarRoomHud')) return;
+        const hud = document.createElement('div');
+        hud.id = 'pctsWarRoomHud';
+        hud.className = 'warroom-hud-dock';
+        hud.setAttribute('role', 'region');
+        hud.setAttribute('aria-label', 'แถบควบคุมโหมดจอ TV ห้องประชุม');
+        hud.innerHTML = `
+            <div class="wr-hud-row">
+                <span class="wr-hud-live-badge" title="โหมดนำเสนอจอใหญ่ห้องประชุม กฟก.3">
+                    <span class="wr-hud-live-dot"></span> TV WALL
+                </span>
+                <div class="wr-hud-dots">
+                    ${WARROOM_SLIDES.map((s, i) => `<button type="button" class="wr-hud-dot ${i === 0 ? 'active' : ''}" data-slide="${i}" title="${i + 1}. ${s.label}"></button>`).join('')}
+                </div>
+                <div class="wr-hud-slide-label" id="wrHudSlideLabel">1/5 ภาพรวมแดชบอร์ด</div>
+                <div class="wr-hud-controls">
+                    <button type="button" class="wr-hud-icon-btn" id="wrHudPrevBtn" title="หน้าก่อนหน้า (←)"><i class="fa-solid fa-chevron-left"></i></button>
+                    <button type="button" class="wr-hud-auto-btn" id="wrHudAutoToggle" title="เปิด/หยุดการหมุนสลับหน้าอัตโนมัติ (Space)"><i class="fa-solid fa-play"></i> <span>หมุนอัตโนมัติ</span></button>
+                    <button type="button" class="wr-hud-icon-btn" id="wrHudNextBtn" title="หน้าถัดไป (→)"><i class="fa-solid fa-chevron-right"></i></button>
+                    <select id="wrHudIntervalSel" class="wr-hud-select" title="ตั้งเวลาหมุนสลับต่อหน้า">
+                        <option value="15">15 วิ</option>
+                        <option value="20" selected>20 วิ</option>
+                        <option value="30">30 วิ</option>
+                        <option value="45">45 วิ</option>
+                        <option value="60">60 วิ</option>
+                    </select>
+                    <button type="button" class="wr-hud-icon-btn" id="wrHudCopyLinkBtn" title="คัดลอกลิงก์เปิดจอ TV อัตโนมัติ (?tv=1)"><i class="fa-solid fa-link"></i></button>
+                    <button type="button" class="wr-hud-exit-btn" id="wrHudExitBtn" title="ออกจากโหมดนำเสนอห้องประชุม (Alt+P)"><i class="fa-solid fa-xmark"></i> <span>ออก</span></button>
+                </div>
+            </div>
+            <div class="wr-hud-progress-track"><div class="wr-hud-progress-bar" id="wrHudProgressBar"></div></div>
+        `;
+        document.body.appendChild(hud);
+
+        hud.querySelectorAll('.wr-hud-dot').forEach(btn => {
+            btn.addEventListener('click', () => {
+                goToWarRoomSlide(parseInt(btn.getAttribute('data-slide'), 10) || 0, false);
+            });
+        });
+        hud.querySelector('#wrHudPrevBtn').addEventListener('click', () => goToWarRoomSlide(tvState.slideIdx - 1, false));
+        hud.querySelector('#wrHudNextBtn').addEventListener('click', () => goToWarRoomSlide(tvState.slideIdx + 1, false));
+        hud.querySelector('#wrHudAutoToggle').addEventListener('click', () => window.PCTSWarRoomTV.toggleAutoCycle());
+        hud.querySelector('#wrHudIntervalSel').addEventListener('change', (e) => {
+            window.PCTSWarRoomTV.setIntervalSec(parseInt(e.target.value, 10) || 20);
+        });
+        hud.querySelector('#wrHudCopyLinkBtn').addEventListener('click', () => window.PCTSWarRoomTV.copyTvUrl());
+        hud.querySelector('#wrHudExitBtn').addEventListener('click', () => window.toggleWarRoomMode(false));
+    }
+
+    window.toggleWarRoomMode = function (forceState, opts = {}) {
         ensureWarRoomExitPill();
         const next = typeof forceState === 'boolean'
             ? forceState
             : !document.body.classList.contains('pcts-warroom-mode');
 
+        tvState.active = next;
         document.body.classList.toggle('pcts-warroom-mode', next);
         const hdrBtn = document.getElementById('warRoomToggleBtn');
         if (hdrBtn) {
@@ -221,11 +469,107 @@
             if (txt) txt.textContent = next ? 'ออกนำเสนอ' : 'นำเสนอ';
         }
 
+        if (next) {
+            if (typeof opts.intervalSec === 'number' && opts.intervalSec >= 5 && opts.intervalSec <= 300) {
+                tvState.intervalSec = Math.round(opts.intervalSec);
+            }
+            tvState.slideIdx = typeof opts.startSlide === 'number' ? opts.startSlide : detectCurrentSlideIndex();
+            tvState.elapsedMs = 0;
+            if (opts.autoCycle === true) {
+                tvState.autoCycle = true;
+                goToWarRoomSlide(tvState.slideIdx, false);
+                startTvTickTimer();
+                acquireWakeLock();
+            } else {
+                tvState.autoCycle = false;
+                stopTvTickTimer();
+            }
+            updateWarRoomHudUI();
+        } else {
+            tvState.autoCycle = false;
+            tvState.elapsedMs = 0;
+            stopTvTickTimer();
+            releaseWakeLock();
+            updateWarRoomHudUI();
+        }
+
         // Trigger smooth Chart.js resize after layout expansion
         setTimeout(() => {
             window.dispatchEvent(new Event('resize'));
         }, 280);
     };
+
+    window.PCTSWarRoomTV = {
+        getState: () => ({ ...tvState, slidesCount: WARROOM_SLIDES.length, currentSlideId: WARROOM_SLIDES[tvState.slideIdx]?.id }),
+        start(intervalSec = 20) {
+            window.toggleWarRoomMode(true, { autoCycle: true, intervalSec, startSlide: 0 });
+        },
+        stop() {
+            window.toggleWarRoomMode(false);
+        },
+        toggleAutoCycle(force) {
+            if (!tvState.active) {
+                window.toggleWarRoomMode(true, { autoCycle: true, intervalSec: tvState.intervalSec });
+                return;
+            }
+            tvState.autoCycle = typeof force === 'boolean' ? force : !tvState.autoCycle;
+            if (tvState.autoCycle) {
+                startTvTickTimer();
+                acquireWakeLock();
+            } else {
+                stopTvTickTimer();
+                releaseWakeLock();
+            }
+            updateWarRoomHudUI();
+        },
+        setIntervalSec(sec) {
+            tvState.intervalSec = Math.max(5, Math.min(300, parseInt(sec, 10) || 20));
+            tvState.elapsedMs = 0;
+            updateWarRoomHudUI();
+        },
+        nextSlide: () => goToWarRoomSlide(tvState.slideIdx + 1, false),
+        prevSlide: () => goToWarRoomSlide(tvState.slideIdx - 1, false),
+        goToSlide: (idx) => goToWarRoomSlide(idx, false),
+        getTvUrl() {
+            const u = new URL(window.location.href);
+            u.search = `?tv=1&interval=${tvState.intervalSec}`;
+            u.hash = '';
+            return u.toString();
+        },
+        async copyTvUrl() {
+            const url = this.getTvUrl();
+            try {
+                await navigator.clipboard.writeText(url);
+                tvToast(`คัดลอกลิงก์จอ TV แล้ว (${url})`);
+            } catch (_) {
+                tvToast(`ลิงก์จอ TV: ${url}`);
+            }
+        }
+    };
+
+    function checkAutoLaunchTvFromUrl() {
+        try {
+            const params = new URLSearchParams(window.location.search);
+            const tvFlag = (params.get('tv') || params.get('warroom') || '').toLowerCase();
+            if (tvFlag !== '1' && tvFlag !== 'true') return;
+
+            const themeParam = (params.get('theme') || '').toLowerCase();
+            if (themeParam === 'dark' || themeParam === 'light') {
+                document.documentElement.setAttribute('data-theme', themeParam);
+                localStorage.setItem('pcts_theme', themeParam);
+            }
+
+            const ivSec = Math.max(5, Math.min(300, parseInt(params.get('interval') || '20', 10) || 20));
+            const waitStart = Date.now();
+            const iv = setInterval(() => {
+                const st = window.psctmDashboard && window.psctmDashboard.getState();
+                if ((st && st.data && st._rendered) || Date.now() - waitStart > 4000) {
+                    clearInterval(iv);
+                    window.PCTSWarRoomTV.start(ivSec);
+                }
+            }, 250);
+        } catch (_) { /* ignore */ }
+    }
 
     // ==========================================================================
     // 3. ANIMATED SVG RADIAL GAUGES & SMOOTH KPI NUMBER ROLL-UP
@@ -674,6 +1018,28 @@
 
         items.push({
             group: 'การแสดงผลหน้าจอล้ำสมัย',
+            icon: 'fa-solid fa-display',
+            tone: 'tone-purple',
+            title: 'เปิดโหมดจอ TV ห้องประชุมแบบหมุนสลับอัตโนมัติ (War-Room Auto-Cycle)',
+            sub: 'หมุนสลับ 5 หน้า (ภาพรวม → สายส่ง → สถานี → ขออนุญาต → CLSD SAP) ทุก 20 วินาที พร้อมรีเฟรชสด (?tv=1)',
+            badge: '?tv=1',
+            keywords: 'tv auto cycle wall kiosk หมุนสลับ จอทีวี ห้องประชุม อัตโนมัติ',
+            run: () => window.PCTSWarRoomTV.start(20)
+        });
+
+        items.push({
+            group: 'การแสดงผลหน้าจอล้ำสมัย',
+            icon: 'fa-solid fa-link',
+            tone: 'tone-blue',
+            title: 'คัดลอกลิงก์โหมดจอ TV ห้องประชุม (?tv=1)',
+            sub: 'คัดลอก URL สำหรับเปิดหน้าจอ TV ห้องประชุม กฟก.3 ให้หมุนสลับอัตโนมัติทันทีที่เปิด',
+            badge: 'Copy URL',
+            keywords: 'copy link tv url ลิงก์ จอทีวี ห้องประชุม',
+            run: () => window.PCTSWarRoomTV.copyTvUrl()
+        });
+
+        items.push({
+            group: 'การแสดงผลหน้าจอล้ำสมัย',
             icon: 'fa-solid fa-moon',
             tone: 'tone-purple',
             title: 'สลับโหมดสี กลางวัน / PEA Midnight Neon (Dark Mode)',
@@ -915,12 +1281,37 @@
                 return;
             }
 
-            // Escape -> Close Command Palette if open
+            // Escape -> Close Command Palette or exit War-Room mode when no modal is open
             if (e.key === 'Escape') {
                 const backdrop = document.getElementById('pctsCommandPalette');
                 if (backdrop && backdrop.classList.contains('open')) {
                     e.preventDefault();
                     window.closePctsCommandPalette();
+                    return;
+                }
+                const anyModalOpen = document.querySelector('.pcts-pro-backdrop.open, .replay-backdrop.open, .modal-overlay.active, .clsd-modal-backdrop.show');
+                if (tvState.active && !anyModalOpen) {
+                    e.preventDefault();
+                    window.toggleWarRoomMode(false);
+                }
+                return;
+            }
+
+            // War-Room TV Slide Navigation Shortcuts (← / → / Space)
+            if (tvState.active) {
+                const tag = (e.target && e.target.tagName || '').toLowerCase();
+                const inInput = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
+                if (!inInput) {
+                    if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        window.PCTSWarRoomTV.nextSlide();
+                    } else if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        window.PCTSWarRoomTV.prevSlide();
+                    } else if (e.key === ' ') {
+                        e.preventDefault();
+                        window.PCTSWarRoomTV.toggleAutoCycle();
+                    }
                 }
             }
         });
@@ -937,6 +1328,7 @@
         initKpiObserver();
         bindGlobalKeyboardShortcuts();
         ensureWarRoomExitPill();
+        checkAutoLaunchTvFromUrl();
     }
 
     if (document.readyState === 'loading') {
