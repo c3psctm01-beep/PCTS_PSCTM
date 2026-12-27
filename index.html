@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PEA Construction Tracking System (PCTS v8.34)</title>
+    <title>PEA Construction Tracking System (PCTS v8.35)</title>
     <script>
         (function() {
             var savedTheme = localStorage.getItem('pcts_theme');
@@ -46,7 +46,7 @@
     <!-- PSCTM Transmission & Substations Dashboard CSS -->
     <link rel="stylesheet" href="psctm-dashboard.css?v=7">
     <!-- PEA Aurora & Executive Bento Glass UI System -->
-    <link rel="stylesheet" href="ui-modern.css?v=16">
+    <link rel="stylesheet" href="ui-modern.css?v=17">
     <!-- SAP ZPSR018 Construction Closing Inspector CSS -->
     <link rel="stylesheet" href="clsd-closing.css?v=2">
     <!-- Employee Work Performance CSS (Admin & Editor Only) -->
@@ -200,7 +200,7 @@
                     </button>
                 </div>
                 <div class="sidebar-version-tag">
-                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.34</span>
+                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.35</span>
                 </div>
             </div>
         </aside>
@@ -216,7 +216,7 @@
                     <div class="top-header-title">
                         <span class="header-bolt-pill"><i class="fa-solid fa-bolt"></i></span>
                         <span>PEA Construction Tracking System</span>
-                        <span class="top-header-badge">v8.34</span>
+                        <span class="top-header-badge">v8.35</span>
                         <span class="header-live-pill" title="เชื่อมต่อฐานข้อมูลเรียลไทม์"><span class="live-dot"></span> Online</span>
                         <span class="pcts-telemetry-pill" title="สัญญาณเวลาซิงค์ระบบสด (Live Telemetry)"><i class="fa-solid fa-satellite-dish"></i> <span id="pctsTelemetryClock">--:--:-- น.</span></span>
                     </div>
@@ -357,7 +357,7 @@
                             <!-- Search Bar -->
                             <div class="search-box-wrapper">
                                 <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                                <input type="text" id="dashboardSearchInput" placeholder="ค้นหาชื่อโครงการ, ผู้รับเหมา, ผู้ควบคุม..." oninput="handleDashboardSearch(this.value)">
+                                <input type="search" id="dashboardSearchInput" name="pcts_project_search" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="ค้นหาชื่อโครงการ, ผู้รับเหมา, ผู้ควบคุม..." oninput="handleDashboardSearch(this.value)">
                                 <span id="clearSearchBtn" onclick="clearDashboardSearch()" style="display: none;">&times;</span>
                             </div>
                         </div>
@@ -691,7 +691,7 @@
           <div class="card-actions-group">
             <div class="search-input-wrapper">
               <i data-lucide="search" style="width: 15px; height: 15px;"></i>
-              <input type="text" class="search-input" id="searchTransInput" placeholder="ค้นหาสายส่ง, โครงการ...">
+              <input type="search" class="search-input" id="searchTransInput" name="pcts_trans_search" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="ค้นหาสายส่ง, โครงการ...">
             </div>
             <select class="filter-select" id="filterTransProject">
               <option value="all">ทุกโครงการ</option>
@@ -849,7 +849,7 @@
           <div class="card-actions-group">
             <div class="search-input-wrapper">
               <i data-lucide="search" style="width: 15px; height: 15px;"></i>
-              <input type="text" class="search-input" id="searchSubInput" placeholder="ค้นหาสถานีไฟฟ้า, WBS...">
+              <input type="search" class="search-input" id="searchSubInput" name="pcts_sub_search" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="ค้นหาสถานีไฟฟ้า, WBS...">
             </div>
           </div>
         </div>
@@ -921,7 +921,7 @@
           <div class="card-actions-group">
             <div class="search-input-wrapper">
               <i data-lucide="search" style="width: 15px; height: 15px;"></i>
-              <input type="text" class="search-input" id="searchPermitInput" placeholder="ค้นหารายชื่องาน, หน่วยงาน...">
+              <input type="search" class="search-input" id="searchPermitInput" name="pcts_permit_search" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="ค้นหารายชื่องาน, หน่วยงาน...">
             </div>
           </div>
         </div>
@@ -1525,7 +1525,7 @@
                                 <!-- Search Input -->
                                 <div class="admin-user-search-box">
                                     <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                                    <input type="text" id="adminUserSearchInput" placeholder="ค้นหาด้วยอีเมล, รหัสพนักงาน หรือชื่อ..." oninput="onAdminUserSearch(this.value)">
+                                    <input type="search" id="adminUserSearchInput" name="pcts_admin_user_search" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="ค้นหาด้วยอีเมล, รหัสพนักงาน หรือชื่อ..." oninput="onAdminUserSearch(this.value)">
                                     <button class="clear-btn" id="adminUserClearSearchBtn" onclick="clearAdminUserSearch()"><i class="fa-solid fa-xmark"></i></button>
                                 </div>
 
@@ -1808,7 +1808,7 @@
                                         <!-- ช่องค้นหาแผนงานย่อยสำหรับมือถือ -->
                                         <div class="task-search-box">
                                             <i class="fa-solid fa-magnifying-glass"></i>
-                                            <input type="text" id="editorTaskSearch" placeholder="ค้นหาแผนงานย่อย (เช่น ฐานราก, เสา, หม้อแปลง, สายส่ง)..." oninput="filterEditorTasks(this.value)">
+                                            <input type="search" id="editorTaskSearch" name="pcts_editor_task_search" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="ค้นหาแผนงานย่อย (เช่น ฐานราก, เสา, หม้อแปลง, สายส่ง)..." oninput="filterEditorTasks(this.value)">
                                         </div>
                                         <select id="editorTaskSelect" required style="font-size: 13.5px; padding: 10px 12px; border-radius: 8px; font-weight: 600;">
                                             <option value="" disabled selected>-- กรุณาเลือกโครงการก่อน --</option>
@@ -2249,7 +2249,7 @@
                         <div class="hub-toolbar">
                             <div class="hub-search-box">
                                 <i class="fa-solid fa-magnifying-glass"></i>
-                                <input type="text" id="clsdHubSearchInput" placeholder="ค้นหาตามรหัส WBS, ชื่อโครงการ, หรือผู้ควบคุมงาน...">
+                                <input type="search" id="clsdHubSearchInput" name="pcts_clsd_hub_search" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="ค้นหาตามรหัส WBS, ชื่อโครงการ, หรือผู้ควบคุมงาน...">
                             </div>
                             <div class="hub-filter-group">
                                 <select id="clsdHubStatusFilter" class="clsd-select-sm" style="display: none;" aria-hidden="true">
@@ -2769,7 +2769,7 @@
                                         <option value="need_return">เฉพาะที่ต้องคืนคลัง</option>
                                         <option value="complete">เฉพาะที่ติดตั้งครบถ้วน</option>
                                     </select>
-                                    <input type="text" id="clsdMaterialSearchInput" class="clsd-select-sm" style="min-width: 210px;" placeholder="ค้นหารหัส หรือชื่อพัสดุ...">
+                                    <input type="search" id="clsdMaterialSearchInput" name="pcts_clsd_mat_search" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" class="clsd-select-sm" style="min-width: 210px;" placeholder="ค้นหารหัส หรือชื่อพัสดุ...">
                                     <button type="button" class="clsd-btn clsd-btn-sm clsd-btn-outline-purple" onclick="window.CLSDClosing.exportMaterialsCsv()">
                                         <i class="fa-solid fa-file-excel"></i> ส่งออก Excel
                                     </button>
@@ -2986,7 +2986,7 @@
                             </div>
 
                             <div class="empw-filter-bar">
-                                <input type="text" id="empwSearchInput" class="empw-input" placeholder="ค้นหาชื่องาน, สถานที่, รายละเอียด, ทะเบียนรถ, ชื่อพนักงาน...">
+                                <input type="search" id="empwSearchInput" name="pcts_empw_search" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" class="empw-input" placeholder="ค้นหาชื่องาน, สถานที่, รายละเอียด, ทะเบียนรถ, ชื่อพนักงาน...">
                                 <select id="empwFilterEmployee" class="empw-select">
                                     <option value="all">พนักงานทั้งหมด</option>
                                 </select>
@@ -3361,11 +3361,11 @@
                 <form id="loginForm">
                     <div class="form-group">
                         <label>อีเมล (Email)</label>
-                        <input type="email" id="loginEmail" required style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+                        <input type="email" id="loginEmail" name="email" autocomplete="username" required style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
                     </div>
                     <div class="form-group">
                         <label>รหัสผ่าน (Password)</label>
-                        <input type="password" id="loginPassword" required style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+                        <input type="password" id="loginPassword" name="password" autocomplete="current-password" required style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
                     </div>
                     <div style="text-align: right; margin-bottom: 15px;">
                         <a href="#" onclick="switchAuthTab('forgot')" style="color: var(--pea-purple); font-size: 14px; text-decoration: none;">ลืมรหัสผ่าน?</a>
@@ -3394,7 +3394,7 @@
                 <form id="resetPasswordForm">
                     <div class="form-group">
                         <label>รหัสผ่านใหม่ (New Password)</label>
-                        <input type="password" id="newPassword" required minlength="6" style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+                        <input type="password" id="newPassword" autocomplete="new-password" required minlength="6" style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
                     </div>
                     <button type="submit" class="btn btn-primary" id="resetBtnSpinner" style="width: 100%; margin-top: 10px;">ยืนยันรหัสผ่านใหม่</button>
                 </form>
@@ -3409,11 +3409,11 @@
                     </div>
                     <div class="form-group">
                         <label>อีเมล (Email)</label>
-                        <input type="email" id="regEmail" required style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+                        <input type="email" id="regEmail" autocomplete="email" required style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
                     </div>
                     <div class="form-group">
                         <label>รหัสผ่าน (Password)</label>
-                        <input type="password" id="regPassword" required minlength="6" style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
+                        <input type="password" id="regPassword" autocomplete="new-password" required minlength="6" style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color);">
                     </div>
                     <button type="submit" class="btn btn-primary" id="regBtnSpinner" style="width: 100%; margin-top: 10px;">สมัครใช้งาน</button>
                 </form>
@@ -4329,7 +4329,7 @@
         <div class="station-modal-toolbar">
           <div class="search-input-wrapper" style="flex: 1; max-width: 340px;">
             <i data-lucide="search" style="width: 15px; height: 15px;"></i>
-            <input type="text" class="search-input" id="stationModalSearch" placeholder="ค้นหาชื่อสถานี, แผนงาน, หมายเหตุ...">
+            <input type="search" class="search-input" id="stationModalSearch" name="pcts_station_modal_search" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="ค้นหาชื่อสถานี, แผนงาน, หมายเหตุ...">
           </div>
           <div class="station-modal-pills" id="stationModalPills">
             <!-- Filter pills generated dynamically -->
@@ -4719,7 +4719,7 @@
                         กรณีโควตาฟรีรายวันของระบบกลางเต็ม สามารถนำ Gemini API Key ฟรีจาก <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color: #2563eb; font-weight: 600; text-decoration: underline;">Google AI Studio</a> มาวางเพื่อใช้งานต่อได้ทันที (เก็บไว้เฉพาะในเบราว์เซอร์ของคุณ)
                     </div>
                     <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                        <input type="password" id="drawingCustomApiKeyInput" placeholder="วาง Gemini API Key (เช่น AIzaSy...)" style="flex: 1; min-width: 210px; padding: 5px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-family: monospace;">
+                        <input type="password" id="drawingCustomApiKeyInput" name="pcts_gemini_api_key" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="วาง Gemini API Key (เช่น AIzaSy...)" style="flex: 1; min-width: 210px; padding: 5px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-family: monospace;">
                         <button type="button" class="btn btn-primary btn-sm" onclick="window.saveDrawingCustomApiKey()" style="font-size: 11.5px; padding: 5px 12px;">บันทึก Key</button>
                         <button type="button" class="btn btn-secondary btn-sm" onclick="window.clearDrawingCustomApiKey()" style="font-size: 11.5px; padding: 5px 10px;">ใช้โควตาระบบกลาง</button>
                     </div>
@@ -5552,7 +5552,7 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=6"></script>
     <script src="realtime-sync.js?v=8"></script>
-    <script src="pwa-setup.js?v=32"></script>
+    <script src="pwa-setup.js?v=33"></script>
     <script src="contract-eot.js?v=9"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
     <script src="tower-matrix.js?v=12"></script>
@@ -5572,7 +5572,7 @@
     <script src="psctm-validator.js?v=3"></script>
     <script src="psctm-parser.js?v=5"></script>
     <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
-    <script src="psctm-dashboard.js?v=34"></script>
+    <script src="psctm-dashboard.js?v=35"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
     <script src="app.js?v=54"></script>

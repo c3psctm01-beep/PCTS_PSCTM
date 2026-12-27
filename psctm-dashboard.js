@@ -4655,6 +4655,14 @@
     }
 
     function filterPermits() {
+      // Never allow browser password-manager autofill (e.g. saved login email) to silently filter out all permit rows
+      if (searchInput && searchInput.value && searchInput.dataset.userTyped !== '1') {
+        const vLower = searchInput.value.trim().toLowerCase();
+        const userEmail = String(window.currentUserEmail || window.currentUser?.email || '').trim().toLowerCase();
+        if ((userEmail && vLower === userEmail) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(vLower)) {
+          searchInput.value = '';
+        }
+      }
       const searchVal = searchInput ? searchInput.value.toLowerCase().trim() : '';
       const filter = appState.permitFilter || 'all';
 
@@ -5929,10 +5937,50 @@
     }
   }
 
+  // Block browser password-manager autofill from injecting saved email into dashboard search boxes
+  function guardDashboardSearchInputs() {
+    const ids = ['searchPermitInput', 'searchTransInput', 'searchSubInput', 'stationModalSearch'];
+    ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el || el.dataset.autofillGuarded === '1') return;
+      el.dataset.autofillGuarded = '1';
+      el.setAttribute('autocomplete', 'off');
+      const markTyped = () => { el.dataset.userTyped = '1'; };
+      el.addEventListener('keydown', markTyped);
+      el.addEventListener('paste', markTyped);
+      el.addEventListener('search', () => {
+        if (!el.value) el.dataset.userTyped = '';
+        if (id === 'searchPermitInput' && appState._filterPermits) appState._filterPermits();
+        else if (id === 'searchTransInput' && appState._filterTransTable) appState._filterTransTable();
+        else if (id === 'searchSubInput' && appState._filterSubTable) appState._filterSubTable();
+      });
+    });
+
+    const clearAutofilled = () => {
+      let clearedAny = false;
+      ids.forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el || !el.value || el.dataset.userTyped === '1') return;
+        el.value = '';
+        clearedAny = true;
+      });
+      if (clearedAny && appState.data) {
+        if (typeof appState._filterPermits === 'function') appState._filterPermits();
+        if (typeof appState._filterTransTable === 'function') appState._filterTransTable();
+        if (typeof appState._filterSubTable === 'function') appState._filterSubTable();
+      }
+    };
+
+    clearAutofilled();
+    setTimeout(clearAutofilled, 350);
+    setTimeout(clearAutofilled, 1200);
+  }
+
   // App Initialization
   async function initDashboardApp() {
     initTheme();
     initTabs();
+    guardDashboardSearchInputs();
     initDropzone();
     initNetworkSyncWatcher();
 

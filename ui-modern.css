@@ -2377,6 +2377,19 @@
         width: 31%;
     }
 
+    /* Consistent search input appearance even when type="search" & readonly-until-focus anti-autofill guard is active */
+    input[type="search"].search-input,
+    input[type="search"]#dashboardSearchInput,
+    input[type="search"]#adminUserSearchInput,
+    input[type="search"]#editorTaskSearch,
+    input[type="search"]#clsdHubSearchInput,
+    input[type="search"]#clsdMaterialSearchInput,
+    input[type="search"]#empwSearchInput {
+        -webkit-appearance: none;
+        appearance: none;
+        cursor: text;
+    }
+
     /* Balanced filter pills bar */
     #permitFilterPills {
         display: flex;
