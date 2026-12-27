@@ -1545,24 +1545,39 @@
           console.warn('Failed to encode Excel to base64:', b64Err);
         }
 
-        appState.data = parsedData;
+        // 2.5 Smart Merge Confirmation Guard (protects web-edited status, SLA dates & PDF attachments)
+        let importMode = 'replace';
+        let finalData = parsedData;
+        if (window.PCTSConstructionManager && typeof window.PCTSConstructionManager.confirmExcelImport === 'function') {
+          const choice = await window.PCTSConstructionManager.confirmExcelImport(appState.data, parsedData, file.name);
+          if (choice === 'cancel') {
+            showToast('ยกเลิกการนำเข้าไฟล์ Excel แล้ว', 'info');
+            return;
+          }
+          importMode = choice;
+          if (choice === 'merge') {
+            finalData = window.PCTSConstructionManager.applySmartMerge(appState.data, parsedData);
+          }
+        }
+
+        appState.data = finalData;
 
         // 3. Persist to Storage (Supabase Cloud + Server + Local)
         let saveResult = null;
         if (window.DashboardStorage) {
           const uploadedBy = (localStorage.getItem('pea_dashboard_uploader') || '').trim();
-          saveResult = await window.DashboardStorage.saveLatestData(parsedData, file, uploadedBy);
-          parsedData.savedAt = saveResult.savedAt;
-          parsedData.uploadedBy = uploadedBy;
+          saveResult = await window.DashboardStorage.saveLatestData(finalData, file, uploadedBy);
+          finalData.savedAt = saveResult.savedAt;
+          finalData.uploadedBy = uploadedBy;
           if (saveResult.supabaseSaved) {
-            parsedData.uploadId = saveResult.id;
-            parsedData._storageSource = 'supabase';
+            finalData.uploadId = saveResult.id;
+            finalData._storageSource = 'supabase';
           } else if (saveResult.serverSaved) {
-            parsedData.uploadId = saveResult.id;
-            parsedData._storageSource = 'server';
+            finalData.uploadId = saveResult.id;
+            finalData._storageSource = 'server';
           } else {
-            parsedData._localOnly = true;
-            parsedData._storageSource = 'local';
+            finalData._localOnly = true;
+            finalData._storageSource = 'local';
           }
         }
 
@@ -1571,11 +1586,12 @@
         renderAll();
 
         if (window.PCTSAuditLog && typeof window.PCTSAuditLog.record === 'function') {
+          const modeTxt = importMode === 'merge' ? 'ผสานอัจฉริยะ Smart Merge' : 'แทนที่ทั้งหมด Replace All';
           window.PCTSAuditLog.record({
             module: 'excel',
             action: 'upload',
             targetName: file.name,
-            summary: `อัปโหลดไฟล์ Excel แดชบอร์ด (${(parsedData.transmissionLines || []).length} สายส่ง, ${(parsedData.substationsDetail || []).length} สถานี, ${(parsedData.permits || []).length} ขออนุญาต)`,
+            summary: `อัปโหลดไฟล์ Excel แดชบอร์ด [${modeTxt}] (${(finalData.transmissionLines || []).length} สายส่ง, ${(finalData.substationsDetail || []).length} สถานี, ${(finalData.permits || []).length} ขออนุญาต)`,
             afterVal: (saveResult && saveResult.supabaseSaved) ? 'ซิงค์ Supabase Cloud สำเร็จ' : 'บันทึกข้อมูลในเครื่อง'
           });
         }
@@ -3172,18 +3188,21 @@
       currYrTh.textContent = transYrCtx.mode === 'all' ? 'ผลงานรายเดือนล่าสุด' : `ผลงานปี ${transYrCtx.shortYr} รายเดือน`;
     }
 
-    // Populate filter options if empty
-    if (projectFilter && projectFilter.options.length <= 1) {
-      const projects = [...new Set(d.transmissionLines.map(t => t.project).filter(Boolean))];
-      projects.forEach(p => {
-        const opt = document.createElement('option');
-        opt.value = p;
-        opt.textContent = p;
-        projectFilter.appendChild(opt);
-      });
+    // Sync filter options dynamically so web-added projects appear immediately
+    if (projectFilter) {
+      const prevSel = projectFilter.value || 'all';
+      const projects = [...new Set((d.transmissionLines || []).map(t => t.project).filter(Boolean))];
+      projectFilter.innerHTML = '<option value="all">ทุกโครงการ</option>' + projects.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+      projectFilter.value = projects.includes(prevSel) ? prevSel : 'all';
 
-      projectFilter.addEventListener('change', () => appState._filterTransTable && appState._filterTransTable());
-      if (searchInput) searchInput.addEventListener('input', () => appState._filterTransTable && appState._filterTransTable());
+      if (!projectFilter.hasAttribute('data-bound')) {
+        projectFilter.setAttribute('data-bound', 'true');
+        projectFilter.addEventListener('change', () => appState._filterTransTable && appState._filterTransTable());
+      }
+      if (searchInput && !searchInput.hasAttribute('data-bound')) {
+        searchInput.setAttribute('data-bound', 'true');
+        searchInput.addEventListener('input', () => appState._filterTransTable && appState._filterTransTable());
+      }
     }
 
     function filterTransTable() {
@@ -3200,10 +3219,18 @@
         return matchesProj && matchesSearch;
       });
 
+      const masterTrans = Array.isArray(d.transmissionLines) ? d.transmissionLines : [];
       tableBody.innerHTML = filtered.length > 0 ? filtered.map(item => {
         const prog = Number(item.displayProgress ?? item.totalProgress) || 0;
         const progLabel = formatItemProgressLabel(item, prog);
         const isComplete = prog >= 100;
+        let rawTransIdx = masterTrans.indexOf(item);
+        if (rawTransIdx < 0) {
+          rawTransIdx = masterTrans.findIndex(t => t && t.name === item.name && t.project === item.project);
+        }
+        const editBtnHtml = (window.PCTSConstructionManager && typeof window.PCTSConstructionManager.renderTransEditButtonHtml === 'function')
+          ? window.PCTSConstructionManager.renderTransEditButtonHtml(rawTransIdx)
+          : '';
         const thaiMonthsOrder = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
         const monthlySource = getMonthlyDataForYear(item, appState.selectedYear);
         const carryOverProg = getCarryOverProgressForYear(item, appState.selectedYear);
@@ -3236,7 +3263,10 @@
             <td>
               ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'transmission'))}
             </td>
-            <td class="cell-multiline">${formatTableRemarks(item.remarks, prog)}</td>
+            <td class="cell-multiline">
+              ${formatTableRemarks(item.remarks, prog)}
+              ${editBtnHtml}
+            </td>
           </tr>
         `;
       }).join('') : '<tr><td colspan="9" style="text-align: center; padding: 25px; color: var(--text-muted);">ไม่มีรายการงานสายส่งที่ดำเนินงานในปีนี้</td></tr>';
@@ -3668,10 +3698,18 @@
             item.statusText.toLowerCase().includes(searchVal);
         });
 
+        const masterSubs = Array.isArray(d.substationsDetail) ? d.substationsDetail : [];
         detailTableBody.innerHTML = filtered.length > 0 ? filtered.map(item => {
           const prog = Number(item.displayProgress ?? item.progress) || 0;
           const progLabel = formatItemProgressLabel(item, prog);
           const isComplete = prog >= 100;
+          let rawSubIdx = masterSubs.indexOf(item);
+          if (rawSubIdx < 0) {
+            rawSubIdx = masterSubs.findIndex(s => s && s.name === item.name && s.wbs === item.wbs);
+          }
+          const subEditBtnHtml = (window.PCTSConstructionManager && typeof window.PCTSConstructionManager.renderSubEditButtonHtml === 'function')
+            ? window.PCTSConstructionManager.renderSubEditButtonHtml(rawSubIdx)
+            : '';
           return `
             <tr>
               <td class="cell-num font-bold">${item.no}</td>
@@ -3686,7 +3724,10 @@
                 ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'substation'))}
               </td>
               <td style="font-size:0.82rem; white-space:normal; max-width:180px;">${item.supervisor ? item.supervisor.replace(/\n/g, '<br>') : '-'}</td>
-              <td class="cell-multiline">${formatTableRemarks(item.statusText, prog)}</td>
+              <td class="cell-multiline">
+                ${formatTableRemarks(item.statusText, prog)}
+                ${subEditBtnHtml}
+              </td>
             </tr>
           `;
         }).join('') : '<tr><td colspan="9" style="text-align: center; padding: 25px; color: var(--text-muted);">ไม่มีรายการสถานีไฟฟ้าที่อยู่ระหว่างดำเนินการในปีนี้</td></tr>';
@@ -3984,6 +4025,13 @@
     if (modal) modal.classList.add('active');
   };
 
+  window.refreshStationListModalIfOpen = function () {
+    const modal = document.getElementById('stationListModal');
+    if (modal && modal.classList.contains('active')) {
+      renderStationModal();
+    }
+  };
+
   function renderStationModal() {
     const d = appState.data;
     if (!d || !d.substationsSummary || !d.substationsSummary.programs) return;
@@ -3993,14 +4041,16 @@
     const pillsContainer = document.getElementById('stationModalPills');
     const cardsContainer = document.getElementById('stationCardsContainer');
 
-    // 1. Gather all stations matching project filter
+    // 1. Gather all stations matching project filter (preserve exact program & station indices for editing)
     let allRelevantStations = [];
-    d.substationsSummary.programs.forEach(prog => {
+    d.substationsSummary.programs.forEach((prog, progIdx) => {
       if (stationModalFilter.projectName === 'all' || prog.name === stationModalFilter.projectName) {
-        (prog.stations || []).forEach(st => {
+        (prog.stations || []).forEach((st, stIdx) => {
           allRelevantStations.push({
             ...st,
-            projectName: prog.name
+            projectName: prog.name,
+            _progIdx: progIdx,
+            _stationIdx: stIdx
           });
         });
       }
@@ -4120,29 +4170,33 @@
             ? `<button type="button" class="station-card-link" onclick="window.viewSubstationDetailModal(${st.detailIndex})"><i data-lucide="external-link" style="width: 13px; height: 13px;"></i> ดูรายละเอียดสัญญา / ผู้รับจ้าง / การทดสอบ</button>`
             : '';
 
-          const ganttLinkHtml = '';
+          const macroEditHtml = (window.PCTSConstructionManager && typeof window.PCTSConstructionManager.renderMacroCardEditButtonHtml === 'function')
+            ? window.PCTSConstructionManager.renderMacroCardEditButtonHtml(st._progIdx, st._stationIdx)
+            : '';
 
           return `
             <div class="station-card">
               <div class="station-card-top">
                 <div class="station-card-title">
                   <i data-lucide="zap" style="width: 16px; height: 16px; color: var(--pea-purple); flex-shrink: 0;"></i>
-                  <span>${st.name}</span>
+                  <span>${escapeHtml(st.name)}</span>
                 </div>
                 <span class="badge-status ${badgeClass}" style="font-size: 0.72rem; padding: 0.2rem 0.55rem;">
                   <i data-lucide="${badgeIcon}" style="width: 12px; height: 12px;"></i>
-                  ${displayStatusLabel}
+                  ${escapeHtml(displayStatusLabel)}
                 </span>
               </div>
               <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
-                <span class="station-card-category">${st.projectName}</span>
-                <span class="station-card-category" style="background: rgba(142,36,170,0.06); border-color: rgba(142,36,170,0.2); color: var(--pea-purple);">${st.category}</span>
+                <span class="station-card-category">${escapeHtml(st.projectName)}</span>
+                <span class="station-card-category" style="background: rgba(142,36,170,0.06); border-color: rgba(142,36,170,0.2); color: var(--pea-purple);">${escapeHtml(st.category || 'สถานีไฟฟ้า')}</span>
               </div>
               <div class="station-card-notes">
-                ${st.notes || '-'}
+                ${escapeHtml(st.notes || '-')}
               </div>
-              ${detailLinkHtml}
-              ${ganttLinkHtml}
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:auto;">
+                ${detailLinkHtml}
+                ${macroEditHtml}
+              </div>
             </div>
           `;
         }).join('');

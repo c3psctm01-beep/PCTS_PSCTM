@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pcts-pea-v8.37-cache';
+const CACHE_NAME = 'pcts-pea-v8.38-cache';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -47,6 +47,7 @@ const STATIC_ASSETS = [
   './psctm-parser.js',
   './psctm-dashboard.js',
   './pcts-pro-features.js',
+  './pcts-construction-manager.js',
   './mascot.jpg',
   './manifest.json'
 ];

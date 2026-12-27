@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PEA Construction Tracking System (PCTS v8.37)</title>
+    <title>PEA Construction Tracking System (PCTS v8.38)</title>
     <script>
         (function() {
             var savedTheme = localStorage.getItem('pcts_theme');
@@ -54,7 +54,7 @@
     <!-- PEA Smart Grid Spatial Command Center UI (v8.6) -->
     <link rel="stylesheet" href="ui-futuristic.css?v=3">
     <!-- PCTS Pro Operational & Executive Features CSS (v8.37) -->
-    <link rel="stylesheet" href="pcts-pro-features.css?v=1">
+    <link rel="stylesheet" href="pcts-pro-features.css?v=2">
 </head>
 
 <body>
@@ -202,7 +202,7 @@
                     </button>
                 </div>
                 <div class="sidebar-version-tag">
-                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.37</span>
+                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.38</span>
                 </div>
             </div>
         </aside>
@@ -218,7 +218,7 @@
                     <div class="top-header-title">
                         <span class="header-bolt-pill"><i class="fa-solid fa-bolt"></i></span>
                         <span>PEA Construction Tracking System</span>
-                        <span class="top-header-badge">v8.37</span>
+                        <span class="top-header-badge">v8.38</span>
                         <span class="header-live-pill" title="เชื่อมต่อฐานข้อมูลเรียลไทม์"><span class="live-dot"></span> Online</span>
                         <span class="pcts-telemetry-pill" title="สัญญาณเวลาซิงค์ระบบสด (Live Telemetry)"><i class="fa-solid fa-satellite-dish"></i> <span id="pctsTelemetryClock">--:--:-- น.</span></span>
                     </div>
@@ -721,6 +721,9 @@
             <select class="filter-select" id="filterTransProject">
               <option value="all">ทุกโครงการ</option>
             </select>
+            <button type="button" id="btnAddTransWeb" class="btn-primary role-editor" style="display: none; padding: 0.44rem 0.9rem; font-size: 0.8rem;" onclick="if(window.PCTSConstructionManager) window.PCTSConstructionManager.openTransAddModal()" title="เพิ่มงานก่อสร้างสายส่ง 115 kV ผ่านเว็บโดยตรง">
+              <i class="fa-solid fa-plus"></i> เพิ่มงานสายส่ง
+            </button>
           </div>
         </div>
 
@@ -876,6 +879,9 @@
               <i data-lucide="search" style="width: 15px; height: 15px;"></i>
               <input type="search" class="search-input" id="searchSubInput" name="pcts_sub_search" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="ค้นหาสถานีไฟฟ้า, WBS...">
             </div>
+            <button type="button" id="btnAddSubWeb" class="btn-primary role-editor" style="display: none; padding: 0.44rem 0.9rem; font-size: 0.8rem;" onclick="if(window.PCTSConstructionManager) window.PCTSConstructionManager.openSubAddModal()" title="เพิ่มงานก่อสร้างสถานีไฟฟ้าผ่านเว็บโดยตรง">
+              <i class="fa-solid fa-plus"></i> เพิ่มสถานีไฟฟ้า
+            </button>
           </div>
         </div>
 
@@ -4370,6 +4376,9 @@
           <div class="station-modal-pills" id="stationModalPills">
             <!-- Filter pills generated dynamically -->
           </div>
+          <button type="button" id="btnAddMacroStationWeb" class="btn-primary role-editor" style="display: none; padding: 0.4rem 0.85rem; font-size: 0.78rem; margin-left: auto;" onclick="if(window.PCTSConstructionManager) window.PCTSConstructionManager.openMacroStationAddModal()" title="เพิ่มสถานีไฟฟ้าเข้าสู่แผนงานภาพรวม 30 สถานี">
+            <i class="fa-solid fa-plus"></i> เพิ่มสถานีในแผนงาน
+          </button>
         </div>
 
         <!-- Station Cards Container -->
@@ -5588,7 +5597,7 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=6"></script>
     <script src="realtime-sync.js?v=8"></script>
-    <script src="pwa-setup.js?v=35"></script>
+    <script src="pwa-setup.js?v=36"></script>
     <script src="contract-eot.js?v=9"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
     <script src="tower-matrix.js?v=12"></script>
@@ -5608,12 +5617,14 @@
     <script src="psctm-validator.js?v=3"></script>
     <script src="psctm-parser.js?v=5"></script>
     <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
-    <script src="psctm-dashboard.js?v=36"></script>
+    <script src="psctm-dashboard.js?v=37"></script>
     <!-- PCTS Pro Operational & Executive Features Engine (v8.37) -->
-    <script src="pcts-pro-features.js?v=1"></script>
+    <script src="pcts-pro-features.js?v=2"></script>
+    <!-- PCTS Direct Web Construction Manager: Transmission, Substations & Smart Merge (v8.38) -->
+    <script src="pcts-construction-manager.js?v=1"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=55"></script>
+    <script src="app.js?v=56"></script>
     <script src="pdf-report.js?v=10"></script>
     <script src="admin-users.js?v=3"></script>
     <script src="disbursement.js?v=4"></script>
@@ -5622,7 +5633,7 @@
     <script src="clsd-closing.js?v=12"></script>
     <script src="employee-work.js?v=10"></script>
     <script src="mobile-nav.js?v=5"></script>
-    <script src="ui-futuristic.js?v=3"></script>
+    <script src="ui-futuristic.js?v=4"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {
             window.addEventListener('load', () => {

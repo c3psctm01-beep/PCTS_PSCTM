@@ -2072,9 +2072,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
         if (window.psctmDashboard && typeof window.psctmDashboard.getState === 'function') {
             const ps = window.psctmDashboard.getState();
-            if (ps && ps.data && typeof ps._filterPermits === 'function') {
-                ps._filterPermits();
+            if (ps && ps.data) {
+                if (typeof ps._filterPermits === 'function') ps._filterPermits();
+                if (typeof ps._filterTransTable === 'function') ps._filterTransTable();
+                if (typeof ps._filterSubTable === 'function') ps._filterSubTable();
             }
+        }
+        if (typeof window.refreshStationListModalIfOpen === 'function') {
+            window.refreshStationListModalIfOpen();
         }
         // Synchronize CLSD SAP PDF upload buttons based on role (Admin & Editor only)
         if (typeof window.clsdUpdateUploadRole === 'function') {

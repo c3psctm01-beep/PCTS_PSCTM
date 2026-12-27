@@ -667,7 +667,9 @@
           docNumber: document.getElementById('pmDocNumber').value.trim(),
           attachmentUrl,
           attachmentName,
-          updatedAt: new Date().toISOString()
+          updatedAt: new Date().toISOString(),
+          _webEditedAt: new Date().toISOString(),
+          _webEditedBy: getActorInfo().name
         };
 
         if (editingPermitIndex >= 0) {

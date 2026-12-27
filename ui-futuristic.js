@@ -574,6 +574,36 @@
 
             items.push({
                 group: 'เมนูด่วน & การควบคุมระบบ',
+                icon: 'fa-solid fa-tower-broadcast',
+                tone: 'tone-purple',
+                title: 'เพิ่มงานก่อสร้างสายส่ง 115 kV ใหม่ (ผ่านเว็บตรง)',
+                sub: 'บันทึกความก้าวหน้า ผลงานรายเดือน และหมายเหตุขึ้น Supabase ทันที',
+                badge: 'สายส่ง 115 kV',
+                keywords: 'transmission line add สายส่ง เพิ่ม งานก่อสร้าง รายเดือน',
+                run: () => {
+                    if (window.switchToViewSection) window.switchToViewSection('psctm-dashboard-view');
+                    if (window.handlePsctmSubtabClick) window.handlePsctmSubtabClick('tab-transmission');
+                    setTimeout(() => { if (window.PCTSConstructionManager) window.PCTSConstructionManager.openTransAddModal(); }, 180);
+                }
+            });
+
+            items.push({
+                group: 'เมนูด่วน & การควบคุมระบบ',
+                icon: 'fa-solid fa-industry',
+                tone: 'tone-blue',
+                title: 'เพิ่มงานก่อสร้างสถานีไฟฟ้าใหม่ (ผ่านเว็บตรง)',
+                sub: 'บันทึกสถานะสถานีไฟฟ้า สัญญา WBS และซิงค์เข้าภาพรวม 30 สถานีอัตโนมัติ',
+                badge: 'สถานีไฟฟ้า',
+                keywords: 'substation add สถานีไฟฟ้า เพิ่ม 30 สถานี wbs',
+                run: () => {
+                    if (window.switchToViewSection) window.switchToViewSection('psctm-dashboard-view');
+                    if (window.handlePsctmSubtabClick) window.handlePsctmSubtabClick('tab-substations');
+                    setTimeout(() => { if (window.PCTSConstructionManager) window.PCTSConstructionManager.openSubAddModal(); }, 180);
+                }
+            });
+
+            items.push({
+                group: 'เมนูด่วน & การควบคุมระบบ',
                 icon: 'fa-solid fa-file-circle-plus',
                 tone: 'tone-amber',
                 title: 'เพิ่มรายการงานขออนุญาตก่อสร้างใหม่ (ผ่านเว็บตรง)',
