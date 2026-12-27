@@ -177,6 +177,37 @@ window.DashboardStorage = (function () {
 
   // ------------------------------------------------------------ public API
   /**
+   * Upload raw Excel workbook to Supabase Storage (report-attachments/dashboard-excel/)
+   * so dashboard_data JSON stays lightweight (~19 KB instead of embedding base64).
+   */
+  async function uploadExcelToStorage(file) {
+    if (!file) return null;
+    const sb = getSupabase();
+    if (!sb || !sb.storage) return null;
+    try {
+      const ext = (String(file.name || '').split('.').pop() || 'xlsx').toLowerCase().replace(/[^a-z0-9]/g, '') || 'xlsx';
+      const storagePath = `dashboard-excel/${Date.now()}_original.${ext}`;
+      const { error } = await withTimeout(
+        sb.storage.from('report-attachments').upload(storagePath, file, {
+          cacheControl: '3600',
+          upsert: true,
+          contentType: file.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        }),
+        8000
+      );
+      if (error) {
+        console.warn('[DashboardStorage] Storage Excel upload skipped:', error.message || error);
+        return null;
+      }
+      const { data: pub } = sb.storage.from('report-attachments').getPublicUrl(storagePath);
+      return pub && pub.publicUrl ? pub.publicUrl : null;
+    } catch (err) {
+      console.warn('[DashboardStorage] Storage Excel upload warning:', err?.message || err);
+      return null;
+    }
+  }
+
+  /**
    * Save an uploaded dataset directly to Supabase Cloud, LAN server, and local cache.
    */
   async function saveLatestData(data, rawFile, uploadedBy) {
@@ -203,6 +234,10 @@ window.DashboardStorage = (function () {
       uploadId: uploadId,
       uploadedBy: uploadedBy || 'แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า กฟก.3'
     };
+    // Keep dashboard_data lightweight whenever raw Excel is stored in Supabase Storage
+    if (payload.excelStorageUrl) {
+      delete payload.excelBase64;
+    }
     delete payload._storageSource;
     delete payload.passcode;
 
@@ -604,6 +639,7 @@ window.DashboardStorage = (function () {
 
   return {
     saveLatestData,
+    uploadExcelToStorage,
     loadLatestData,
     clearLatestData,
     clearLocal,

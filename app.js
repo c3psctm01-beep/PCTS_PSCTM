@@ -6790,7 +6790,7 @@ window.ensureManualLoaded = function () {
     });
 
     // 2. Lazy-load manual-content.html once
-    const htmlPromise = fetch('manual-content.html?v=3', { cache: 'no-cache' })
+    const htmlPromise = fetch('manual-content.html?v=4', { cache: 'no-cache' })
         .then((res) => {
             if (!res.ok) throw new Error('HTTP ' + res.status);
             return res.text();

@@ -1364,11 +1364,31 @@
     // Download latest uploaded Excel button (works locally, on LAN server, and on Vercel Cloud)
     const btnDownloadExcel = document.getElementById('btnDownloadExcel');
     if (btnDownloadExcel) {
-      btnDownloadExcel.addEventListener('click', () => {
+      btnDownloadExcel.addEventListener('click', async () => {
         const d = appState.data || {};
         const fileName = d.excelFileName || d.fileName || 'สถานะงานก่อสร้างสายส่งและสถานีไฟฟ้า.xlsx';
 
-        // 1. If we have base64 in data (direct from Supabase Cloud or current upload)
+        // 1. Prefer Supabase Storage URL (lightweight cloud storage — v8.41+)
+        if (d.excelStorageUrl) {
+          try {
+            const resp = await fetch(d.excelStorageUrl, { cache: 'no-store' });
+            if (resp && resp.ok) {
+              const blob = await resp.blob();
+              const blobUrl = URL.createObjectURL(blob);
+              triggerDownload(blobUrl, fileName);
+              setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+              showToast(`กำลังดาวน์โหลดไฟล์ Excel ต้นฉบับล่าสุด: "${fileName}"`, 'success');
+              return;
+            }
+          } catch (err) {
+            console.warn('Direct fetch of excelStorageUrl failed, opening URL fallback:', err);
+          }
+          triggerDownload(d.excelStorageUrl, fileName);
+          showToast(`กำลังดาวน์โหลดไฟล์ Excel ต้นฉบับล่าสุด: "${fileName}"`, 'success');
+          return;
+        }
+
+        // 2. Legacy base64 fallback (older snapshots)
         if (d.excelBase64) {
           try {
             const byteChars = window.atob(d.excelBase64);
@@ -1388,7 +1408,7 @@
           }
         }
 
-        // 2. Fallback to server or static file
+        // 3. Fallback to LAN server or static file
         const url = (appState.viewingHistory && window.DashboardStorage)
           ? window.DashboardStorage.historyExcelUrl(appState.viewingHistory)
           : (window.DashboardStorage ? window.DashboardStorage.latestExcelUrl() : 'data/latest_uploaded.xlsx');
@@ -1531,19 +1551,8 @@
         ensureGanttBaseline(parsedData);
         parsedData.isCustomUpload = true;
 
-        // Convert raw Excel file to base64 so any client on Vercel/LAN can download the real original file
-        try {
-          let binaryStr = '';
-          const chunk = 8192;
-          for (let i = 0; i < data.length; i += chunk) {
-            binaryStr += String.fromCharCode.apply(null, data.subarray(i, i + chunk));
-          }
-          parsedData.excelBase64 = window.btoa(binaryStr);
-          parsedData.excelFileName = file.name;
-          parsedData.excelFileSize = file.size;
-        } catch (b64Err) {
-          console.warn('Failed to encode Excel to base64:', b64Err);
-        }
+        parsedData.excelFileName = file.name;
+        parsedData.excelFileSize = file.size;
 
         // 2.5 Smart Merge Confirmation Guard (protects web-edited status, SLA dates & PDF attachments)
         let importMode = 'replace';
@@ -1557,6 +1566,28 @@
           importMode = choice;
           if (choice === 'merge') {
             finalData = window.PCTSConstructionManager.applySmartMerge(appState.data, parsedData);
+          }
+        }
+
+        // Upload original Excel binary to Supabase Storage (report-attachments/dashboard-excel/) instead of embedding base64 in JSON
+        let uploadedExcelUrl = null;
+        if (window.DashboardStorage && typeof window.DashboardStorage.uploadExcelToStorage === 'function') {
+          uploadedExcelUrl = await window.DashboardStorage.uploadExcelToStorage(file);
+        }
+        if (uploadedExcelUrl) {
+          finalData.excelStorageUrl = uploadedExcelUrl;
+          delete finalData.excelBase64;
+        } else if (data.length <= 2 * 1024 * 1024) {
+          // Offline / non-Storage fallback for small files only
+          try {
+            let binaryStr = '';
+            const chunk = 8192;
+            for (let i = 0; i < data.length; i += chunk) {
+              binaryStr += String.fromCharCode.apply(null, data.subarray(i, i + chunk));
+            }
+            finalData.excelBase64 = window.btoa(binaryStr);
+          } catch (b64Err) {
+            console.warn('Failed to encode Excel fallback base64:', b64Err);
           }
         }
 
