@@ -1122,7 +1122,7 @@ window.buildReportPayload = function (selected) {
     const reportStyles = `
         @page {
             size: A4 landscape;
-            margin: 10mm 12mm 12mm 12mm;
+            margin: 11mm 12mm 13mm 12mm;
         }
         * {
             box-sizing: border-box;
@@ -1130,11 +1130,13 @@ window.buildReportPayload = function (selected) {
             padding: 0;
         }
         body {
-            font-family: 'Sarabun', sans-serif;
+            font-family: 'Sarabun', 'Prompt', sans-serif;
             color: #1E293B;
             background-color: #FFFFFF;
             font-size: 11.5px;
-            line-height: 1.5;
+            line-height: 1.55;
+            word-break: break-word;
+            font-variant-numeric: tabular-nums;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
         }
@@ -1149,62 +1151,75 @@ window.buildReportPayload = function (selected) {
             left: 0;
             right: 0;
             background: linear-gradient(135deg, #742C81 0%, #531B5E 100%);
-            padding: 12px 24px;
+            padding: 10px 22px;
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 16px;
             z-index: 9999;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.25);
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.24);
         }
         .print-action-info {
-            color: white;
-            font-size: 13px;
+            color: #FFFFFF;
+            font-size: 12.5px;
+            min-width: 0;
+            display: flex;
+            align-items: baseline;
+            gap: 10px;
+            flex: 1;
         }
         .print-action-info strong {
             font-family: 'Prompt', sans-serif;
-            font-size: 15px;
-            margin-right: 8px;
+            font-size: 14.5px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .print-action-info span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            opacity: 0.92;
         }
         .print-action-buttons {
             display: flex;
-            gap: 10px;
-            flex-wrap: wrap;
+            gap: 8px;
+            flex-shrink: 0;
         }
         .btn-print-action {
-            padding: 8px 18px;
-            border-radius: 6px;
+            padding: 7px 16px;
+            border-radius: 7px;
             font-family: 'Prompt', sans-serif;
-            font-size: 13px;
+            font-size: 12.5px;
             font-weight: 600;
             cursor: pointer;
             border: none;
-            display: flex;
+            display: inline-flex;
             align-items: center;
-            gap: 8px;
-            transition: all 0.2s;
+            gap: 7px;
+            white-space: nowrap;
+            transition: all 0.18s ease;
         }
         .btn-print-confirm {
             background: #F59E0B;
             color: #1E1E2D;
-            box-shadow: 0 2px 8px rgba(245, 158, 11, 0.4);
+            box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
         }
         .btn-print-confirm:hover {
             background: #D97706;
-            transform: translateY(-1px);
+            color: #FFFFFF;
         }
         .btn-print-dl {
             background: #E67E22;
             color: #FFFFFF;
-            box-shadow: 0 2px 8px rgba(230, 126, 34, 0.4);
+            box-shadow: 0 2px 8px rgba(230, 126, 34, 0.35);
         }
         .btn-print-dl:hover {
             background: #D35400;
-            transform: translateY(-1px);
         }
         .btn-print-close {
             background: rgba(255, 255, 255, 0.15);
-            color: white;
-            border: 1px solid rgba(255, 255, 255, 0.3);
+            color: #FFFFFF;
+            border: 1px solid rgba(255, 255, 255, 0.35);
         }
         .btn-print-close:hover {
             background: rgba(255, 255, 255, 0.25);
@@ -1212,113 +1227,131 @@ window.buildReportPayload = function (selected) {
 
         /* Document Container */
         .report-page-container {
-            max-width: 1140px;
+            max-width: 1120px;
             margin: 0 auto;
-            padding: 20px 0;
+            padding: 18px 0;
         }
 
         /* Official PEA Header */
         .report-header {
             display: flex;
             justify-content: space-between;
-            align-items: center;
+            align-items: flex-start;
+            gap: 18px;
             border-bottom: 3px solid #742C81;
-            padding-bottom: 14px;
-            margin-bottom: 18px;
+            padding-bottom: 12px;
+            margin-bottom: 16px;
         }
         .report-header-left {
             display: flex;
             align-items: center;
-            gap: 16px;
+            gap: 14px;
+            min-width: 0;
+            flex: 1;
         }
         .pea-emblem-badge {
             width: 48px;
             height: 48px;
-            background: #742C81;
-            color: white;
+            flex-shrink: 0;
+            background: linear-gradient(135deg, #742C81 0%, #531B5E 100%);
+            color: #FBBF24;
             border-radius: 10px;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 24px;
-            box-shadow: 0 3px 8px rgba(116, 44, 129, 0.3);
+            font-size: 22px;
+            box-shadow: 0 3px 8px rgba(116, 44, 129, 0.25);
+        }
+        .report-title-block {
+            min-width: 0;
         }
         .report-title-block h1 {
-            font-size: 18px;
+            font-size: 17px;
             color: #742C81;
             font-weight: 700;
-            line-height: 1.3;
+            line-height: 1.35;
             margin-bottom: 3px;
         }
         .report-title-block .doc-subtitle {
-            font-size: 11.5px;
-            color: #64748B;
+            font-size: 11px;
+            color: #475569;
+            line-height: 1.45;
         }
         .report-header-right {
             text-align: right;
+            flex-shrink: 0;
+            white-space: nowrap;
         }
         .brand-pcts {
             font-family: 'Prompt', sans-serif;
-            font-size: 22px;
+            font-size: 21px;
             font-weight: 700;
             color: #742C81;
-            letter-spacing: 0.5px;
+            letter-spacing: 0.6px;
+            line-height: 1.1;
         }
         .brand-sub {
-            font-size: 9.5px;
-            color: #94A3B8;
-            letter-spacing: 0.3px;
+            font-size: 9px;
+            color: #64748B;
+            letter-spacing: 0.25px;
+            margin-top: 2px;
         }
         .report-meta-tag {
             display: inline-block;
-            margin-top: 4px;
-            font-size: 10.5px;
-            color: #64748B;
+            margin-top: 5px;
+            font-size: 10px;
+            color: #475569;
             background: #F8FAFC;
             padding: 2px 8px;
-            border-radius: 4px;
-            border: 1px solid #E2E8F0;
+            border-radius: 5px;
+            border: 1px solid #CBD5E1;
         }
 
         /* Executive KPI Ribbon */
         .print-kpi-ribbon {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 12px;
-            margin-bottom: 20px;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 10px;
+            margin-bottom: 18px;
+            align-items: stretch;
         }
         .print-kpi-card {
             background: #F8FAFC;
             border: 1px solid #E2E8F0;
+            border-top: 3px solid #742C81;
             border-radius: 8px;
-            padding: 10px 14px;
+            padding: 10px 12px;
             text-align: center;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
         }
         .print-kpi-label {
             display: block;
             font-size: 10.5px;
-            color: #64748B;
-            margin-bottom: 3px;
+            color: #475569;
+            margin-bottom: 4px;
             font-family: 'Prompt', sans-serif;
             font-weight: 500;
         }
         .print-kpi-value {
             display: block;
             font-family: 'Prompt', sans-serif;
-            font-size: 20px;
+            font-size: 19px;
             font-weight: 700;
-            line-height: 1.2;
+            line-height: 1.25;
             margin-bottom: 2px;
+            font-variant-numeric: tabular-nums;
         }
         .print-kpi-sub {
             font-size: 9.5px;
-            color: #94A3B8;
+            color: #64748B;
+            line-height: 1.35;
         }
 
         /* Sections */
         .print-section {
-            margin-bottom: 22px;
-            /* Allow page-break inside large sections (tables, galleries) to avoid huge blank areas */
+            margin-bottom: 18px;
             page-break-inside: auto;
             break-inside: auto;
             orphans: 3;
@@ -1330,82 +1363,100 @@ window.buildReportPayload = function (selected) {
             gap: 8px;
             border-bottom: 2px solid #E2E8F0;
             padding-bottom: 6px;
-            margin-bottom: 12px;
-            /* Prevent section header from being orphaned at page bottom */
+            margin-bottom: 10px;
             page-break-after: avoid;
             break-after: avoid;
         }
         .section-icon {
             color: #742C81;
             font-size: 14px;
+            width: 18px;
+            text-align: center;
+            flex-shrink: 0;
         }
         .print-section-title {
-            font-size: 14px;
+            font-size: 13.5px;
             color: #742C81;
             font-weight: 600;
+            line-height: 1.35;
         }
 
         /* Tables */
         .info-table {
             width: 100%;
             border-collapse: collapse;
-            border: 1px solid #E2E8F0;
-            border-radius: 6px;
-            overflow: hidden;
-            font-size: 11.5px;
+            border: 1px solid #CBD5E1;
+            font-size: 11px;
+            line-height: 1.5;
         }
         .info-table td {
-            padding: 7px 12px;
+            padding: 7px 11px;
             border-bottom: 1px solid #E2E8F0;
             border-right: 1px solid #E2E8F0;
+            vertical-align: top;
+        }
+        .info-table tr:last-child td {
+            border-bottom: none;
         }
         .info-table .label-cell {
-            width: 160px;
+            width: 148px;
             background: #F8FAFC;
-            color: #475569;
+            color: #334155;
+            font-family: 'Prompt', sans-serif;
             font-weight: 600;
+            font-size: 10.5px;
+            white-space: nowrap;
         }
         .info-table .value-cell {
-            color: #1E293B;
+            color: #0F172A;
         }
 
         .wbs-table {
             width: 100%;
             border-collapse: collapse;
-            font-size: 11px;
-            border: 1px solid #E2E8F0;
-            border-radius: 6px;
-            overflow: hidden;
+            font-size: 10.8px;
+            line-height: 1.45;
+            border: 1px solid #CBD5E1;
         }
         .wbs-table thead th {
             background: #742C81;
-            color: white;
+            color: #FFFFFF;
             padding: 8px 8px;
             font-family: 'Prompt', sans-serif;
             font-weight: 600;
-            font-size: 11px;
+            font-size: 10.5px;
             text-align: left;
-            border-right: 1px solid rgba(255,255,255,0.15);
+            vertical-align: middle;
+            border-right: 1px solid rgba(255,255,255,0.16);
+        }
+        .wbs-table thead th:last-child {
+            border-right: none;
         }
         .wbs-table tbody td {
-            padding: 6px 8px;
+            padding: 7px 8px;
             border-bottom: 1px solid #E2E8F0;
-            border-right: 1px solid #F1F5F9;
             vertical-align: middle;
+            font-variant-numeric: tabular-nums;
         }
         .wbs-table tbody tr:nth-child(even) {
             background-color: #F8FAFC;
         }
+        .wbs-table tbody tr:last-child td {
+            border-bottom: none;
+        }
         .wbs-total-row td {
             background: #F1F5F9;
             font-family: 'Prompt', sans-serif;
+            font-size: 10.8px;
+            font-weight: 600;
             padding: 8px;
-            border-top: 2px solid #CBD5E1;
+            border-top: 2px solid #94A3B8;
         }
         .task-desc-sub {
             font-size: 9.5px;
             color: #64748B;
-            margin-top: 1px;
+            margin-top: 2px;
+            line-height: 1.35;
         }
 
         /* Progress Bars */
@@ -1418,39 +1469,41 @@ window.buildReportPayload = function (selected) {
             width: 48px;
             text-align: right;
             font-size: 10.5px;
+            font-variant-numeric: tabular-nums;
+            flex-shrink: 0;
         }
         .print-prog-bar {
             flex: 1;
-            height: 6px;
+            height: 7px;
             background: #E2E8F0;
-            border-radius: 4px;
+            border-radius: 99px;
             overflow: hidden;
         }
         .print-prog-fill {
             height: 100%;
-            border-radius: 4px;
+            border-radius: 99px;
         }
 
         /* Chart Images */
         .chart-box-print {
-            border: 1px solid #E2E8F0;
+            border: 1px solid #CBD5E1;
             border-radius: 8px;
-            padding: 12px;
-            background: white;
+            padding: 12px 14px;
+            background: #FFFFFF;
             text-align: center;
         }
         .print-chart-img {
             max-width: 100%;
-            max-height: 480px;
+            max-height: 410px;
             object-fit: contain;
             display: block;
             margin: 0 auto;
         }
         .gantt-box-print {
-            border: 1px solid #E2E8F0;
+            border: 1px solid #CBD5E1;
             border-radius: 8px;
-            padding: 12px;
-            background: white;
+            padding: 12px 14px;
+            background: #FFFFFF;
             width: 100%;
             box-sizing: border-box;
             overflow: visible;
@@ -1459,7 +1512,7 @@ window.buildReportPayload = function (selected) {
             width: 100% !important;
             height: auto !important;
             display: block !important;
-            background: white;
+            background: #FFFFFF;
             box-sizing: border-box;
         }
         .gantt .grid-background { fill: #ffffff !important; }
@@ -1500,12 +1553,11 @@ window.buildReportPayload = function (selected) {
 
         /* Grouped Progress Gallery */
         .gallery-print-task-block {
-            border: 1px solid #E2E8F0;
+            border: 1px solid #CBD5E1;
             border-radius: 8px;
-            margin-bottom: 16px;
+            margin-bottom: 14px;
             overflow: hidden;
-            background: white;
-            /* Allow page break inside task blocks with many photos */
+            background: #FFFFFF;
             page-break-inside: auto;
             break-inside: auto;
         }
@@ -1516,16 +1568,21 @@ window.buildReportPayload = function (selected) {
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 10px;
+            page-break-after: avoid;
+            break-after: avoid;
         }
         .gallery-print-task-title {
             font-family: 'Prompt', sans-serif;
             font-weight: 600;
-            font-size: 12px;
+            font-size: 11.8px;
             color: #1E293B;
+            line-height: 1.35;
         }
         .gallery-print-task-meta {
             display: flex;
-            gap: 8px;
+            gap: 6px;
+            flex-shrink: 0;
         }
         .badge-task-progress {
             background: #EAE0F0;
@@ -1534,6 +1591,7 @@ window.buildReportPayload = function (selected) {
             padding: 2px 8px;
             border-radius: 12px;
             font-size: 10px;
+            white-space: nowrap;
         }
         .badge-photo-count {
             background: #E2E8F0;
@@ -1542,29 +1600,28 @@ window.buildReportPayload = function (selected) {
             padding: 2px 8px;
             border-radius: 12px;
             font-size: 10px;
+            white-space: nowrap;
         }
         .gallery-print-grid {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 12px;
-            padding: 12px;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 10px;
+            padding: 10px;
         }
         .gallery-print-card {
             border: 1px solid #E2E8F0;
             border-radius: 6px;
             overflow: hidden;
             background: #FFFFFF;
+            display: flex;
+            flex-direction: column;
             page-break-inside: avoid;
             break-inside: avoid;
-        }
-        .gallery-print-task-header {
-            page-break-after: avoid;
-            break-after: avoid;
         }
         .gallery-print-img-wrapper {
             position: relative;
             width: 100%;
-            height: 160px;
+            height: 150px;
             background: #F1F5F9;
         }
         .gallery-print-img-wrapper img {
@@ -1577,160 +1634,196 @@ window.buildReportPayload = function (selected) {
             position: absolute;
             bottom: 6px;
             right: 6px;
-            background: rgba(15, 23, 42, 0.75);
-            color: white;
+            background: rgba(15, 23, 42, 0.78);
+            color: #FFFFFF;
             font-size: 9.5px;
             padding: 2px 6px;
             border-radius: 4px;
+            font-variant-numeric: tabular-nums;
         }
         .gallery-print-caption {
-            padding: 8px 10px;
+            padding: 7px 10px;
             background: #FAFAFA;
             font-size: 10.5px;
             color: #334155;
-            line-height: 1.4;
-            min-height: 38px;
+            line-height: 1.45;
+            min-height: 36px;
+            flex: 1;
+            display: flex;
+            align-items: center;
         }
 
         /* Disbursement KPIs */
         .print-disb-kpi-grid {
             display: grid;
-            grid-template-columns: repeat(6, 1fr);
+            grid-template-columns: repeat(6, minmax(0, 1fr));
             gap: 8px;
-            margin-bottom: 14px;
+            margin-bottom: 12px;
+            align-items: stretch;
         }
         .print-disb-kpi-card {
             background: #F8FAFC;
             border: 1px solid #E2E8F0;
-            border-radius: 6px;
-            padding: 10px 14px;
+            border-top: 2.5px solid #742C81;
+            border-radius: 7px;
+            padding: 9px 8px;
             text-align: center;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
         }
         .print-disb-kpi-card .kpi-label {
             display: block;
-            font-size: 10.5px;
-            color: #64748B;
-            margin-bottom: 2px;
+            font-size: 9.8px;
+            color: #475569;
+            margin-bottom: 3px;
+            font-family: 'Prompt', sans-serif;
+            font-weight: 500;
+            line-height: 1.3;
         }
         .print-disb-kpi-card .kpi-val {
             font-family: 'Prompt', sans-serif;
-            font-size: 17px;
+            font-size: 13.5px;
             font-weight: 700;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+            line-height: 1.25;
         }
 
-        /* Signatures Section */
+        /* Signatures Section (Exact Horizontal Baseline Alignment across all 3 cards) */
         .signatures-section {
-            margin-top: 24px;
+            margin-top: 20px;
             page-break-inside: avoid;
             break-inside: avoid;
         }
         .signatures-grid {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 16px;
-            margin-top: 10px;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 14px;
+            margin-top: 8px;
+            align-items: stretch;
         }
         .signature-card {
             border: 1px solid #CBD5E1;
             border-radius: 8px;
-            padding: 16px 12px 14px;
+            padding: 14px 12px 12px;
             text-align: center;
             background: #FFFFFF;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            min-height: 158px;
         }
         .sig-title {
             font-family: 'Prompt', sans-serif;
             font-weight: 600;
             font-size: 11.5px;
-            color: #334155;
-            margin-bottom: 30px;
+            color: #1E293B;
+            margin-bottom: 8px;
+            line-height: 1.35;
         }
         .sig-space {
-            height: 30px;
+            height: 46px;
         }
         .sig-dots {
-            font-size: 11px;
+            font-size: 10.5px;
             color: #94A3B8;
-            margin-bottom: 6px;
-            letter-spacing: 1px;
+            margin: 2px 0 6px;
+            letter-spacing: 0.6px;
+            white-space: nowrap;
+            overflow: hidden;
         }
         .sig-name {
-            font-size: 11.5px;
+            font-size: 11px;
             font-weight: 600;
-            color: #1E293B;
-            margin-bottom: 4px;
+            color: #0F172A;
+            margin-bottom: 3px;
+            line-height: 1.4;
         }
         .sig-position {
             font-size: 10px;
             color: #64748B;
-            margin-bottom: 12px;
+            margin-bottom: 8px;
+            line-height: 1.35;
         }
         .sig-date {
-            font-size: 10px;
-            color: #94A3B8;
+            font-size: 9.8px;
+            color: #64748B;
+            white-space: nowrap;
         }
 
         /* Badges & Utility Colors */
         .text-center { text-align: center; }
         .text-right { text-align: right; }
-        .font-bold { font-weight: bold; }
+        .font-bold { font-weight: 700; }
         .text-plan { color: #D97706; }
         .text-amber { color: #D97706; }
         .text-actual { color: #742C81; }
-        .text-success { color: #10B981; }
-        .text-danger { color: #EF4444; }
+        .text-success { color: #059669; }
+        .text-danger { color: #DC2626; }
         .badge-status {
             display: inline-block;
             padding: 2px 8px;
-            border-radius: 4px;
-            font-size: 10.5px;
+            border-radius: 5px;
+            font-size: 10px;
             font-weight: 600;
             background: #EAE0F0;
             color: #742C81;
+            white-space: nowrap;
         }
         .badge-success {
             display: inline-block;
-            padding: 2px 6px;
+            padding: 2px 7px;
             border-radius: 4px;
             font-size: 9.5px;
             font-weight: 600;
             background: #D1FAE5;
             color: #065F46;
+            white-space: nowrap;
         }
         .badge-danger {
             display: inline-block;
-            padding: 2px 6px;
+            padding: 2px 7px;
             border-radius: 4px;
             font-size: 9.5px;
             font-weight: 600;
             background: #FEE2E2;
             color: #991B1B;
+            white-space: nowrap;
         }
         .badge-pending {
             display: inline-block;
-            padding: 2px 6px;
+            padding: 2px 7px;
             border-radius: 4px;
             font-size: 9.5px;
             font-weight: 600;
             background: #F1F5F9;
-            color: #64748B;
+            color: #475569;
+            white-space: nowrap;
         }
         .no-data-msg {
             color: #94A3B8;
             font-style: italic;
-            padding: 24px;
+            padding: 20px;
             text-align: center;
         }
 
         /* Footer */
         .report-footer {
-            margin-top: 24px;
-            padding-top: 10px;
-            border-top: 1px solid #E2E8F0;
+            margin-top: 18px;
+            padding-top: 9px;
+            border-top: 1px solid #CBD5E1;
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 12px;
             font-size: 9.5px;
-            color: #94A3B8;
+            color: #64748B;
+            line-height: 1.4;
+        }
+        .report-footer span:last-child {
+            white-space: nowrap;
+            flex-shrink: 0;
         }
 
         /* Print Media Queries */
@@ -1740,23 +1833,23 @@ window.buildReportPayload = function (selected) {
             }
             body {
                 padding-top: 0 !important;
-                background: white !important;
+                background: #FFFFFF !important;
             }
             .report-page-container {
                 max-width: 100% !important;
                 padding: 0 !important;
+                margin: 0 !important;
+                box-shadow: none !important;
+                border-radius: 0 !important;
             }
-            /* Let large sections flow naturally across pages */
             .print-section {
                 page-break-inside: auto;
                 break-inside: auto;
             }
-            /* Section headers should never be orphaned at page bottom */
             .print-section-header {
                 page-break-after: avoid !important;
                 break-after: avoid !important;
             }
-            /* Tables: allow page breaks between rows but not within a row */
             .wbs-table {
                 page-break-inside: auto;
             }
@@ -1771,53 +1864,24 @@ window.buildReportPayload = function (selected) {
                 page-break-inside: avoid;
                 break-inside: avoid;
             }
-            /* Info table: keep together since it's small */
-            .info-table {
-                page-break-inside: avoid;
-                break-inside: avoid;
+            .info-table,
+            .gallery-print-card,
+            .chart-box-print,
+            .gantt-box-print,
+            .print-kpi-ribbon,
+            .print-disb-kpi-grid,
+            .signatures-section,
+            .report-footer {
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
             }
-            /* Gallery: allow page breaks between task blocks */
             .gallery-print-task-block {
                 page-break-inside: auto;
                 break-inside: auto;
             }
-            /* Individual gallery cards should not break */
-            .gallery-print-card {
-                page-break-inside: avoid;
-                break-inside: avoid;
-            }
-            /* Gallery task header stays with its photos */
             .gallery-print-task-header {
                 page-break-after: avoid !important;
                 break-after: avoid !important;
-            }
-            /* Charts and images: keep together */
-            .chart-box-print {
-                page-break-inside: avoid;
-                break-inside: avoid;
-            }
-            .gantt-box-print {
-                page-break-inside: avoid;
-                break-inside: avoid;
-            }
-            /* KPI ribbons: keep together */
-            .print-kpi-ribbon {
-                page-break-inside: avoid;
-                break-inside: avoid;
-            }
-            .print-disb-kpi-grid {
-                page-break-inside: avoid;
-                break-inside: avoid;
-            }
-            /* Signatures section must stay together */
-            .signatures-section {
-                page-break-inside: avoid;
-                break-inside: avoid;
-            }
-            /* Footer stays at page bottom */
-            .report-footer {
-                page-break-inside: avoid;
-                break-inside: avoid;
             }
             .pdf-page-break-before {
                 page-break-before: always;
@@ -1826,16 +1890,16 @@ window.buildReportPayload = function (selected) {
         }
         @media screen {
             body {
-                padding-top: 60px;
-                background-color: #F1F5F9;
+                padding-top: 58px;
+                background-color: #E2E8F0;
             }
             .report-page-container {
-                background: white;
-                padding: 30px;
-                border-radius: 8px;
-                box-shadow: 0 4px 20px rgba(0,0,0,0.08);
-                margin-top: 20px;
-                margin-bottom: 30px;
+                background: #FFFFFF;
+                padding: 28px 30px;
+                border-radius: 10px;
+                box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+                margin-top: 18px;
+                margin-bottom: 28px;
             }
         }
     `;
