@@ -2270,6 +2270,7 @@ window.CLSDClosing = (function () {
   async function saveProjectStatus(projectId, statusKey) {
     const project = allProjects.find(p => p.id === projectId || p.wbs === projectId);
     if (!project) return;
+    const prevStatusText = project.status_text || 'อัตโนมัติตามงบ/พัสดุ';
     const isAuto = !statusKey || statusKey === 'AUTO';
     if (isAuto) {
       delete project.custom_status;
@@ -2277,6 +2278,16 @@ window.CLSDClosing = (function () {
     } else {
       project.custom_status = statusKey;
       project.status_text = STATUS_DEFINITIONS[statusKey]?.label || statusKey;
+    }
+    if (window.PCTSAuditLog && typeof window.PCTSAuditLog.record === 'function') {
+      window.PCTSAuditLog.record({
+        module: 'clsd',
+        action: 'update',
+        targetName: `${project.name || project.id} (${project.wbs || '-'})`,
+        summary: 'ปรับปรุงสถานะการดำเนินงานปิดงานบัญชี SAP (CLSD)',
+        beforeVal: prevStatusText,
+        afterVal: project.status_text || 'อัตโนมัติตามงบ/พัสดุ'
+      });
     }
     if (currentProject && (currentProject.id === project.id || currentProject.wbs === project.wbs)) {
       currentProject = project;

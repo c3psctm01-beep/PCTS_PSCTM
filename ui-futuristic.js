@@ -571,6 +571,47 @@
                     }
                 }
             });
+
+            items.push({
+                group: 'เมนูด่วน & การควบคุมระบบ',
+                icon: 'fa-solid fa-file-circle-plus',
+                tone: 'tone-amber',
+                title: 'เพิ่มรายการงานขออนุญาตก่อสร้างใหม่ (ผ่านเว็บตรง)',
+                sub: 'บันทึกสถานะขออนุญาต วันยื่น SLA และแนบไฟล์ PDF ขึ้น Supabase ทันที',
+                badge: 'Permits',
+                keywords: 'permit sla ขออนุญาต เพิ่ม ใบอนุญาต แนบไฟล์ pdf',
+                run: () => {
+                    if (window.switchToViewSection) window.switchToViewSection('psctm-dashboard-view');
+                    if (window.handlePsctmSubtabClick) window.handlePsctmSubtabClick('tab-permits');
+                    setTimeout(() => { if (window.PCTSPermitManager) window.PCTSPermitManager.openAddModal(); }, 180);
+                }
+            });
+
+            items.push({
+                group: 'เมนูด่วน & การควบคุมระบบ',
+                icon: 'fa-brands fa-line',
+                tone: 'tone-emerald',
+                title: 'ส่งสรุปรายงานประจำสัปดาห์เข้ากลุ่ม LINE (Weekly Digest)',
+                sub: 'รวบรวมความก้าวหน้าสายส่ง สถานี ขออนุญาต และ SAP CLSD ส่งเข้า LINE',
+                badge: 'LINE',
+                keywords: 'line weekly digest รายสัปดาห์ สรุป ส่งไลน์ แจ้งเตือน',
+                run: () => {
+                    if (window.PCTSWeeklyDigest) window.PCTSWeeklyDigest.openModal();
+                }
+            });
+
+            items.push({
+                group: 'เมนูด่วน & การควบคุมระบบ',
+                icon: 'fa-solid fa-clock-rotate-left',
+                tone: 'tone-purple',
+                title: 'ดูประวัติการแก้ไขข้อมูลระบบ (Audit Log)',
+                sub: 'ตรวจสอบบันทึกผู้แก้ไข ค่าเดิม → ค่าใหม่ และส่งออกไฟล์ CSV',
+                badge: 'Audit Log',
+                keywords: 'audit log history timeline ประวัติ การแก้ไข csv',
+                run: () => {
+                    if (window.PCTSAuditLog) window.PCTSAuditLog.openModal();
+                }
+            });
         }
 
         if (isAdmin) {

@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PEA Construction Tracking System (PCTS v8.36)</title>
+    <title>PEA Construction Tracking System (PCTS v8.37)</title>
     <script>
         (function() {
             var savedTheme = localStorage.getItem('pcts_theme');
@@ -53,6 +53,8 @@
     <link rel="stylesheet" href="employee-work.css?v=6">
     <!-- PEA Smart Grid Spatial Command Center UI (v8.6) -->
     <link rel="stylesheet" href="ui-futuristic.css?v=3">
+    <!-- PCTS Pro Operational & Executive Features CSS (v8.37) -->
+    <link rel="stylesheet" href="pcts-pro-features.css?v=1">
 </head>
 
 <body>
@@ -200,7 +202,7 @@
                     </button>
                 </div>
                 <div class="sidebar-version-tag">
-                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.36</span>
+                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.37</span>
                 </div>
             </div>
         </aside>
@@ -216,7 +218,7 @@
                     <div class="top-header-title">
                         <span class="header-bolt-pill"><i class="fa-solid fa-bolt"></i></span>
                         <span>PEA Construction Tracking System</span>
-                        <span class="top-header-badge">v8.36</span>
+                        <span class="top-header-badge">v8.37</span>
                         <span class="header-live-pill" title="เชื่อมต่อฐานข้อมูลเรียลไทม์"><span class="live-dot"></span> Online</span>
                         <span class="pcts-telemetry-pill" title="สัญญาณเวลาซิงค์ระบบสด (Live Telemetry)"><i class="fa-solid fa-satellite-dish"></i> <span id="pctsTelemetryClock">--:--:-- น.</span></span>
                     </div>
@@ -228,6 +230,12 @@
                         <i class="fa-solid fa-magnifying-glass"></i>
                         <span class="cmd-search-label">ค้นหาด่วน...</span>
                         <span class="cmd-search-kbd">Ctrl K</span>
+                    </button>
+
+                    <!-- Audit Log / Change Timeline Button (Admin & Editor Only) -->
+                    <button id="btnAuditLogHeader" type="button" class="header-action-btn role-editor" style="display: none;" onclick="if(window.PCTSAuditLog) window.PCTSAuditLog.openModal()" title="ดูประวัติการแก้ไขข้อมูลระบบ (Audit Log)">
+                        <i class="fa-solid fa-clock-rotate-left"></i>
+                        <span class="header-btn-text">ประวัติแก้ไข</span>
                     </button>
 
                     <!-- War-Room / Executive TV Presentation Mode -->
@@ -517,6 +525,20 @@
                 <small>รวม % สดจาก Editor + สถานะปิดงาน SAP</small>
               </span>
             </button>
+            <button type="button" class="export-dropdown-item role-editor" id="btnOpenWeeklyDigestLine" role="menuitem" style="display: none;" onclick="if(window.closePsctmExportMenu) window.closePsctmExportMenu(); if(window.PCTSWeeklyDigest) window.PCTSWeeklyDigest.openModal()">
+              <i class="fa-brands fa-line" style="color: #06c755; font-size: 16px;"></i>
+              <span>
+                <strong>ส่งสรุปรายสัปดาห์เข้า LINE</strong>
+                <small>สร้างข้อความสรุปผู้บริหารอัตโนมัติ (Weekly Digest)</small>
+              </span>
+            </button>
+            <button type="button" class="export-dropdown-item role-editor" id="btnOpenAuditLogMenu" role="menuitem" style="display: none;" onclick="if(window.closePsctmExportMenu) window.closePsctmExportMenu(); if(window.PCTSAuditLog) window.PCTSAuditLog.openModal()">
+              <i class="fa-solid fa-clock-rotate-left" style="color: #742C81;"></i>
+              <span>
+                <strong>ประวัติการแก้ไขข้อมูล (Audit Log)</strong>
+                <small>ตรวจสอบผู้แก้ไข ค่าเดิม → ค่าใหม่ และส่งออก CSV</small>
+              </span>
+            </button>
             <button type="button" class="export-dropdown-item" id="btnDownloadExcel" role="menuitem" style="display: none;" onclick="if(window.closePsctmExportMenu) window.closePsctmExportMenu()">
               <i class="fa-solid fa-clock-rotate-left" style="color: #64748b;"></i>
               <span>
@@ -624,6 +646,7 @@
             <div class="chart-title">
               <i data-lucide="bar-chart-3" style="width: 18px; height: 18px; color: var(--pea-purple);"></i>
               เปรียบเทียบผลงานความก้าวหน้าโครงการ (%)
+              <span class="pcts-chart-drill-hint">คลิกแท่งกราฟเพื่อเปิดโครงการ</span>
             </div>
             <div class="chart-actions">
               <button type="button" class="chart-toggle-btn active" id="btnFilterOverviewAll">ทั้งหมด</button>
@@ -642,6 +665,7 @@
             <div class="chart-title">
               <i data-lucide="pie-chart" style="width: 18px; height: 18px; color: var(--color-success);"></i>
               สัดส่วนสถานะโครงการภาพรวม
+              <span class="pcts-chart-drill-hint">คลิกเพื่อกรองตาราง</span>
             </div>
           </div>
           <div class="chart-canvas-wrapper" style="min-height: 380px;">
@@ -658,6 +682,7 @@
             <h2>งานที่อยู่ระหว่างดำเนินการก่อสร้างในปัจจุบัน (Active Works)</h2>
           </div>
         </div>
+        <div id="overviewDrillFilterBar"></div>
         <div class="table-responsive">
           <table class="modern-table">
             <thead>
@@ -891,6 +916,7 @@
             <div class="chart-title">
               <i data-lucide="pie-chart" style="width: 18px; height: 18px; color: var(--color-warning);"></i>
               <span id="permitsDonutChartTitleText">สัดส่วนสถานะการขออนุญาต (14 งาน)</span>
+              <span class="pcts-chart-drill-hint">คลิกเพื่อกรองตาราง</span>
             </div>
           </div>
           <div class="chart-canvas-wrapper" style="min-height: 290px;">
@@ -904,6 +930,7 @@
             <div class="chart-title">
               <i data-lucide="building" style="width: 18px; height: 18px; color: var(--pea-purple);"></i>
               การขออนุญาตแยกตามหน่วยงานเจ้าของพื้นที่
+              <span class="pcts-chart-drill-hint">คลิกเพื่อกรองหน่วยงาน</span>
             </div>
           </div>
           <div class="chart-canvas-wrapper" style="min-height: 290px;">
@@ -923,8 +950,14 @@
               <i data-lucide="search" style="width: 15px; height: 15px;"></i>
               <input type="search" class="search-input" id="searchPermitInput" name="pcts_permit_search" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" placeholder="ค้นหารายชื่องาน, หน่วยงาน...">
             </div>
+            <button type="button" id="btnAddPermitWeb" class="btn-primary role-editor" style="display: none; padding: 0.44rem 0.9rem; font-size: 0.8rem;" onclick="if(window.PCTSPermitManager) window.PCTSPermitManager.openAddModal()" title="เพิ่มรายการงานขออนุญาตก่อสร้างใหม่โดยตรงผ่านเว็บ">
+              <i class="fa-solid fa-plus"></i> เพิ่มงานขออนุญาต
+            </button>
           </div>
         </div>
+
+        <div id="permitSlaAlertBar"></div>
+        <div id="permitDrillFilterBar"></div>
 
         <!-- Filter pills -->
         <div class="filter-pills" id="permitFilterPills">
@@ -1176,6 +1209,9 @@
                                     <span id="galleryTotalCountBadge" class="status-badge" style="background: rgba(116, 44, 129, 0.1); color: var(--pea-purple); font-size: 11px;">
                                         0 รูปภาพ
                                     </span>
+                                    <button type="button" id="btnOpenProgressReplay" class="btn btn-secondary" style="padding: 6px 14px; font-size: 12px; border-radius: 8px; border-color: rgba(116, 44, 129, 0.35); color: var(--pea-purple); font-weight: 600;" onclick="if(window.PCTSProgressReplay) window.PCTSProgressReplay.open(window.currentProjectViewData, window.currentGalleryFilterTaskId || 'all')" title="เล่นสไลด์ไทม์ไลน์ความก้าวหน้าและเปรียบเทียบก่อน-หลัง">
+                                        <i class="fa-solid fa-film"></i> เล่นไทม์ไลน์ (Replay)
+                                    </button>
                                     <button class="btn role-editor" style="padding: 6px 14px; font-size: 12px; background: var(--pea-purple); color: white; border-radius: 8px;" onclick="openWorkReportModal()">
                                         <i class="fa-solid fa-file-pdf"></i> ออกรายงานผลงานตามช่วงวันที่
                                     </button>
@@ -5552,7 +5588,7 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=6"></script>
     <script src="realtime-sync.js?v=8"></script>
-    <script src="pwa-setup.js?v=34"></script>
+    <script src="pwa-setup.js?v=35"></script>
     <script src="contract-eot.js?v=9"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
     <script src="tower-matrix.js?v=12"></script>
@@ -5572,19 +5608,21 @@
     <script src="psctm-validator.js?v=3"></script>
     <script src="psctm-parser.js?v=5"></script>
     <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
-    <script src="psctm-dashboard.js?v=35"></script>
+    <script src="psctm-dashboard.js?v=36"></script>
+    <!-- PCTS Pro Operational & Executive Features Engine (v8.37) -->
+    <script src="pcts-pro-features.js?v=1"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=54"></script>
+    <script src="app.js?v=55"></script>
     <script src="pdf-report.js?v=10"></script>
     <script src="admin-users.js?v=3"></script>
     <script src="disbursement.js?v=4"></script>
     <script src="ai-chat.js?v=4"></script>
     <script src="work-report.js?v=9"></script>
-    <script src="clsd-closing.js?v=11"></script>
+    <script src="clsd-closing.js?v=12"></script>
     <script src="employee-work.js?v=10"></script>
     <script src="mobile-nav.js?v=5"></script>
-    <script src="ui-futuristic.js?v=2"></script>
+    <script src="ui-futuristic.js?v=3"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {
             window.addEventListener('load', () => {

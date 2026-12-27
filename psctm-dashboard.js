@@ -18,8 +18,11 @@
     ganttViewMode: 'consolidated',
     selectedYear: String(new Date().getFullYear() + 543),
     overviewChartFilter: 'all',
+    overviewDrillFilter: 'all',
     transChartMode: 'cumulative',
     permitFilter: 'all',
+    permitDrillAuthority: '',
+    permitSlaOnly: false,
     disbUnit: 'mb',
     charts: {
       overviewProgress: null,
@@ -1567,6 +1570,16 @@
         document.getElementById('networkUpdateBanner').style.display = 'none';
         renderAll();
 
+        if (window.PCTSAuditLog && typeof window.PCTSAuditLog.record === 'function') {
+          window.PCTSAuditLog.record({
+            module: 'excel',
+            action: 'upload',
+            targetName: file.name,
+            summary: `อัปโหลดไฟล์ Excel แดชบอร์ด (${(parsedData.transmissionLines || []).length} สายส่ง, ${(parsedData.substationsDetail || []).length} สถานี, ${(parsedData.permits || []).length} ขออนุญาต)`,
+            afterVal: (saveResult && saveResult.supabaseSaved) ? 'ซิงค์ Supabase Cloud สำเร็จ' : 'บันทึกข้อมูลในเครื่อง'
+          });
+        }
+
         const serverMode = window.DashboardStorage ? await window.DashboardStorage.isServerMode() : false;
         await renderUploadHistory(serverMode);
 
@@ -2785,22 +2798,60 @@
     }).join('') + `</ul>`;
   }
 
-  // Tab 1: Overview
-  function renderOverviewTab() {
+  function scrollToDrillTarget(selector) {
+    const el = document.querySelector(selector);
+    if (!el) return;
+    try {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (_) {
+      el.scrollIntoView();
+    }
+    el.style.transition = 'box-shadow 0.35s ease';
+    const prevShadow = el.style.boxShadow;
+    el.style.boxShadow = '0 0 0 3px rgba(116, 44, 129, 0.35), 0 12px 30px rgba(116, 44, 129, 0.14)';
+    setTimeout(() => { el.style.boxShadow = prevShadow; }, 1400);
+  }
+
+  function renderOverviewTableOnly() {
     const d = appState.data;
+    if (!d) return;
     const activeData = getActiveDataset() || d;
     const transList = activeData.activeTrans || d.transmissionLines || [];
     const subList = activeData.activeSubs || d.substationsDetail || [];
 
-    // Active Table
     const tableBody = document.getElementById('overviewActiveTableBody');
     if (!tableBody) return;
+
+    const drill = appState.overviewDrillFilter || 'all';
+    const drillBar = document.getElementById('overviewDrillFilterBar');
+    if (drillBar) {
+      if (drill !== 'all') {
+        const lbl = drill === 'completed' ? 'โครงการแล้วเสร็จ (100%)' : 'โครงการอยู่ระหว่างก่อสร้าง (< 100%)';
+        drillBar.innerHTML = `
+          <div class="pcts-drill-banner">
+            <span class="pcts-drill-chip"><i class="fa-solid fa-filter"></i> กรองจากกราฟ: ${lbl}</span>
+            <button type="button" class="pcts-drill-reset-btn" onclick="window.clearOverviewDrillFilter()">
+              <i class="fa-solid fa-xmark"></i> แสดงทั้งหมด
+            </button>
+          </div>
+        `;
+      } else {
+        drillBar.innerHTML = '';
+      }
+    }
+
+    const matchDrill = (prog) => {
+      if (drill === 'completed') return prog >= 100;
+      if (drill === 'active') return prog < 100;
+      return true;
+    };
 
     let rowsHtml = '';
 
     // Add active transmission lines
     transList.forEach(item => {
       const prog = Number(item.displayProgress ?? item.totalProgress) || 0;
+      if (!matchDrill(prog)) return;
       const progLabel = formatItemProgressLabel(item, prog);
       const isComplete = prog >= 100;
       rowsHtml += `
@@ -2822,6 +2873,7 @@
     // Add active substations
     subList.forEach(item => {
       const prog = Number(item.displayProgress ?? item.progress) || 0;
+      if (!matchDrill(prog)) return;
       const progLabel = formatItemProgressLabel(item, prog);
       const isComplete = prog >= 100;
       rowsHtml += `
@@ -2840,9 +2892,18 @@
       `;
     });
 
-    tableBody.innerHTML = rowsHtml || '<tr><td colspan="5" style="text-align: center; padding: 25px; color: var(--text-muted);">ไม่มีรายการงานที่อยู่ระหว่างดำเนินการในปีนี้</td></tr>';
-    lucide.createIcons({ root: tableBody });
+    tableBody.innerHTML = rowsHtml || '<tr><td colspan="5" style="text-align: center; padding: 25px; color: var(--text-muted);">ไม่มีรายการงานตามเงื่อนไขที่เลือก</td></tr>';
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons({ root: tableBody });
+  }
 
+  window.clearOverviewDrillFilter = function () {
+    appState.overviewDrillFilter = 'all';
+    renderOverviewTableOnly();
+  };
+
+  // Tab 1: Overview
+  function renderOverviewTab() {
+    renderOverviewTableOnly();
     renderOverviewCharts();
   }
 
@@ -2953,6 +3014,17 @@
           responsive: true,
           maintainAspectRatio: false,
           indexAxis: 'y',
+          onHover: function(evt, elements) {
+            if (evt?.native?.target) evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+          },
+          onClick: function(evt, elements) {
+            if (!elements || !elements.length) return;
+            const it = items[elements[0].index];
+            if (it && window.openPsctmItemProjectDetail) {
+              const kind = it.category === 'สายส่ง 115 kV' ? 'transmission' : 'substation';
+              window.openPsctmItemProjectDetail(it.fullName, kind);
+            }
+          },
           layout: {
             padding: { left: 10, right: 30, top: 4, bottom: 4 }
           },
@@ -2964,6 +3036,9 @@
                   const it = items[c.dataIndex];
                   const stText = it.progress >= 100 ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง';
                   return ` [${it.category}] ความก้าวหน้า: ${it.progressLabel} (${stText})`;
+                },
+                afterLabel: function() {
+                  return ' 👆 คลิกเพื่อเปิดรายละเอียดโครงการ';
                 }
               }
             }
@@ -3030,6 +3105,16 @@
           responsive: true,
           maintainAspectRatio: false,
           cutout: '72%',
+          onHover: function(evt, elements) {
+            if (evt?.native?.target) evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+          },
+          onClick: function(evt, elements) {
+            if (!elements || !elements.length) return;
+            const targetFilter = elements[0].index === 0 ? 'completed' : 'active';
+            appState.overviewDrillFilter = (appState.overviewDrillFilter === targetFilter) ? 'all' : targetFilter;
+            renderOverviewTableOnly();
+            scrollToDrillTarget('#tab-overview .dashboard-card');
+          },
           plugins: {
             donutCenter: {
               text: `${avgProgress}%`,
@@ -3053,6 +3138,9 @@
                   const val = c.raw;
                   const pct = totalCount > 0 ? ((val / totalCount) * 100).toFixed(1) : 0;
                   return ` จำนวน ${val} งาน (${pct}%)`;
+                },
+                afterLabel: function() {
+                  return ' 👆 คลิกเพื่อกรองตารางด้านล่าง';
                 }
               }
             }
@@ -3241,6 +3329,16 @@
           responsive: true,
           maintainAspectRatio: false,
           indexAxis: 'y',
+          onHover: function(evt, elements) {
+            if (evt?.native?.target) evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+          },
+          onClick: function(evt, elements) {
+            if (!elements || !elements.length) return;
+            const item = transList[elements[0].index];
+            if (item && window.openPsctmItemProjectDetail) {
+              window.openPsctmItemProjectDetail(item.name, 'transmission');
+            }
+          },
           layout: {
             padding: { left: 4, right: 16, top: 4, bottom: 4 }
           },
@@ -3267,6 +3365,9 @@
                     ` ผลงานสะสม: ${pTxt}% (${stText})`,
                     ` ระยะทางสายส่ง: ${kmData[idx].toFixed(2)} วงจร-กม.`
                   ];
+                },
+                afterLabel: function() {
+                  return ' 👆 คลิกเพื่อเปิดรายละเอียดสายส่ง';
                 }
               }
             }
@@ -3647,6 +3748,14 @@
           responsive: true,
           maintainAspectRatio: false,
           cutout: '72%',
+          onHover: function(evt, elements) {
+            if (evt?.native?.target) evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+          },
+          onClick: function(evt, elements) {
+            if (!elements || !elements.length) return;
+            const stMap = ['completed', 'inProgress', 'procuring'];
+            if (window.openStationModal) window.openStationModal('all', stMap[elements[0].index] || 'all');
+          },
           plugins: {
             donutCenter: {
               text: `${total} สถานี`,
@@ -3670,6 +3779,9 @@
                   const val = c.raw;
                   const pct = ((val / total) * 100).toFixed(1);
                   return ` จำนวน ${val} แห่ง (${pct}%)`;
+                },
+                afterLabel: function() {
+                  return ' 👆 คลิกเพื่อดูรายชื่อสถานีไฟฟ้า';
                 }
               }
             }
@@ -3725,6 +3837,18 @@
           responsive: true,
           maintainAspectRatio: false,
           indexAxis: 'y',
+          onHover: function(evt, elements) {
+            if (evt?.native?.target) evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+          },
+          onClick: function(evt, elements) {
+            if (!elements || !elements.length) return;
+            const progItem = programs[elements[0].index];
+            const stMap = ['completed', 'inProgress', 'procuring'];
+            const stKey = stMap[elements[0].datasetIndex] || 'all';
+            if (progItem && window.openStationModal) {
+              window.openStationModal(progItem.name, stKey);
+            }
+          },
           plugins: {
             legend: {
               position: 'top',
@@ -3734,6 +3858,9 @@
               callbacks: {
                 label: function(c) {
                   return ` ${c.dataset.label}: ${c.raw} แห่ง`;
+                },
+                afterLabel: function() {
+                  return ' 👆 คลิกเพื่อเปิดรายชื่อสถานีในแผนงานนี้';
                 }
               }
             }
@@ -3788,6 +3915,16 @@
           responsive: true,
           maintainAspectRatio: false,
           indexAxis: 'y',
+          onHover: function(evt, elements) {
+            if (evt?.native?.target) evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+          },
+          onClick: function(evt, elements) {
+            if (!elements || !elements.length) return;
+            const s = subList[elements[0].index];
+            if (s && window.openPsctmItemProjectDetail) {
+              window.openPsctmItemProjectDetail(s.name, 'substation');
+            }
+          },
           layout: {
             padding: { left: 10, right: 30, top: 4, bottom: 4 }
           },
@@ -3800,6 +3937,9 @@
                   const lbl = formattedLabels[c.dataIndex] || `${c.raw}%`;
                   const stText = Number(c.raw) >= 100 ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง';
                   return ` ความก้าวหน้า: ${lbl} (${stText}) | ผู้รับจ้าง: ${s.contractor || '-'}`;
+                },
+                afterLabel: function() {
+                  return ' 👆 คลิกเพื่อเปิดรายละเอียดสถานีไฟฟ้า';
                 }
               }
             }
@@ -4654,6 +4794,84 @@
       if (searchInput) searchInput.addEventListener('input', () => appState._filterPermits && appState._filterPermits());
     }
 
+    function renderPermitSlaAndDrillBars() {
+      // SLA Alert Summary Bar (shows when any pending/revising permit has waited >= 30 days)
+      const slaBar = document.getElementById('permitSlaAlertBar');
+      if (slaBar) {
+        let overdueCount = 0;
+        let warnCount = 0;
+        if (window.PCTSPermitManager && typeof window.PCTSPermitManager.computeSLA === 'function') {
+          permitList.forEach(p => {
+            const sla = window.PCTSPermitManager.computeSLA(p);
+            if (!sla) return;
+            if (sla.days > 45) overdueCount++;
+            else if (sla.days >= 30) warnCount++;
+          });
+        }
+        const totalAlert = overdueCount + warnCount;
+        if (totalAlert > 0) {
+          const msg = overdueCount > 0
+            ? `พบงานขออนุญาตค้างพิจารณานานเกิน SLA (>45 วัน) ${overdueCount} งาน${warnCount > 0 ? ` และใกล้ครบ SLA (30–45 วัน) ${warnCount} งาน` : ''}`
+            : `พบงานขออนุญาตใกล้ครบกำหนด SLA (รอผล 30–45 วัน) จำนวน ${warnCount} งาน`;
+          slaBar.innerHTML = `
+            <div class="permit-sla-alert-bar">
+              <span><i class="fa-solid fa-triangle-exclamation"></i> ${msg}</span>
+              <button type="button" class="pcts-drill-reset-btn" style="border-color:rgba(220,38,38,0.35);color:#b91c1c;" onclick="window.togglePermitSlaFilter()">
+                ${appState.permitSlaOnly ? '<i class="fa-solid fa-xmark"></i> แสดงทุกรายการ' : '<i class="fa-solid fa-filter"></i> ดูเฉพาะงานค้าง SLA'}
+              </button>
+            </div>
+          `;
+        } else {
+          slaBar.innerHTML = '';
+        }
+      }
+
+      // Chart Drill-Down Active Indicator Bar
+      const drillBar = document.getElementById('permitDrillFilterBar');
+      if (drillBar) {
+        const chips = [];
+        if (appState.permitDrillAuthority) {
+          chips.push(`<span class="pcts-drill-chip"><i class="fa-solid fa-building"></i> หน่วยงาน: ${escapeHtml(appState.permitDrillAuthority)}</span>`);
+        }
+        if (appState.permitSlaOnly) {
+          chips.push(`<span class="pcts-drill-chip" style="background:rgba(220,38,38,0.1);color:#b91c1c;"><i class="fa-regular fa-hourglass-half"></i> เฉพาะงานค้าง SLA (≥ 30 วัน)</span>`);
+        }
+        if (chips.length > 0) {
+          drillBar.innerHTML = `
+            <div class="pcts-drill-banner">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">${chips.join('')}</div>
+              <button type="button" class="pcts-drill-reset-btn" onclick="window.clearPermitDrillFilter()">
+                <i class="fa-solid fa-xmark"></i> ล้างตัวกรอง
+              </button>
+            </div>
+          `;
+        } else {
+          drillBar.innerHTML = '';
+        }
+      }
+    }
+
+    window.clearPermitDrillFilter = function () {
+      appState.permitFilter = 'all';
+      appState.permitDrillAuthority = '';
+      appState.permitSlaOnly = false;
+      if (searchInput) {
+        searchInput.value = '';
+        searchInput.dataset.userTyped = '0';
+      }
+      if (pillsContainer) {
+        pillsContainer.querySelectorAll('.filter-pill').forEach(p => {
+          p.classList.toggle('active', (p.getAttribute('data-filter') || 'all') === 'all');
+        });
+      }
+      if (appState._filterPermits) appState._filterPermits();
+    };
+
+    window.togglePermitSlaFilter = function () {
+      appState.permitSlaOnly = !appState.permitSlaOnly;
+      if (appState._filterPermits) appState._filterPermits();
+    };
+
     function filterPermits() {
       // Never allow browser password-manager autofill (e.g. saved login email) to silently filter out all permit rows
       if (searchInput && searchInput.value && searchInput.dataset.userTyped !== '1') {
@@ -4664,7 +4882,9 @@
         }
       }
       const searchVal = searchInput ? searchInput.value.toLowerCase().trim() : '';
+      if (!searchVal && appState.permitDrillAuthority) appState.permitDrillAuthority = '';
       const filter = appState.permitFilter || 'all';
+      renderPermitSlaAndDrillBars();
 
       const filtered = permitList.filter(item => {
         if (!item) return false;
@@ -4681,6 +4901,11 @@
         else if (filter === 'pending') matchesPill = item.statusGroup === 'pending';
         else if (filter === 'revising') matchesPill = item.statusGroup === 'revising';
 
+        if (appState.permitSlaOnly) {
+          const sla = window.PCTSPermitManager ? window.PCTSPermitManager.computeSLA(item) : null;
+          if (!sla || sla.days < 30) return false;
+        }
+
         const matchesSearch = !searchVal ||
           pName.toLowerCase().includes(searchVal) ||
           pDetail.toLowerCase().includes(searchVal) ||
@@ -4690,10 +4915,18 @@
         return matchesPill && matchesSearch;
       });
 
+      const masterPermits = Array.isArray(d.permits) ? d.permits : [];
       tableBody.innerHTML = filtered.length > 0 ? filtered.map((item, idx) => {
         const wt = String(item.workType || '-');
         const badgeClass = item.statusGroup === 'approved' ? 'approved' : item.statusGroup === 'revising' ? 'revising' : 'pending';
         const statusIcon = item.statusGroup === 'approved' ? 'check-circle-2' : item.statusGroup === 'revising' ? 'alert-circle' : 'clock';
+        let rawIdx = masterPermits.indexOf(item);
+        if (rawIdx < 0) {
+          rawIdx = masterPermits.findIndex(m => m && m.projectName === item.projectName && m.permitDetail === item.permitDetail && m.authority === item.authority);
+        }
+        const metaRowHtml = (window.PCTSPermitManager && typeof window.PCTSPermitManager.renderMetaRowHtml === 'function')
+          ? window.PCTSPermitManager.renderMetaRowHtml(item, rawIdx)
+          : '';
         return `
           <tr>
             <td class="cell-num font-bold" data-label="ที่" style="text-align:center;">${item.no || (idx + 1)}</td>
@@ -4704,6 +4937,7 @@
             <td class="cell-multiline permit-status-cell" data-label="สถานะการขออนุญาต">
               <span class="badge-status ${badgeClass}" style="margin-bottom:0.35rem;display:inline-flex;align-items:center;gap:4px;"><i data-lucide="${statusIcon}" style="width:12px;height:12px;"></i> ${escapeHtml(item.statusLabel || '-')}</span>
               <div style="line-height:1.5;">${formatTableRemarks(item.statusText)}</div>
+              ${metaRowHtml}
             </td>
           </tr>
         `;
@@ -4765,6 +4999,23 @@
           responsive: true,
           maintainAspectRatio: false,
           cutout: '72%',
+          onHover: function(evt, elements) {
+            if (evt?.native?.target) evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+          },
+          onClick: function(evt, elements) {
+            if (!elements || !elements.length) return;
+            const map = ['approved', 'pending', 'revising'];
+            const nextFilter = map[elements[0].index] || 'all';
+            appState.permitFilter = (appState.permitFilter === nextFilter) ? 'all' : nextFilter;
+            const pillsWrap = document.getElementById('permitFilterPills');
+            if (pillsWrap) {
+              pillsWrap.querySelectorAll('.filter-pill').forEach(p => {
+                p.classList.toggle('active', (p.getAttribute('data-filter') || 'all') === appState.permitFilter);
+              });
+            }
+            if (appState._filterPermits) appState._filterPermits();
+            scrollToDrillTarget('#tab-permits .dashboard-card');
+          },
           plugins: {
             donutCenter: {
               text: `${totalAll} งาน`,
@@ -4788,6 +5039,9 @@
                   const val = c.raw;
                   const pct = totalAll > 0 ? ((val / totalAll) * 100).toFixed(1) : 0;
                   return ` จำนวน ${val} งาน (${pct}%)`;
+                },
+                afterLabel: function() {
+                  return ' 👆 คลิกเพื่อกรองตารางด้านล่าง';
                 }
               }
             }
@@ -4853,6 +5107,28 @@
           responsive: true,
           maintainAspectRatio: false,
           indexAxis: 'y',
+          onHover: function(evt, elements) {
+            if (evt?.native?.target) evt.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+          },
+          onClick: function(evt, elements) {
+            if (!elements || !elements.length) return;
+            const authName = sortedAuths[elements[0].index];
+            if (!authName) return;
+            const inp = document.getElementById('searchPermitInput');
+            if (appState.permitDrillAuthority === authName) {
+              appState.permitDrillAuthority = '';
+              if (inp) { inp.value = ''; inp.dataset.userTyped = '0'; }
+            } else {
+              appState.permitDrillAuthority = authName;
+              if (inp) {
+                inp.removeAttribute('readonly');
+                inp.dataset.userTyped = '1';
+                inp.value = authName;
+              }
+            }
+            if (appState._filterPermits) appState._filterPermits();
+            scrollToDrillTarget('#tab-permits .dashboard-card');
+          },
           plugins: {
             legend: {
               position: 'top',
@@ -4862,6 +5138,9 @@
               callbacks: {
                 label: function(c) {
                   return ` ${c.dataset.label}: ${c.raw} งาน`;
+                },
+                afterLabel: function() {
+                  return ' 👆 คลิกเพื่อกรองรายการของหน่วยงานนี้';
                 }
               }
             }

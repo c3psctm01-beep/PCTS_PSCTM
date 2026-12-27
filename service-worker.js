@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pcts-pea-v8.36-cache';
+const CACHE_NAME = 'pcts-pea-v8.37-cache';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const STATIC_ASSETS = [
   './clsd-closing.css',
   './employee-work.css',
   './ui-futuristic.css',
+  './pcts-pro-features.css',
   './lazy-libs.js',
   './charts-3d.js',
   './thai-date.js',
@@ -45,6 +46,7 @@ const STATIC_ASSETS = [
   './psctm-validator.js',
   './psctm-parser.js',
   './psctm-dashboard.js',
+  './pcts-pro-features.js',
   './mascot.jpg',
   './manifest.json'
 ];

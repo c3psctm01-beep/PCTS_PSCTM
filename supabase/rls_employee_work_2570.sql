@@ -119,7 +119,7 @@ ON public.dashboard_data FOR SELECT
 USING (
   CASE
     WHEN id LIKE 'empw_rep_%' THEN public.can_access_empw_shard(id)
-    WHEN id IN ('empw_meta_v1', 'pcts_line_config_v1') THEN public.get_current_user_role() IN ('admin', 'editor')
+    WHEN id IN ('empw_meta_v1', 'pcts_line_config_v1', 'pcts_audit_log_v1') THEN public.get_current_user_role() IN ('admin', 'editor')
     ELSE TRUE
   END
 );
@@ -131,7 +131,7 @@ TO authenticated
 WITH CHECK (
   CASE
     WHEN id LIKE 'empw_rep_%' THEN public.can_access_empw_shard(id)
-    WHEN id IN ('empw_meta_v1', 'pcts_line_config_v1', 'latest') THEN public.get_current_user_role() IN ('admin', 'editor')
+    WHEN id IN ('empw_meta_v1', 'pcts_line_config_v1', 'pcts_audit_log_v1', 'latest') THEN public.get_current_user_role() IN ('admin', 'editor')
     ELSE public.get_current_user_role() = 'admin'
   END
 );
@@ -143,14 +143,14 @@ TO authenticated
 USING (
   CASE
     WHEN id LIKE 'empw_rep_%' THEN public.can_access_empw_shard(id)
-    WHEN id IN ('empw_meta_v1', 'pcts_line_config_v1', 'latest') THEN public.get_current_user_role() IN ('admin', 'editor')
+    WHEN id IN ('empw_meta_v1', 'pcts_line_config_v1', 'pcts_audit_log_v1', 'latest') THEN public.get_current_user_role() IN ('admin', 'editor')
     ELSE public.get_current_user_role() = 'admin'
   END
 )
 WITH CHECK (
   CASE
     WHEN id LIKE 'empw_rep_%' THEN public.can_access_empw_shard(id)
-    WHEN id IN ('empw_meta_v1', 'pcts_line_config_v1', 'latest') THEN public.get_current_user_role() IN ('admin', 'editor')
+    WHEN id IN ('empw_meta_v1', 'pcts_line_config_v1', 'pcts_audit_log_v1', 'latest') THEN public.get_current_user_role() IN ('admin', 'editor')
     ELSE public.get_current_user_role() = 'admin'
   END
 );

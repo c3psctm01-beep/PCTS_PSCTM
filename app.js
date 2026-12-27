@@ -1145,8 +1145,26 @@ window.saveProjects = async function (projectId = null) {
         if (err) throw err;
         window._pctsLastSaveError = '';
         const savedNowIso = new Date().toISOString();
+        if (!window._pctsAuditPrevState) window._pctsAuditPrevState = {};
         targetProjects.forEach(p => {
             p.updatedAt = savedNowIso;
+            try {
+                if (window.PCTSAuditLog && typeof window.PCTSAuditLog.record === 'function') {
+                    const prog = calculateProjectProgress(p);
+                    const nextPct = `${(Number(prog?.actual) || 0).toFixed(2)}%`;
+                    const prev = window._pctsAuditPrevState[p.id];
+                    const nextSummary = `บันทึกอัปเดตข้อมูลโครงการ/แผนงาน WBS (สถานะ: ${p.status || '-'}, รูปภาพ: ${(p.gallery || []).length} รูป)`;
+                    window.PCTSAuditLog.record({
+                        module: 'project',
+                        action: prev ? 'update' : 'save',
+                        targetName: p.name || `โครงการ #${p.id}`,
+                        summary: nextSummary,
+                        beforeVal: prev ? prev.pct : '',
+                        afterVal: nextPct
+                    });
+                    window._pctsAuditPrevState[p.id] = { pct: nextPct, status: p.status || '' };
+                }
+            } catch (_) { }
             window.captureProjectSyncSnapshot(p);
         });
         if (typeof window.syncPsctmWithLiveProjects === 'function') {
@@ -2048,9 +2066,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }
 
-        // Synchronize PSCTM Dashboard Excel upload button based on role
+        // Synchronize PSCTM Dashboard Excel upload button & Permits edit buttons based on role
         if (typeof window.psctmUpdateUploadRole === 'function') {
             window.psctmUpdateUploadRole();
+        }
+        if (window.psctmDashboard && typeof window.psctmDashboard.getState === 'function') {
+            const ps = window.psctmDashboard.getState();
+            if (ps && ps.data && typeof ps._filterPermits === 'function') {
+                ps._filterPermits();
+            }
         }
         // Synchronize CLSD SAP PDF upload buttons based on role (Admin & Editor only)
         if (typeof window.clsdUpdateUploadRole === 'function') {
