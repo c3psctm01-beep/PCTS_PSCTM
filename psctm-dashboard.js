@@ -691,10 +691,12 @@
               });
 
               const thaiMonthsOrder = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+              const transYrCtx = getTransmissionYearContext(appState.selectedYear, transList);
               const transRowsHtml = transList.map(item => {
                 const prog = Number(item.displayProgress ?? item.totalProgress) || 0;
                 const progLbl = formatItemProgressLabel(item, prog);
-                const monthlySource = (appState.selectedYear && item[`monthly${appState.selectedYear}`]) ? item[`monthly${appState.selectedYear}`] : (item.monthly2569 || {});
+                const monthlySource = getMonthlyDataForYear(item, appState.selectedYear);
+                const carryOverProg = getCarryOverProgressForYear(item, appState.selectedYear);
                 const mText = Object.entries(monthlySource)
                   .filter(([, v]) => Number(v) > 0)
                   .sort(([a], [b]) => thaiMonthsOrder.indexOf(a) - thaiMonthsOrder.indexOf(b))
@@ -707,7 +709,7 @@
                     <td><strong>${escapeHtml(item.name)}</strong></td>
                     <td style="text-align:right; font-weight:700;">${formatKm(item.circuitKm)}</td>
                     <td style="text-align:center;">${escapeHtml(item.builder || '-')}</td>
-                    <td style="text-align:right; font-weight:700;">${escapeHtml(String(item.progress2568 ?? 0))}%</td>
+                    <td style="text-align:right; font-weight:700;">${escapeHtml(String(carryOverProg))}%</td>
                     <td>${escapeHtml(mText)}</td>
                     <td>${pdfProgressBadge(prog, progLbl)}</td>
                     <td>${cleanMultiline(item.remarks)}</td>
@@ -739,8 +741,8 @@
                           <th>ชื่องานก่อสร้าง สายส่ง 115 kV</th>
                           <th>วงจร-กม.</th>
                           <th>ผู้ก่อสร้าง</th>
-                          <th>สะสมปี 68</th>
-                          <th>ผลงานรายเดือน</th>
+                          <th>${transYrCtx.mode === 'all' ? 'สะสมปีก่อน' : `สะสมปี ${transYrCtx.shortPrevYr}`}</th>
+                          <th>${transYrCtx.mode === 'all' ? 'ผลงานรายเดือนล่าสุด' : `ผลงานปี ${transYrCtx.shortYr} รายเดือน`}</th>
                           <th>ผลงานสะสมปัจจุบัน</th>
                           <th>หมายเหตุ / รายละเอียดหน้างาน</th>
                         </tr>
@@ -1549,8 +1551,113 @@
   }
 
   // ------------------------------------------------------------------
-  // Year Filtering Logic & Options Population
+  // Year Filtering & Dynamic Multi-Year Helpers (2568 / 2569 / 2570+)
   // ------------------------------------------------------------------
+  function getTransmissionYearContext(selectedYear, transList) {
+    const currentYear = new Date().getFullYear() + 543;
+    if (selectedYear && selectedYear !== 'all') {
+      const yr = parseInt(selectedYear, 10);
+      if (!isNaN(yr)) {
+        return {
+          mode: 'year',
+          year: yr,
+          prevYear: yr - 1,
+          shortYr: String(yr % 100).padStart(2, '0'),
+          shortPrevYr: String((yr - 1) % 100).padStart(2, '0')
+        };
+      }
+    }
+    let latestYr = 0;
+    (transList || []).forEach(item => {
+      if (!item) return;
+      if (item.reportYear && Number(item.reportYear) > latestYr) latestYr = Number(item.reportYear);
+      Object.keys(item).forEach(k => {
+        const m = k.match(/^monthly(25\d{2})$/);
+        if (m && item[k] && Object.values(item[k]).some(v => Number(v) > 0)) {
+          const y = parseInt(m[1], 10);
+          if (y > latestYr) latestYr = y;
+        }
+      });
+    });
+    const yr = latestYr || currentYear;
+    return {
+      mode: 'all',
+      year: yr,
+      prevYear: yr - 1,
+      shortYr: String(yr % 100).padStart(2, '0'),
+      shortPrevYr: String((yr - 1) % 100).padStart(2, '0')
+    };
+  }
+
+  function getMonthlyDataForYear(item, selectedYear) {
+    if (!item) return {};
+    if (selectedYear && selectedYear !== 'all') {
+      const key = `monthly${selectedYear}`;
+      // Return only the exact selected year's monthly data (never bleed 2569 monthly data into 2570+)
+      return (item[key] && typeof item[key] === 'object') ? item[key] : {};
+    }
+    const monthlyKeys = Object.keys(item)
+      .filter(k => /^monthly25\d{2}$/.test(k) && item[k] && typeof item[k] === 'object')
+      .sort((a, b) => parseInt(b.replace('monthly', ''), 10) - parseInt(a.replace('monthly', ''), 10));
+    for (const k of monthlyKeys) {
+      if (Object.values(item[k]).some(v => Number(v) > 0)) return item[k];
+    }
+    return monthlyKeys.length > 0 ? item[monthlyKeys[0]] : {};
+  }
+
+  function getCarryOverProgressForYear(item, selectedYear) {
+    if (!item) return 0;
+    if (!selectedYear || selectedYear === 'all') {
+      if (item.prevYear && item[`progress${item.prevYear}`] !== undefined) {
+        return Number(item[`progress${item.prevYear}`]) || 0;
+      }
+      const progKeys = Object.keys(item)
+        .filter(k => /^progress25\d{2}$/.test(k))
+        .sort((a, b) => parseInt(a.replace('progress', ''), 10) - parseInt(b.replace('progress', ''), 10));
+      if (progKeys.length > 0) return Number(item[progKeys[0]]) || 0;
+      return Number(item.progress2568) || 0;
+    }
+
+    const yr = parseInt(selectedYear, 10);
+    if (isNaN(yr)) return Number(item.progress2568) || 0;
+    const prevYr = yr - 1;
+
+    // 1. Explicit previous-year carry-over field (e.g. progress2569 when viewing 2570, progress2568 when viewing 2569)
+    if (item[`progress${prevYr}`] !== undefined && item[`progress${prevYr}`] !== null) {
+      return Number(item[`progress${prevYr}`]) || 0;
+    }
+
+    // 2. Compute end-of-previous-year cumulative carry-over when viewing a newer year (e.g. 2570) before its Excel is uploaded
+    const monthlyCurr = item[`monthly${yr}`];
+    const hasCurrMonthly = monthlyCurr && Object.values(monthlyCurr).some(v => Number(v) > 0);
+    const monthlyPrev = item[`monthly${prevYr}`];
+    if (monthlyPrev && typeof monthlyPrev === 'object') {
+      const basePrev = getCarryOverProgressForYear(item, String(prevYr));
+      const sumPrev = Object.values(monthlyPrev).reduce((acc, v) => acc + (Number(v) || 0), 0);
+      const computed = Math.min(100, Math.round((basePrev + sumPrev) * 100) / 100);
+      if (!hasCurrMonthly) {
+        const curTotal = Number(item.displayProgress ?? item.totalProgress) || 0;
+        if (curTotal > computed) return Math.min(100, Math.round(curTotal * 100) / 100);
+      }
+      return computed;
+    }
+
+    // 3. Carry over latest total progress for years beyond the item's recorded reportYear
+    if (!hasCurrMonthly && yr > (Number(item.reportYear) || 2569)) {
+      const curTotal = Number(item.displayProgress ?? item.totalProgress) || 0;
+      return Math.min(100, Math.round(curTotal * 100) / 100);
+    }
+
+    return 0;
+  }
+
+  function getActiveGanttYearLabel() {
+    if (appState.selectedYear && appState.selectedYear !== 'all') {
+      return `ปี ${appState.selectedYear}`;
+    }
+    return `ปี ${new Date().getFullYear() + 543}`;
+  }
+
   function extractThaiYearsFromText(str) {
     if (!str) return [];
     // ตัดเลขที่หนังสือราชการ เช่น "คค 06143/60/2579" ออกก่อน เพื่อไม่ให้เข้าใจผิดว่าเป็นปี พ.ศ.
@@ -1798,7 +1905,7 @@
     if (!sb) return null;
     try {
       const res = await Promise.race([
-        sb.from('projects').select('id,name,status,tasks,details,contractor,supervisor,duration,start_date,end_date,updated_at').order('id', { ascending: true }),
+        sb.from('projects').select('id,name,work_type,project_year,status,tasks,details,contractor,supervisor,duration,start_date,end_date,updated_at').order('id', { ascending: true }),
         new Promise(resolve => setTimeout(() => resolve({ data: null }), 2500))
       ]);
       if (res && Array.isArray(res.data) && res.data.length > 0) {
@@ -2046,6 +2153,9 @@
         item._liveProgressText = live.pctText;
         item._liveProjectId = matched.id;
         item._liveUpdatedAt = trackSyncMeta(matched);
+        if (typeof window.getProjectActiveYears === 'function') {
+          item._liveActiveYears = window.getProjectActiveYears(matched);
+        }
         sigParts.push(`T${idx}:${live.pctText}`);
       });
     }
@@ -2062,6 +2172,9 @@
         item._liveProgressText = live.pctText;
         item._liveProjectId = matched.id;
         item._liveUpdatedAt = trackSyncMeta(matched);
+        if (typeof window.getProjectActiveYears === 'function') {
+          item._liveActiveYears = window.getProjectActiveYears(matched);
+        }
         sigParts.push(`S${idx}:${live.pctText}`);
       });
     }
@@ -2272,13 +2385,14 @@
       const hasProgForYr = progForYr !== undefined && Number(progForYr) > 0;
       const text = (item.remarks || '') + ' ' + (item.project || '');
 
-      if (hasMonthlyForYr || hasProgForYr || text.includes(yr.toString())) return true;
+      if (hasMonthlyForYr || hasProgForYr || Number(item.reportYear) === yr || text.includes(yr.toString())) return true;
+      if (Array.isArray(item._liveActiveYears) && item._liveActiveYears.includes(yr)) return true;
       if (yr === 2569) {
         const hasMonthly2569 = item.monthly2569 && Object.values(item.monthly2569).some(v => Number(v) > 0);
         if (hasMonthly2569 || Number(item.totalProgress) > 0) return true;
       }
-      // กรณีปีปฏิทินก้าวเข้าสู่ปีใหม่ (> 2569) ให้คงงานที่ยังไม่แล้วเสร็จต่อเนื่องมาแสดงในปีปัจจุบัน
-      if (yr === currentYear && currentYear > 2569 && Number(item.totalProgress) < 100) return true;
+      // กรณีดูปีถัดไปหรือปีปฏิทินก้าวเข้าสู่ปีใหม่ (> 2569) ให้คงงานที่ยังไม่แล้วเสร็จ (< 100%) ต่อเนื่องมาแสดงด้วย
+      if (yr > 2569 && yr >= currentYear && Number(item.totalProgress) < 100) return true;
       return false;
     }).map(item => {
       let displayProg = item.totalProgress;
@@ -2312,12 +2426,13 @@
       if (text.includes(yr.toString())) return true;
       if (item.wbs && (new RegExp(`(?:^|-)${shortYr}(?:-|$)`).test(item.wbs) || item.wbs.includes(yr.toString()))) return true;
 
+      if (Array.isArray(item._liveActiveYears) && item._liveActiveYears.includes(yr)) return true;
       if (yr === 2569) {
         const explicitYears = (text.match(/25[5-9]\d/g) || []).map(Number);
         const isFutureOnly = explicitYears.length > 0 && explicitYears.every(y => y > 2569);
         if (!isFutureOnly) return true;
       }
-      if (yr === currentYear && currentYear > 2569 && Number(item.progress) < 100) return true;
+      if (yr > 2569 && yr >= currentYear && Number(item.progress) < 100) return true;
       return false;
     }).map(item => ({
       ...item,
@@ -2344,7 +2459,7 @@
         const isOtherYearOnly = yearsInText.length > 0 && !yearsInText.includes(2569);
         if (!isOtherYearOnly) return true;
       }
-      if (yr === currentYear && currentYear > 2569 && item.statusGroup !== 'approved') return true;
+      if (yr > 2569 && yr >= currentYear && item.statusGroup !== 'approved') return true;
       return false;
     });
     if (activePermits.length === 0 && rawPermits.length > 0) {
@@ -2897,6 +3012,16 @@
 
     const activeData = getActiveDataset() || d;
     const transList = activeData.activeTrans || d.transmissionLines || [];
+    const transYrCtx = getTransmissionYearContext(appState.selectedYear, transList);
+
+    const prevYrTh = document.getElementById('transTablePrevYearTh');
+    if (prevYrTh) {
+      prevYrTh.textContent = transYrCtx.mode === 'all' ? 'สะสมปีก่อน (%)' : `สะสมปี ${transYrCtx.shortPrevYr} (%)`;
+    }
+    const currYrTh = document.getElementById('transTableCurrYearTh');
+    if (currYrTh) {
+      currYrTh.textContent = transYrCtx.mode === 'all' ? 'ผลงานรายเดือนล่าสุด' : `ผลงานปี ${transYrCtx.shortYr} รายเดือน`;
+    }
 
     // Populate filter options if empty
     if (projectFilter && projectFilter.options.length <= 1) {
@@ -2931,7 +3056,8 @@
         const progLabel = formatItemProgressLabel(item, prog);
         const isComplete = prog >= 100;
         const thaiMonthsOrder = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-        const monthlySource = (appState.selectedYear && item[`monthly${appState.selectedYear}`]) ? item[`monthly${appState.selectedYear}`] : (item.monthly2569 || {});
+        const monthlySource = getMonthlyDataForYear(item, appState.selectedYear);
+        const carryOverProg = getCarryOverProgressForYear(item, appState.selectedYear);
         const monthlyCols = Object.entries(monthlySource)
           .filter(([m, v]) => Number(v) > 0)
           .sort(([a], [b]) => {
@@ -2954,7 +3080,7 @@
             </td>
             <td class="cell-num font-bold" style="color:var(--color-info);">${formatKm(item.circuitKm)}</td>
             <td style="font-weight:500;">${escapeHtml(item.builder)}</td>
-            <td class="cell-num font-bold">${item.progress2568}%</td>
+            <td class="cell-num font-bold">${carryOverProg}%</td>
             <td style="white-space:normal; min-width: 140px; max-width: 220px;">
               <div class="monthly-pill-grid">${monthlyCols || '<span style="color:var(--text-muted);">-</span>'}</div>
             </td>
@@ -3141,18 +3267,20 @@
       // 8 distinct high-contrast colors so no two lines ever share the same color
       const palette = ['#7c3aed', '#0284c7', '#10b981', '#f59e0b', '#e11d48', '#0d9488', '#4f46e5', '#ea580c'];
 
+      const chartYrCtx = getTransmissionYearContext(appState.selectedYear, transList);
+      const currentThaiYr = new Date().getFullYear() + 543;
       const datasets = transList.map((item, idx) => {
-        const monthlySource = (appState.selectedYear && item[`monthly${appState.selectedYear}`]) ? item[`monthly${appState.selectedYear}`] : (item.monthly2569 || {});
+        const monthlySource = getMonthlyDataForYear(item, appState.selectedYear);
         const curProg = Number(item.displayProgress ?? item.totalProgress) || 0;
         const isActiveWork = curProg < 100;
         let dataValues = [];
         if (isCumulative) {
-          let running = Number(item.progress2568) || 0;
+          let running = getCarryOverProgressForYear(item, appState.selectedYear);
           dataValues = months.map(m => {
             running += Number(monthlySource[m] || 0);
             return Math.min(100, running);
           });
-          if (item._liveProjectId) {
+          if (item._liveProjectId && chartYrCtx.year === currentThaiYr) {
             const curMonthIdx = Math.max(0, Math.min(11, new Date().getMonth()));
             for (let mi = curMonthIdx; mi < 12; mi++) {
               if (curProg > dataValues[mi]) dataValues[mi] = Math.min(100, curProg);
@@ -4767,7 +4895,7 @@
       // Subtitle
       const subTitle = document.getElementById('ganttProjectSubtitle');
       if (subTitle) {
-        subTitle.textContent = `${plan.projectName || appState.ganttSelectedSheet} | ตามกรอบเวลาดำเนินงานปี 2569`;
+        subTitle.textContent = `${plan.projectName || appState.ganttSelectedSheet} | ตามกรอบเวลาดำเนินงาน${getActiveGanttYearLabel()}`;
       }
 
       // 1. KPI Cards
@@ -5093,12 +5221,12 @@
       if (baseEntry !== baseCol) {
         return false;
       }
-      // If year is present in both, compare years
-      const yrEntry = cleanEntry.match(/(69|70|2569|2570)/);
-      const yrCol = cleanColMonth.match(/(69|70|2569|2570)/);
+      // If year is present in both, compare years (supports 2560..2599 / 60..99)
+      const yrEntry = cleanEntry.match(/(25[6-9]\d|\b[6-9]\d\b)/);
+      const yrCol = cleanColMonth.match(/(25[6-9]\d|\b[6-9]\d\b)/);
       if (yrEntry && yrCol) {
-        const y1 = yrEntry[1].replace('25', '');
-        const y2 = yrCol[1].replace('25', '');
+        const y1 = yrEntry[1].slice(-2);
+        const y2 = yrCol[1].slice(-2);
         if (y1 !== y2) {
           return false;
         }
@@ -5165,7 +5293,7 @@
               ${plan.projectName || sheetKey}
             </h3>
             <p style="font-size: 7.8pt; color: #64748b; margin: 2px 0 0 0;">
-              แผนงานและผลงานการดำเนินงาน (Gantt Schedule ประจำปี 2569) · ชีตอ้างอิง: ${sheetKey}
+              แผนงานและผลงานการดำเนินงาน (Gantt Schedule ประจำ${getActiveGanttYearLabel()}) · ชีตอ้างอิง: ${sheetKey}
             </p>
           </div>
 
@@ -5253,7 +5381,7 @@
                   ${plan.projectName || sheetKey} (ไทม์ไลน์กำหนดการดำเนินงาน Gantt Timeline)
                 </h3>
                 <p style="font-size: 7.5pt; color: #64748b; margin: 2px 0 0 0;">
-                  แผนงานและผลงานการดำเนินงานรายสัปดาห์ตลอดปี 2569 · ชีตอ้างอิง: ${sheetKey}
+                  แผนงานและผลงานการดำเนินงานรายสัปดาห์ตลอด${getActiveGanttYearLabel()} · ชีตอ้างอิง: ${sheetKey}
                 </p>
               </div>
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">

@@ -50,11 +50,48 @@ window.ExcelParser = (function () {
     return isNaN(num) ? 0 : num;
   }
 
+  function extractYearTokenFromHeader(text) {
+    if (!text) return null;
+    const str = String(text).trim();
+    const m4 = str.match(/\b(25[6-9]\d)\b/);
+    if (m4) return parseInt(m4[1], 10);
+    const m2 = str.match(/(?:ปี|พ\.ศ\.|ประจำปี)\s*([6-9]\d)\b/);
+    if (m2) return 2500 + parseInt(m2[1], 10);
+    return null;
+  }
+
+  function detectTransmissionReportYear(sheet, range) {
+    const maxR = Math.min(4, range.e.r);
+    const maxC = Math.min(19, range.e.c);
+    // 1. Prefer year label in monthly progress header columns (cols 6..17)
+    for (let r = 0; r <= maxR; r++) {
+      for (let c = 6; c <= Math.min(17, maxC); c++) {
+        const y = extractYearTokenFromHeader(getCellValue(sheet, r, c));
+        if (y) return y;
+      }
+    }
+    // 2. Fallback: infer from carry-over previous-year header column (col 5, e.g. "สะสมปี 69" -> reportYear 2570)
+    for (let r = 0; r <= maxR; r++) {
+      const prevY = extractYearTokenFromHeader(getCellValue(sheet, r, 5));
+      if (prevY) return prevY + 1;
+    }
+    // 3. Fallback: scan top title rows (rows 0..3)
+    for (let r = 0; r <= Math.min(3, maxR); r++) {
+      for (let c = 0; c <= maxC; c++) {
+        const y = extractYearTokenFromHeader(getCellValue(sheet, r, c));
+        if (y) return y;
+      }
+    }
+    return new Date().getFullYear() + 543;
+  }
+
   function parseTransmissionLines(sheet) {
     if (!sheet || !sheet['!ref']) return [];
     const range = XLSX.utils.decode_range(sheet['!ref']);
     const items = [];
     const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const reportYear = detectTransmissionReportYear(sheet, range);
+    const prevYear = reportYear - 1;
 
     // Data rows usually start at row 5 (0-indexed) = Excel row 6
     for (let r = 5; r <= range.e.r; r++) {
@@ -63,7 +100,7 @@ window.ExcelParser = (function () {
       const nameVal = getCellValue(sheet, r, 2);
       const circuitKm = getCellValue(sheet, r, 3);
       const builder = getCellValue(sheet, r, 4);
-      const p2568 = getCellValue(sheet, r, 5);
+      const prevYearProgVal = getCellValue(sheet, r, 5);
 
       if (!nameVal && !projVal) continue;
       // Stop if row looks like an unrelated summary/formula
@@ -79,18 +116,30 @@ window.ExcelParser = (function () {
       const remarks = getCellValue(sheet, r, 19);
       const rawCircuitKm = parseNum(circuitKm);
       const roundedKm = Math.round(rawCircuitKm * 100) / 100;
+      const parsedPrevProg = parseNum(prevYearProgVal);
 
-      items.push({
+      const itemObj = {
         no: items.length + 1,
         project: cleanStr(projVal),
         name: cleanStr(nameVal),
         circuitKm: roundedKm,
         builder: cleanStr(builder),
-        progress2568: parseNum(p2568),
-        monthly2569: monthly,
+        reportYear: reportYear,
+        prevYear: prevYear,
+        prevYearProgress: parsedPrevProg,
+        [`progress${prevYear}`]: parsedPrevProg,
+        [`monthly${reportYear}`]: monthly,
         totalProgress: parseNum(totalProgress),
         remarks: cleanStr(remarks)
-      });
+      };
+
+      // Maintain legacy 2568/2569 properties only when the uploaded sheet is actually for 2569
+      if (reportYear === 2569) {
+        itemObj.progress2568 = parsedPrevProg;
+        itemObj.monthly2569 = monthly;
+      }
+
+      items.push(itemObj);
     }
 
     return items;
@@ -374,7 +423,8 @@ window.ExcelParser = (function () {
         const parsed = window.XLSX.SSF.parse_date_code(val);
         if (parsed && parsed.m) {
           let yr = parsed.y;
-          if (yr >= 1900 && yr < 2000) yr += (2569 - 1969);
+          // Excel parses 2-digit B.E. years (e.g. '69', '70', '71') as 1969/1970/1971 -> +600 converts to 2569/2570/2571
+          if (yr >= 1900 && yr < 2000) yr += 600;
           else if (yr >= 2000 && yr < 2500) yr += 543;
           const yrStr = String(yr).slice(-2);
           return `${THAI_MONTHS_SHORT[parsed.m - 1]} ${yrStr}`;
@@ -385,7 +435,7 @@ window.ExcelParser = (function () {
     // 2. If val is a Date object
     if (val instanceof Date) {
       let yr = val.getFullYear();
-      if (yr >= 1900 && yr < 2000) yr += (2569 - 1969);
+      if (yr >= 1900 && yr < 2000) yr += 600;
       else if (yr >= 2000 && yr < 2500) yr += 543;
       const yrStr = String(yr).slice(-2);
       return `${THAI_MONTHS_SHORT[val.getMonth()]} ${yrStr}`;
@@ -394,15 +444,18 @@ window.ExcelParser = (function () {
     // 3. String representation
     const raw = String(cellFormatted || val || '').trim();
     const lower = raw.toLowerCase();
+    const curBeYear = new Date().getFullYear() + 543;
+    const curShortYr = String(curBeYear % 100).padStart(2, '0');
+    const nextShortYr = String((curBeYear + 1) % 100).padStart(2, '0');
 
-    // Check English format like "Jul-69" or "July 1969"
+    // Check English format like "Jul-69" or "July 1970"
     for (const [eng, mNum] of Object.entries(ENG_MONTHS_MAP)) {
       if (lower.includes(eng)) {
         const yrMatch = lower.match(/(\d{2,4})/);
-        let yrStr = '69';
+        let yrStr = curShortYr;
         if (yrMatch) {
           let yr = parseInt(yrMatch[1], 10);
-          if (yr >= 1900 && yr < 2000) yr += (2569 - 1969);
+          if (yr >= 1900 && yr < 2000) yr += 600;
           else if (yr >= 2000 && yr < 2500) yr += 543;
           yrStr = String(yr).slice(-2);
         }
@@ -414,8 +467,8 @@ window.ExcelParser = (function () {
     for (let i = 0; i < THAI_MONTHS_SHORT.length; i++) {
       const tm = THAI_MONTHS_SHORT[i];
       if (raw.includes(tm)) {
-        const yrMatch = raw.match(/(69|70|2569|2570)/);
-        const yrStr = yrMatch ? yrMatch[1].slice(-2) : (i >= 5 ? '69' : '70');
+        const yrMatch = raw.match(/(25[6-9]\d|\b[6-9]\d\b)/);
+        const yrStr = yrMatch ? yrMatch[1].slice(-2) : (i >= 5 ? curShortYr : nextShortYr);
         return `${tm} ${yrStr}`;
       }
     }
@@ -425,7 +478,7 @@ window.ExcelParser = (function () {
     if (isoMatch) {
       let yr = parseInt(isoMatch[1], 10);
       const mo = parseInt(isoMatch[2], 10);
-      if (yr >= 1900 && yr < 2000) yr += (2569 - 1969);
+      if (yr >= 1900 && yr < 2000) yr += 600;
       else if (yr >= 2000 && yr < 2500) yr += 543;
       const yrStr = String(yr).slice(-2);
       return `${THAI_MONTHS_SHORT[mo - 1]} ${yrStr}`;

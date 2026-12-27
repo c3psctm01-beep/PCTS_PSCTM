@@ -441,7 +441,7 @@ window.loadProjects = async function () {
                     const matchLat = pDetails.match(/\[LAT:(.*?)\]/);
                     if (matchLat) {
                         const parsedLat = parseFloat(matchLat[1]);
-                        if (!isNaN(parsedLat)) pLatitude = parsedLat;
+                        if ((pLatitude === null || isNaN(pLatitude)) && !isNaN(parsedLat)) pLatitude = parsedLat;
                         pDetails = pDetails.replace(matchLat[0], '');
                     }
                 }
@@ -449,7 +449,7 @@ window.loadProjects = async function () {
                     const matchLng = pDetails.match(/\[LNG:(.*?)\]/);
                     if (matchLng) {
                         const parsedLng = parseFloat(matchLng[1]);
-                        if (!isNaN(parsedLng)) pLongitude = parsedLng;
+                        if ((pLongitude === null || isNaN(pLongitude)) && !isNaN(parsedLng)) pLongitude = parsedLng;
                         pDetails = pDetails.replace(matchLng[0], '');
                     }
                 }
@@ -457,7 +457,7 @@ window.loadProjects = async function () {
                     const matchEndLat = pDetails.match(/\[ENDLAT:(.*?)\]/);
                     if (matchEndLat) {
                         const parsedEndLat = parseFloat(matchEndLat[1]);
-                        if (!isNaN(parsedEndLat)) pEndLatitude = parsedEndLat;
+                        if ((pEndLatitude === null || isNaN(pEndLatitude)) && !isNaN(parsedEndLat)) pEndLatitude = parsedEndLat;
                         pDetails = pDetails.replace(matchEndLat[0], '');
                     }
                 }
@@ -465,7 +465,7 @@ window.loadProjects = async function () {
                     const matchEndLng = pDetails.match(/\[ENDLNG:(.*?)\]/);
                     if (matchEndLng) {
                         const parsedEndLng = parseFloat(matchEndLng[1]);
-                        if (!isNaN(parsedEndLng)) pEndLongitude = parsedEndLng;
+                        if ((pEndLongitude === null || isNaN(pEndLongitude)) && !isNaN(parsedEndLng)) pEndLongitude = parsedEndLng;
                         pDetails = pDetails.replace(matchEndLng[0], '');
                     }
                 }
@@ -473,7 +473,9 @@ window.loadProjects = async function () {
                     try {
                         const matchRoute = pDetails.match(/\[ROUTE:([\s\S]*?)\]/);
                         if (matchRoute && matchRoute[1]) {
-                            pLineRoute = JSON.parse(decodeURIComponent(matchRoute[1]));
+                            if (!pLineRoute) {
+                                pLineRoute = JSON.parse(decodeURIComponent(matchRoute[1]));
+                            }
                             pDetails = pDetails.replace(matchRoute[0], '');
                         }
                     } catch (_) { }
@@ -541,9 +543,12 @@ window.loadProjects = async function () {
                     try {
                         const mEot = pDetails.match(/\[EOT:([\s\S]*?)\]/);
                         if (mEot && mEot[1]) {
-                            pEot = JSON.parse(decodeURIComponent(mEot[1]));
+                            const tagEot = JSON.parse(decodeURIComponent(mEot[1]));
+                            if (!hasExplicitEot || (pEot.length === 0 && Array.isArray(tagEot) && tagEot.length > 0)) {
+                                pEot = tagEot;
+                                hasExplicitEot = true;
+                            }
                             pDetails = pDetails.replace(mEot[0], '');
-                            hasExplicitEot = true;
                         }
                     } catch (_) { }
                 }
@@ -572,9 +577,12 @@ window.loadProjects = async function () {
                     try {
                         const mPunch = pDetails.match(/\[PUNCH:([\s\S]*?)\]/);
                         if (mPunch && mPunch[1]) {
-                            pPunchList = JSON.parse(decodeURIComponent(mPunch[1]));
+                            const tagPunch = JSON.parse(decodeURIComponent(mPunch[1]));
+                            if (!hasExplicitPunch || (pPunchList.length === 0 && Array.isArray(tagPunch) && tagPunch.length > 0)) {
+                                pPunchList = tagPunch;
+                                hasExplicitPunch = true;
+                            }
                             pDetails = pDetails.replace(mPunch[0], '');
-                            hasExplicitPunch = true;
                         }
                     } catch (_) { }
                 }
@@ -603,9 +611,12 @@ window.loadProjects = async function () {
                     try {
                         const mBA = pDetails.match(/\[BA:([\s\S]*?)\]/);
                         if (mBA && mBA[1]) {
-                            pBeforeAfter = JSON.parse(decodeURIComponent(mBA[1]));
+                            const tagBA = JSON.parse(decodeURIComponent(mBA[1]));
+                            if (!hasExplicitBeforeAfter || (pBeforeAfter.length === 0 && Array.isArray(tagBA) && tagBA.length > 0)) {
+                                pBeforeAfter = tagBA;
+                                hasExplicitBeforeAfter = true;
+                            }
                             pDetails = pDetails.replace(mBA[0], '');
-                            hasExplicitBeforeAfter = true;
                         }
                     } catch (_) { }
                 }
@@ -634,9 +645,12 @@ window.loadProjects = async function () {
                     try {
                         const mTowers = pDetails.match(/\[TOWERS:([\s\S]*?)\]/);
                         if (mTowers && mTowers[1]) {
-                            pTowers = JSON.parse(decodeURIComponent(mTowers[1]));
+                            const tagTowers = JSON.parse(decodeURIComponent(mTowers[1]));
+                            if (!hasExplicitTowers || (Array.isArray(pTowers) && pTowers.length === 0 && Array.isArray(tagTowers) && tagTowers.length > 0)) {
+                                pTowers = tagTowers;
+                                hasExplicitTowers = true;
+                            }
                             pDetails = pDetails.replace(mTowers[0], '');
-                            hasExplicitTowers = true;
                         }
                     } catch (_) { }
                 }
@@ -852,6 +866,7 @@ window.saveProjects = async function (projectId = null) {
                             { localKey: 'punchList', dbKey: 'punch_list', defVal: [], idSet: snap.punchIds, getKey: x => String(x?.id ?? '') },
                             { localKey: 'beforeAfter', dbKey: 'before_after', defVal: [], idSet: snap.baIds, getKey: x => String(x?.id ?? '') },
                             { localKey: 'towers', dbKey: 'towers', defVal: [], idSet: null },
+                            { localKey: 'lineRoute', dbKey: 'line_route', defVal: null, idSet: null },
                             { localKey: 'disbursement', dbKey: 'disbursement', defVal: null, idSet: null }
                         ];
 
@@ -952,7 +967,11 @@ window.saveProjects = async function (projectId = null) {
             if (p.towers !== undefined && p.towers !== null) {
                 try { towerTag = `[TOWERS:${encodeURIComponent(JSON.stringify(p.towers))}]`; } catch (_) { }
             }
-            return `${scalarTagPrefix}${eotTag}${punchTag}${baTag}${towerTag}${cleanDetails}`;
+            let routeTag = '';
+            if (p.lineRoute && typeof p.lineRoute === 'object' && Array.isArray(p.lineRoute.path) && p.lineRoute.path.length >= 2) {
+                try { routeTag = `[ROUTE:${encodeURIComponent(JSON.stringify(p.lineRoute))}]`; } catch (_) { }
+            }
+            return `${scalarTagPrefix}${routeTag}${eotTag}${punchTag}${baTag}${towerTag}${cleanDetails}`;
         };
 
         const dbProjects = targetProjects.map(p => {
@@ -964,17 +983,12 @@ window.saveProjects = async function (projectId = null) {
             const endLatStr = (p.endLatitude !== null && p.endLatitude !== undefined && !isNaN(p.endLatitude)) ? p.endLatitude : '';
             const endLngStr = (p.endLongitude !== null && p.endLongitude !== undefined && !isNaN(p.endLongitude)) ? p.endLongitude : '';
             const endCoordsTagStr = (endLatStr !== '' || endLngStr !== '') ? `[ENDLAT:${endLatStr}][ENDLNG:${endLngStr}]` : '';
-            let routeTagStr = '';
-            if (p.lineRoute && typeof p.lineRoute === 'object' && Array.isArray(p.lineRoute.path) && p.lineRoute.path.length >= 2) {
-                try {
-                    routeTagStr = `[ROUTE:${encodeURIComponent(JSON.stringify(p.lineRoute))}]`;
-                } catch (_) { }
-            }
             const yearStr = p.projectYear ? `[YEAR:${p.projectYear}]` : '';
+            const validLineRoute = (p.lineRoute && typeof p.lineRoute === 'object' && Array.isArray(p.lineRoute.path) && p.lineRoute.path.length >= 2) ? p.lineRoute : null;
 
             const pWorkType = p.workType || window.inferProjectWorkType(p) || 'งานสถานีไฟฟ้าถาวร';
-            // Primary save keeps details lightweight (no duplicate JSONB arrays embedded in details text)
-            const scalarTagPrefix = `[WORKTYPE:${pWorkType}][TYPE:${p.type || 'จ้างเหมา'}][SUP:${p.supervisor || ''}][COM:${p.committee || ''}][COM1:${p.committee1 || ''}][COM2:${p.committee2 || ''}][COM3:${p.committee3 || ''}][LAT:${latStr}][LNG:${lngStr}]${endCoordsTagStr}${routeTagStr}${yearStr}`;
+            // Primary save writes directly to native columns and keeps details lightweight (no heavy JSONB blobs)
+            const scalarTagPrefix = `[WORKTYPE:${pWorkType}][TYPE:${p.type || 'จ้างเหมา'}][SUP:${p.supervisor || ''}][COM:${p.committee || ''}][COM1:${p.committee1 || ''}][COM2:${p.committee2 || ''}][COM3:${p.committee3 || ''}][LAT:${latStr}][LNG:${lngStr}]${endCoordsTagStr}${yearStr}`;
 
             const row = {
                 id: p.id,
@@ -989,6 +1003,9 @@ window.saveProjects = async function (projectId = null) {
                 committee3: p.committee3 || '',
                 latitude: (latStr !== '') ? parseFloat(latStr) : null,
                 longitude: (lngStr !== '') ? parseFloat(lngStr) : null,
+                end_latitude: (endLatStr !== '') ? parseFloat(endLatStr) : null,
+                end_longitude: (endLngStr !== '') ? parseFloat(endLngStr) : null,
+                line_route: validLineRoute,
                 status: p.status,
                 budget: p.budget || '',
                 duration: p.duration || '',
@@ -1014,7 +1031,7 @@ window.saveProjects = async function (projectId = null) {
         if (!window._pctsMissingDbColumns) {
             window._pctsMissingDbColumns = new Set();
         }
-        const tagBackedCols = new Set(['eot', 'punch_list', 'before_after', 'towers']);
+        const tagBackedCols = new Set(['eot', 'punch_list', 'before_after', 'towers', 'line_route']);
         const extractMissingColName = (errorObj) => {
             const msg = String(errorObj?.message || '');
             const m1 = msg.match(/Could not find the '([^']+)' column/i);
@@ -1082,6 +1099,7 @@ window.saveProjects = async function (projectId = null) {
                     delete legacy.supervisor; delete legacy.committee;
                     delete legacy.committee1; delete legacy.committee2; delete legacy.committee3;
                     delete legacy.latitude; delete legacy.longitude;
+                    delete legacy.end_latitude; delete legacy.end_longitude; delete legacy.line_route;
                     delete legacy.eot; delete legacy.punch_list; delete legacy.before_after;
                     delete legacy.towers;
                     return legacy;

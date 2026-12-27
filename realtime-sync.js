@@ -131,14 +131,14 @@
                                 if (newRecord.longitude !== undefined && newRecord.longitude !== null && newRecord.longitude !== '') {
                                     proj.longitude = parseFloat(newRecord.longitude);
                                 }
-                                if (newRecord.end_latitude !== undefined && newRecord.end_latitude !== null && newRecord.end_latitude !== '') {
-                                    proj.endLatitude = parseFloat(newRecord.end_latitude);
+                                if (newRecord.end_latitude !== undefined) {
+                                    proj.endLatitude = (newRecord.end_latitude !== null && newRecord.end_latitude !== '') ? parseFloat(newRecord.end_latitude) : null;
                                 }
-                                if (newRecord.end_longitude !== undefined && newRecord.end_longitude !== null && newRecord.end_longitude !== '') {
-                                    proj.endLongitude = parseFloat(newRecord.end_longitude);
+                                if (newRecord.end_longitude !== undefined) {
+                                    proj.endLongitude = (newRecord.end_longitude !== null && newRecord.end_longitude !== '') ? parseFloat(newRecord.end_longitude) : null;
                                 }
-                                if (newRecord.line_route && typeof newRecord.line_route === 'object') {
-                                    proj.lineRoute = newRecord.line_route;
+                                if (newRecord.line_route !== undefined) {
+                                    proj.lineRoute = (newRecord.line_route && typeof newRecord.line_route === 'object') ? newRecord.line_route : null;
                                 }
                                 if (newRecord.details) {
                                     const wtM = newRecord.details.match(/\[WORKTYPE:(.*?)\]/);
@@ -153,14 +153,14 @@
                                     const yrM = newRecord.details.match(/\[YEAR:(.*?)\]/);
                                     if (yrM && yrM[1] && !newRecord.project_year) proj.projectYear = yrM[1].trim();
                                     const latM = newRecord.details.match(/\[LAT:(.*?)\]/);
-                                    if (latM && latM[1]) proj.latitude = parseFloat(latM[1]);
+                                    if (latM && latM[1] && (newRecord.latitude === undefined || newRecord.latitude === null)) proj.latitude = parseFloat(latM[1]);
                                     const lngM = newRecord.details.match(/\[LNG:(.*?)\]/);
-                                    if (lngM && lngM[1]) proj.longitude = parseFloat(lngM[1]);
+                                    if (lngM && lngM[1] && (newRecord.longitude === undefined || newRecord.longitude === null)) proj.longitude = parseFloat(lngM[1]);
                                     const endLatM = newRecord.details.match(/\[ENDLAT:(.*?)\]/);
-                                    if (endLatM) proj.endLatitude = endLatM[1] !== '' ? parseFloat(endLatM[1]) : null;
+                                    if (endLatM && newRecord.end_latitude === undefined) proj.endLatitude = endLatM[1] !== '' ? parseFloat(endLatM[1]) : null;
                                     const endLngM = newRecord.details.match(/\[ENDLNG:(.*?)\]/);
-                                    if (endLngM) proj.endLongitude = endLngM[1] !== '' ? parseFloat(endLngM[1]) : null;
-                                    if (newRecord.details.includes('[ROUTE:')) {
+                                    if (endLngM && newRecord.end_longitude === undefined) proj.endLongitude = endLngM[1] !== '' ? parseFloat(endLngM[1]) : null;
+                                    if (newRecord.line_route === undefined && newRecord.details.includes('[ROUTE:')) {
                                         try {
                                             const mR = newRecord.details.match(/\[ROUTE:([\s\S]*?)\]/);
                                             if (mR && mR[1]) proj.lineRoute = JSON.parse(decodeURIComponent(mR[1]));
