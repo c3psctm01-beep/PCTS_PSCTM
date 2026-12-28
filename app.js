@@ -380,6 +380,10 @@ window.cleanProjectDetails = function (text) {
         .replace(/\[ENDLNG:[\s\S]*?\]/gi, '')
         .replace(/\[ROUTE:[\s\S]*?\]/gi, '')
         .replace(/\[YEAR:[\s\S]*?\]/gi, '')
+        .replace(/\[PROG:[\s\S]*?\]/gi, '')
+        .replace(/\[WBS:[\s\S]*?\]/gi, '')
+        .replace(/\[KM:[\s\S]*?\]/gi, '')
+        .replace(/\[DSYNC:[\s\S]*?\]/gi, '')
         .replace(/\[EOT:[\s\S]*?\]/gi, '')
         .replace(/\[PUNCH:[\s\S]*?\]/gi, '')
         .replace(/\[BA:[\s\S]*?\]/gi, '')
@@ -526,6 +530,39 @@ window.loadProjects = async function () {
                     if (matchYr) {
                         if (!pProjectYear) pProjectYear = matchYr[1].trim();
                         pDetails = pDetails.replace(matchYr[0], '');
+                    }
+                }
+                let pDashboardProgram = '';
+                if (pDetails.includes('[PROG:')) {
+                    const matchProg = pDetails.match(/\[PROG:(.*?)\]/);
+                    if (matchProg) {
+                        pDashboardProgram = matchProg[1].trim();
+                        pDetails = pDetails.replace(matchProg[0], '');
+                    }
+                }
+                let pWbs = dbProj.wbs || '';
+                if (pDetails.includes('[WBS:')) {
+                    const matchWbs = pDetails.match(/\[WBS:(.*?)\]/);
+                    if (matchWbs) {
+                        if (!pWbs) pWbs = matchWbs[1].trim();
+                        pDetails = pDetails.replace(matchWbs[0], '');
+                    }
+                }
+                let pCircuitKm = null;
+                if (pDetails.includes('[KM:')) {
+                    const matchKm = pDetails.match(/\[KM:(.*?)\]/);
+                    if (matchKm) {
+                        const parsedKm = parseFloat(matchKm[1]);
+                        if (!isNaN(parsedKm)) pCircuitKm = parsedKm;
+                        pDetails = pDetails.replace(matchKm[0], '');
+                    }
+                }
+                let pSyncToDashboard = true;
+                if (pDetails.includes('[DSYNC:')) {
+                    const matchDsync = pDetails.match(/\[DSYNC:(.*?)\]/);
+                    if (matchDsync) {
+                        pSyncToDashboard = matchDsync[1].trim() !== '0';
+                        pDetails = pDetails.replace(matchDsync[0], '');
                     }
                 }
 
@@ -732,6 +769,10 @@ window.loadProjects = async function () {
                     lineRoute: pLineRoute,
                     details: pDetails,
                     projectYear: pProjectYear,
+                    dashboardProgram: pDashboardProgram,
+                    wbs: pWbs,
+                    circuitKm: pCircuitKm,
+                    syncToDashboard: pSyncToDashboard,
                     workType: pWorkType || window.inferProjectWorkType(dbProj),
                     type: pType,
                     tasks: dbProj.tasks || [],
@@ -809,6 +850,7 @@ window.loadProjects = async function () {
         }
         projects.forEach(p => window.captureProjectSyncSnapshot(p));
         window.projects = projects;
+        window._pctsProjectsLoaded = true;
         if (window.currentProjectViewData && window.currentProjectViewData.id !== undefined) {
             const refreshedView = projects.find(p => String(p.id) === String(window.currentProjectViewData.id));
             if (refreshedView) {
@@ -1024,11 +1066,15 @@ window.saveProjects = async function (projectId = null) {
             const endLngStr = (p.endLongitude !== null && p.endLongitude !== undefined && !isNaN(p.endLongitude)) ? p.endLongitude : '';
             const endCoordsTagStr = (endLatStr !== '' || endLngStr !== '') ? `[ENDLAT:${endLatStr}][ENDLNG:${endLngStr}]` : '';
             const yearStr = p.projectYear ? `[YEAR:${p.projectYear}]` : '';
+            const progTagStr = p.dashboardProgram ? `[PROG:${p.dashboardProgram}]` : '';
+            const wbsTagStr = p.wbs ? `[WBS:${p.wbs}]` : '';
+            const kmTagStr = (p.circuitKm !== null && p.circuitKm !== undefined && p.circuitKm !== '' && !isNaN(Number(p.circuitKm))) ? `[KM:${Number(p.circuitKm)}]` : '';
+            const dsyncTagStr = (p.syncToDashboard === false) ? '[DSYNC:0]' : '';
             const validLineRoute = (p.lineRoute && typeof p.lineRoute === 'object' && Array.isArray(p.lineRoute.path) && p.lineRoute.path.length >= 2) ? p.lineRoute : null;
 
             const pWorkType = p.workType || window.inferProjectWorkType(p) || 'งานสถานีไฟฟ้าถาวร';
             // Primary save writes directly to native columns and keeps details lightweight (no heavy JSONB blobs)
-            const scalarTagPrefix = `[WORKTYPE:${pWorkType}][TYPE:${p.type || 'จ้างเหมา'}][SUP:${p.supervisor || ''}][COM:${p.committee || ''}][COM1:${p.committee1 || ''}][COM2:${p.committee2 || ''}][COM3:${p.committee3 || ''}][LAT:${latStr}][LNG:${lngStr}]${endCoordsTagStr}${yearStr}`;
+            const scalarTagPrefix = `[WORKTYPE:${pWorkType}][TYPE:${p.type || 'จ้างเหมา'}][SUP:${p.supervisor || ''}][COM:${p.committee || ''}][COM1:${p.committee1 || ''}][COM2:${p.committee2 || ''}][COM3:${p.committee3 || ''}][LAT:${latStr}][LNG:${lngStr}]${endCoordsTagStr}${yearStr}${progTagStr}${wbsTagStr}${kmTagStr}${dsyncTagStr}`;
 
             const row = {
                 id: p.id,
@@ -3582,7 +3628,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         let completed = yearFilteredProjects.filter(p => p.status === 'แล้วเสร็จ').length;
         let active = yearFilteredProjects.filter(p => p.status === 'อยู่ระหว่างก่อสร้าง').length;
         let design = yearFilteredProjects.filter(p => p.status === 'อยู่ระหว่างออกแบบประมาณการ' || p.status === 'ออกแบบประมาณการ').length;
-        let budget = yearFilteredProjects.filter(p => p.status === 'รองบประมาณ').length;
+        let budget = yearFilteredProjects.filter(p => p.status === 'รองบประมาณ' || p.status === 'อยู่ระหว่างรองบประมาณ').length;
         let procurement = yearFilteredProjects.filter(p => p.status === 'อยู่ระหว่างจัดจ้าง').length;
 
         const elTotal = document.getElementById('statTotalProjects');
@@ -3615,6 +3661,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             filteredProjects = filteredProjects.filter(p => {
                 if (window.currentStatusFilter === 'อยู่ระหว่างออกแบบประมาณการ' || window.currentStatusFilter === 'ออกแบบประมาณการ') {
                     return p.status === 'อยู่ระหว่างออกแบบประมาณการ' || p.status === 'ออกแบบประมาณการ';
+                }
+                if (window.currentStatusFilter === 'รองบประมาณ' || window.currentStatusFilter === 'อยู่ระหว่างรองบประมาณ') {
+                    return p.status === 'รองบประมาณ' || p.status === 'อยู่ระหว่างรองบประมาณ';
                 }
                 return p.status === window.currentStatusFilter;
             });
@@ -4845,15 +4894,25 @@ window.viewProjectDetails = function (projectId) {
 };
 
 // --- Cross-navigation from PSCTM Dashboard to Project Details ---
-window.openPsctmItemProjectDetail = function (rawName, expectedCategory) {
-    if (!rawName) return;
-    const nameClean = String(rawName).trim();
+window.openPsctmItemProjectDetail = function (rawName, expectedCategory, liveProjectId = null) {
+    if (!rawName && !liveProjectId) return;
+    const nameClean = String(rawName || '').trim();
     const list = (window.projects && window.projects.length) ? window.projects : (typeof projects !== 'undefined' ? projects : []);
 
-    // 0. Exact category-safe facility match (shared with PSCTM Dashboard live progress sync)
-    let matched = (typeof window.findMatchingPctsProject === 'function')
-        ? window.findMatchingPctsProject(nameClean, expectedCategory, list)
+    // -1. Direct ID match when linked to a live PCTS project
+    let matched = (liveProjectId !== null && liveProjectId !== undefined && String(liveProjectId) !== '')
+        ? list.find(p => String(p.id) === String(liveProjectId))
         : null;
+
+    // 0. Exact category-safe facility match (shared with PSCTM Dashboard live progress sync)
+    if (!matched && typeof window.findMatchingPctsProject === 'function') {
+        matched = window.findMatchingPctsProject(nameClean, expectedCategory, list);
+    }
+
+    // 0.5. Direct exact-name fallback (handles newly created protection equipment / custom names)
+    if (!matched && nameClean) {
+        matched = list.find(p => String(p.name || '').trim() === nameClean);
+    }
 
     // 1. Direct or partial match (only when expectedCategory wasn't specified or still unmatched on non-conflicting names)
     if (!matched && !expectedCategory) {
@@ -5305,6 +5364,28 @@ window.adjustGanttDates = function (gantt, tasks) {
 };
 
 // --- Project CRUD Logic ---
+window.toggleProjectDashboardMetaByWorkType = function (workType) {
+    const wt = String(workType || '').trim();
+    const isTrans = wt === 'งานก่อสร้างระบบสายส่ง 115 kV';
+    const wbsWrap = document.getElementById('projectWbsGroupWrap');
+    const kmWrap = document.getElementById('projectCircuitKmGroupWrap');
+    if (wbsWrap) wbsWrap.style.display = isTrans ? 'none' : 'block';
+    if (kmWrap) kmWrap.style.display = isTrans ? 'block' : 'none';
+};
+
+window.populateProjectDashboardProgramList = function () {
+    const dl = document.getElementById('projectDashboardProgramList');
+    if (!dl) return;
+    const set = new Set(['คพจ.1', 'คพจ.2', 'งบลงทุน', 'งบลงทุน(เร่งด่วน)']);
+    const d = window.appState?.data;
+    if (d) {
+        (d.transmissionLines || []).forEach(t => { if (t && t.project) set.add(t.project); });
+        (d.substationsDetail || []).forEach(s => { if (s && s.project) set.add(s.project); });
+        (d.substationsSummary?.programs || []).forEach(p => { if (p && p.name) set.add(p.name); });
+    }
+    dl.innerHTML = Array.from(set).map(v => `<option value="${escHtml(v)}"></option>`).join('');
+};
+
 window.openProjectModal = function (id = null) {
     const modal = document.getElementById('projectModal');
     const form = document.getElementById('projectForm');
@@ -5314,6 +5395,7 @@ window.openProjectModal = function (id = null) {
 
     form.reset();
     document.getElementById('projectId').value = '';
+    window.populateProjectDashboardProgramList();
 
     if (copySelect) {
         copySelect.innerHTML = '<option value="">-- ไม่คัดลอก (สร้างโครงการเปล่า) --</option>';
@@ -5334,8 +5416,9 @@ window.openProjectModal = function (id = null) {
         if (project) {
             document.getElementById('projectId').value = project.id;
             document.getElementById('projectNameInput').value = project.name;
+            const resolvedWt = project.workType || window.inferProjectWorkType(project) || 'งานสถานีไฟฟ้าถาวร';
             if (document.getElementById('projectWorkTypeInput')) {
-                document.getElementById('projectWorkTypeInput').value = project.workType || window.inferProjectWorkType(project) || 'งานสถานีไฟฟ้าถาวร';
+                document.getElementById('projectWorkTypeInput').value = resolvedWt;
             }
             document.getElementById('projectTypeInput').value = project.type || 'จ้างเหมา';
             document.getElementById('projectContractorInput').value = project.contractor;
@@ -5365,6 +5448,22 @@ window.openProjectModal = function (id = null) {
                 const yrStr = project.projectYear || (pYears.length > 1 ? `${pYears[0]}-${pYears[pYears.length - 1]}` : `${pYears[0]}`);
                 document.getElementById('projectYearInput').value = yrStr;
             }
+            if (document.getElementById('projectSyncDashboardCheck')) {
+                document.getElementById('projectSyncDashboardCheck').checked = project.syncToDashboard !== false;
+            }
+            if (document.getElementById('projectDashboardProgramInput')) {
+                document.getElementById('projectDashboardProgramInput').value = project.dashboardProgram || '';
+            }
+            if (document.getElementById('projectWbsInput')) {
+                document.getElementById('projectWbsInput').value = project.wbs || '';
+            }
+            if (document.getElementById('projectCircuitKmInput')) {
+                const kmVal = (project.circuitKm !== null && project.circuitKm !== undefined)
+                    ? project.circuitKm
+                    : (project.lineRoute?.distanceKm || '');
+                document.getElementById('projectCircuitKmInput').value = kmVal !== '' ? kmVal : '';
+            }
+            window.toggleProjectDashboardMetaByWorkType(resolvedWt);
             modal.style.display = 'flex';
             if (typeof window.initOrSyncProjectRouteEditor === 'function') {
                 window.initOrSyncProjectRouteEditor(project);
@@ -5386,6 +5485,11 @@ window.openProjectModal = function (id = null) {
         if (document.getElementById('projectYearInput')) {
             document.getElementById('projectYearInput').value = (window.CURRENT_THAI_YEAR || (new Date().getFullYear() + 543)).toString();
         }
+        if (document.getElementById('projectSyncDashboardCheck')) document.getElementById('projectSyncDashboardCheck').checked = true;
+        if (document.getElementById('projectDashboardProgramInput')) document.getElementById('projectDashboardProgramInput').value = '';
+        if (document.getElementById('projectWbsInput')) document.getElementById('projectWbsInput').value = '';
+        if (document.getElementById('projectCircuitKmInput')) document.getElementById('projectCircuitKmInput').value = '';
+        window.toggleProjectDashboardMetaByWorkType('งานสถานีไฟฟ้าถาวร');
     }
 
     modal.style.display = 'flex';
@@ -5401,12 +5505,52 @@ window.closeProjectModal = function () {
 window.deleteProject = async function (id) {
     if (confirm('คุณต้องการลบโครงการนี้ใช่หรือไม่?')) {
         try {
+            const targetProj = projects.find(p => String(p.id) === String(id));
+            const deletedName = targetProj ? targetProj.name : '';
+            window._pctsLastLocalSave = { projectId: id, timestamp: Date.now() };
             const { error } = await db.from('projects').delete().eq('id', id);
             if (error) throw error;
 
             projects = projects.filter(p => String(p.id) !== String(id));
             window.projects = projects;
+            try {
+                localStorage.setItem('pcts_projects_cache', JSON.stringify(projects));
+                const syncEvt = { type: 'PCTS_PROJECTS_UPDATED', projectId: id, action: 'delete', timestamp: Date.now() };
+                if (window.BroadcastChannel) {
+                    const bc = new BroadcastChannel('pea_dashboard_channel');
+                    bc.postMessage(syncEvt);
+                    bc.close();
+                }
+                localStorage.setItem('pcts_projects_sync_event', JSON.stringify(syncEvt));
+            } catch (_) { }
+
+            if (window.PCTSConstructionManager && typeof window.PCTSConstructionManager.removeProjectFromDashboard === 'function') {
+                try {
+                    await window.PCTSConstructionManager.removeProjectFromDashboard(id, deletedName);
+                } catch (syncDelErr) {
+                    console.warn('Dashboard auto-remove warning:', syncDelErr);
+                }
+            }
+            if (typeof window.renderDashboardYearOptions === 'function') {
+                window.renderDashboardYearOptions();
+            }
             window.renderTables();
+            if (typeof window.syncPsctmWithLiveProjects === 'function') {
+                window.syncPsctmWithLiveProjects({ projects: projects, render: true, force: true });
+            }
+            if (typeof window.renderGisMap === 'function') {
+                window.renderGisMap();
+            }
+            if (typeof Toastify === 'function') {
+                Toastify({
+                    text: `ลบโครงการ "${deletedName || id}" และอัปเดตแดชบอร์ดเรียบร้อยแล้ว`,
+                    duration: 3200,
+                    gravity: 'top',
+                    position: 'right',
+                    backgroundColor: 'linear-gradient(to right, #64748b, #475569)',
+                    stopOnFocus: true
+                }).showToast();
+            }
         } catch (e) {
             console.error('Delete Error:', e);
             alert('ลบโครงการไม่สำเร็จ: ' + (e.message || ''));
@@ -5440,6 +5584,10 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
     const duration = (document.getElementById('projectDurationInput')?.value || '').trim() || '-';
     const projectYear = document.getElementById('projectYearInput')?.value.trim() || '';
     const status = document.getElementById('projectStatusInput').value;
+    const syncToDashboard = document.getElementById('projectSyncDashboardCheck') ? document.getElementById('projectSyncDashboardCheck').checked : true;
+    const dashboardProgram = (document.getElementById('projectDashboardProgramInput')?.value || '').trim();
+    const wbsVal = (document.getElementById('projectWbsInput')?.value || '').trim();
+    const kmRaw = (document.getElementById('projectCircuitKmInput')?.value || '').trim();
     const latRaw = document.getElementById('projectLatInput')?.value.trim();
     const lngRaw = document.getElementById('projectLngInput')?.value.trim();
     const latVal = (latRaw !== undefined && latRaw !== '') ? parseFloat(latRaw) : null;
@@ -5463,6 +5611,9 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
             }
         }
     }
+    const circuitKmVal = kmRaw !== '' && !isNaN(parseFloat(kmRaw))
+        ? Math.max(0, parseFloat(kmRaw))
+        : (routePayload.lineRoute && routePayload.lineRoute.distanceKm ? Number(routePayload.lineRoute.distanceKm) : null);
 
     let targetProjectId = idVal ? parseInt(idVal) : null;
     let targetProject = null;
@@ -5488,6 +5639,10 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
             targetProject.duration = duration;
             targetProject.projectYear = projectYear;
             targetProject.status = status;
+            targetProject.syncToDashboard = syncToDashboard;
+            targetProject.dashboardProgram = dashboardProgram;
+            targetProject.wbs = wbsVal;
+            targetProject.circuitKm = circuitKmVal;
         }
     } else {
         // Add
@@ -5534,6 +5689,10 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
             duration: duration,
             projectYear: projectYear,
             status: status,
+            syncToDashboard: syncToDashboard,
+            dashboardProgram: dashboardProgram,
+            wbs: wbsVal,
+            circuitKm: circuitKmVal,
             tasks: initialTasks,
             gallery: [],
             eot: [],
@@ -5568,6 +5727,16 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
 
     const savedOk = await saveProjects(targetProjectId);
 
+    // Automatically add / update this project on PSCTM Dashboard & persist to Cloud
+    let dashSyncRes = { synced: false };
+    if (targetProject && window.PCTSConstructionManager && typeof window.PCTSConstructionManager.syncProjectToDashboard === 'function') {
+        try {
+            dashSyncRes = await window.PCTSConstructionManager.syncProjectToDashboard(targetProject, { isNew: !idVal });
+        } catch (dashErr) {
+            console.warn('Auto-sync project to dashboard warning:', dashErr);
+        }
+    }
+
     if (submitBtn) {
         submitBtn.disabled = false;
         submitBtn.innerHTML = '<i class="fa-solid fa-save"></i> บันทึกโครงการ';
@@ -5589,9 +5758,12 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
     }
 
     window.closeProjectModal();
-    window.renderTables();
     if (typeof window.renderDashboardYearOptions === 'function') {
         window.renderDashboardYearOptions();
+    }
+    window.renderTables();
+    if (typeof window.syncPsctmWithLiveProjects === 'function') {
+        window.syncPsctmWithLiveProjects({ projects: projects, render: true, force: true });
     }
 
     // Re-render GIS map and project detail view ONLY if detail view is currently open
@@ -5607,11 +5779,12 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
     }
 
     if (savedOk && typeof Toastify === 'function') {
+        const syncedLabel = syncToDashboard ? ' และอัปเดตในแดชบอร์ดอัตโนมัติเรียบร้อยแล้ว' : ' เรียบร้อยแล้ว';
         Toastify({
             text: idVal
-                ? `อัปเดตข้อมูลโครงการ "${name}" เรียบร้อยแล้ว`
-                : `สร้างโครงการใหม่ "${name}" และบันทึกลงฐานข้อมูลเรียบร้อยแล้ว`,
-            duration: 3500,
+                ? `อัปเดตข้อมูลโครงการ "${name}"${syncedLabel}`
+                : `สร้างโครงการใหม่ "${name}"${syncedLabel}`,
+            duration: 3800,
             gravity: 'top',
             position: 'right',
             backgroundColor: 'linear-gradient(to right, #10B981, #059669)',

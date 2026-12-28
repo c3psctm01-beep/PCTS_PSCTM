@@ -152,6 +152,14 @@
                                     }
                                     const yrM = newRecord.details.match(/\[YEAR:(.*?)\]/);
                                     if (yrM && yrM[1] && !newRecord.project_year) proj.projectYear = yrM[1].trim();
+                                    const progM = newRecord.details.match(/\[PROG:(.*?)\]/);
+                                    proj.dashboardProgram = (progM && progM[1]) ? progM[1].trim() : '';
+                                    const wbsM = newRecord.details.match(/\[WBS:(.*?)\]/);
+                                    proj.wbs = (wbsM && wbsM[1]) ? wbsM[1].trim() : (newRecord.wbs || '');
+                                    const kmM = newRecord.details.match(/\[KM:(.*?)\]/);
+                                    proj.circuitKm = (kmM && kmM[1] !== '' && !isNaN(parseFloat(kmM[1]))) ? parseFloat(kmM[1]) : null;
+                                    const dsyncM = newRecord.details.match(/\[DSYNC:(.*?)\]/);
+                                    proj.syncToDashboard = (dsyncM && dsyncM[1].trim() === '0') ? false : true;
                                     const latM = newRecord.details.match(/\[LAT:(.*?)\]/);
                                     if (latM && latM[1] && (newRecord.latitude === undefined || newRecord.latitude === null)) proj.latitude = parseFloat(latM[1]);
                                     const lngM = newRecord.details.match(/\[LNG:(.*?)\]/);
@@ -244,7 +252,7 @@
                     renderDebounceTimer = setTimeout(() => {
                         if (typeof window.renderTables === 'function') window.renderTables();
                         if (typeof window.syncPsctmWithLiveProjects === 'function') {
-                            window.syncPsctmWithLiveProjects({ render: true, force: true });
+                            window.syncPsctmWithLiveProjects({ projects: window.projects, render: true, force: true });
                         }
                         if (typeof window.renderAdminProjects === 'function') window.renderAdminProjects();
                         if (typeof window.renderGisMap === 'function' && window.currentProjectViewMode === 'gis') {

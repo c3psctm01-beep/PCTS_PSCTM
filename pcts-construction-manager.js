@@ -86,12 +86,19 @@
     return (!isNaN(y) && y > 2500) ? y : (new Date().getFullYear() + 543);
   }
 
-  // Recomputes all program-level & macro-level 30-station counts cleanly
+  // Recomputes all program-level & macro-level substation counts cleanly
   function recomputeMacroSummaryTotals(d) {
+    if (window.psctmProjectSyncHelpers && typeof window.psctmProjectSyncHelpers.recomputeSubstationsSummaryTotals === 'function') {
+      window.psctmProjectSyncHelpers.recomputeSubstationsSummaryTotals(d);
+      return;
+    }
     if (!d || !d.substationsSummary || !Array.isArray(d.substationsSummary.programs)) return;
+    d.substationsSummary.programs = d.substationsSummary.programs.filter(pr =>
+      pr && (!pr._autoCreatedProgram || (Array.isArray(pr.stations) && pr.stations.length > 0))
+    );
     let totTarget = 0, totComp = 0, totInProg = 0, totProc = 0;
     d.substationsSummary.programs.forEach(prog => {
-      if (Array.isArray(prog.stations) && prog.stations.length > 0) {
+      if (Array.isArray(prog.stations) && (prog.stations.length > 0 || prog._autoCreatedProgram)) {
         const active = prog.stations.filter(s => s && s.status !== 'cancelled');
         prog.target = active.length;
         prog.completed = active.filter(s => s.status === 'completed').length;
@@ -151,8 +158,7 @@
     if (!isEditorOrAdmin()) {
       throw new Error('เฉพาะสิทธิ์ Editor หรือ Admin เท่านั้นที่สามารถบันทึกข้อมูลได้');
     }
-    const localData = window.appState?.data;
-    if (!localData) throw new Error('ยังไม่ได้โหลดข้อมูลแดชบอร์ด');
+    const localData = window.appState?.data || null;
 
     let workingData = localData;
     // Fetch latest cloud snapshot before applying our row-level mutation so other users' concurrent edits are preserved
@@ -164,10 +170,10 @@
         ]);
         if (freshCloud && (Array.isArray(freshCloud.transmissionLines) || Array.isArray(freshCloud.substationsDetail))) {
           // Ensure permits / substationsSummary aren't lost if cloud lacked them
-          if ((!Array.isArray(freshCloud.permits) || freshCloud.permits.length === 0) && Array.isArray(localData.permits)) {
+          if ((!Array.isArray(freshCloud.permits) || freshCloud.permits.length === 0) && Array.isArray(localData?.permits)) {
             freshCloud.permits = JSON.parse(JSON.stringify(localData.permits));
           }
-          if (!freshCloud.substationsSummary && localData.substationsSummary) {
+          if (!freshCloud.substationsSummary && localData?.substationsSummary) {
             freshCloud.substationsSummary = JSON.parse(JSON.stringify(localData.substationsSummary));
           }
           workingData = freshCloud;
@@ -176,10 +182,12 @@
         console.warn('[ConstructionManager] Row-merge preload skipped, using local state:', err?.message || err);
       }
     }
+    if (!workingData) throw new Error('ยังไม่ได้โหลดข้อมูลแดชบอร์ด');
 
     const resultInfo = mutatorFn(workingData);
     workingData.lastUpdated = fmtDateTimeBE(new Date());
     workingData._lastWebMutationAt = new Date().toISOString();
+    delete workingData._lastLiveProjectSyncSig;
 
     const actor = getActorInfo();
     if (window.DashboardStorage && typeof window.DashboardStorage.saveLatestData === 'function') {
@@ -209,6 +217,7 @@
   let editingTransIndex = -1;
   let editingTransOriginalKey = '';
   let editingTransLiveSynced = false;
+  let editingTransMeta = null;
 
   const TransmissionUI = {
     ensureModal() {
@@ -383,6 +392,7 @@
   let editingSubIndex = -1;
   let editingSubOriginalKey = '';
   let editingSubLiveSynced = false;
+  let editingSubMeta = null;
 
   const SubstationUI = {
     ensureModal() {
@@ -703,7 +713,7 @@
       }
     });
     oldTrans.forEach(ot => {
-      if (!ot || !ot._webEditedAt) return;
+      if (!ot || (!ot._webEditedAt && !ot._autoFromProject)) return;
       const k = normKey(ot.name);
       if (!matchedTransKeys.has(k) && !newTrans.some(nt => normKey(nt.name) === k)) {
         newTrans.push({ ...ot, no: newTrans.length + 1 });
@@ -725,7 +735,7 @@
       }
     });
     oldSubs.forEach(os => {
-      if (!os || !os._webEditedAt) return;
+      if (!os || (!os._webEditedAt && !os._autoFromProject)) return;
       const k = normKey(os.name);
       if (!matchedSubKeys.has(k) && !newSubs.some(ns => normKey(ns.name) === k)) {
         newSubs.push({ ...os, no: newSubs.length + 1 });
@@ -734,14 +744,18 @@
     newSubs.forEach((s, idx) => { s.no = idx + 1; });
     merged.substationsDetail = newSubs;
 
-    // 4. Preserve web-edited 30-Station Macro station statuses
+    // 4. Preserve web-edited Macro station statuses & auto-created programs
     if (existingData.substationsSummary?.programs && merged.substationsSummary?.programs) {
       existingData.substationsSummary.programs.forEach(oldProg => {
-        const newProg = merged.substationsSummary.programs.find(p => p.name === oldProg.name);
+        let newProg = merged.substationsSummary.programs.find(p => p.name === oldProg.name);
+        if (!newProg && oldProg._autoCreatedProgram && Array.isArray(oldProg.stations) && oldProg.stations.length > 0) {
+          newProg = { ...JSON.parse(JSON.stringify(oldProg)), stations: [] };
+          merged.substationsSummary.programs.push(newProg);
+        }
         if (!newProg || !Array.isArray(oldProg.stations)) return;
         if (!Array.isArray(newProg.stations)) newProg.stations = [];
         oldProg.stations.forEach(oldSt => {
-          if (!oldSt || !oldSt._webEditedAt) return;
+          if (!oldSt || (!oldSt._webEditedAt && !oldSt._autoFromProject)) return;
           const k = normKey(oldSt.name);
           const idx = newProg.stations.findIndex(ns => normKey(ns.name) === k);
           if (idx >= 0) {
@@ -760,6 +774,10 @@
         });
       });
       recomputeMacroSummaryTotals(merged);
+    }
+
+    if (Array.isArray(existingData._excludedLiveProjectIds) && existingData._excludedLiveProjectIds.length > 0) {
+      merged._excludedLiveProjectIds = Array.from(new Set(existingData._excludedLiveProjectIds.map(String)));
     }
 
     return merged;
@@ -798,6 +816,7 @@
       editingTransIndex = -1;
       editingTransOriginalKey = '';
       editingTransLiveSynced = false;
+      editingTransMeta = null;
 
       const backdrop = TransmissionUI.ensureModal();
       TransmissionUI.populateDatalists();
@@ -834,7 +853,14 @@
       const item = list[rawIndex];
       editingTransIndex = rawIndex;
       editingTransOriginalKey = normKey(item.name);
-      editingTransLiveSynced = !!item._liveProjectId;
+      editingTransLiveSynced = !!(item._liveProjectId && item._liveProgressSynced);
+      editingTransMeta = {
+        _liveProjectId: item._liveProjectId,
+        _autoFromProject: item._autoFromProject,
+        _liveActiveYears: item._liveActiveYears,
+        _liveStatus: item._liveStatus,
+        workCategory: item.workCategory
+      };
 
       const backdrop = TransmissionUI.ensureModal();
       TransmissionUI.populateDatalists();
@@ -932,14 +958,26 @@
           totalProgress: Math.max(0, Math.min(100, parseFloat(document.getElementById('tmTotalProgress').value) || 0)),
           remarks: document.getElementById('tmRemarks').value.trim(),
           _webEditedAt: new Date().toISOString(),
-          _webEditedBy: getActorInfo().name
+          _webEditedBy: getActorInfo().name,
+          _dashboardManualOverride: true
         };
+        if (editingTransMeta && editingTransMeta._liveProjectId !== undefined) {
+          payload._liveProjectId = editingTransMeta._liveProjectId;
+          if (editingTransMeta._autoFromProject) payload._autoFromProject = true;
+          if (editingTransMeta._liveActiveYears) payload._liveActiveYears = editingTransMeta._liveActiveYears;
+          if (editingTransMeta._liveStatus) payload._liveStatus = editingTransMeta._liveStatus;
+          if (editingTransMeta.workCategory) payload.workCategory = editingTransMeta.workCategory;
+        }
 
         let beforePct = '';
         await saveWithRowMerge((fresh) => {
           if (!Array.isArray(fresh.transmissionLines)) fresh.transmissionLines = [];
           let targetIdx = editingTransIndex;
-          if (editingTransOriginalKey && fresh.transmissionLines[targetIdx] && normKey(fresh.transmissionLines[targetIdx].name) !== editingTransOriginalKey) {
+          if (editingTransMeta && editingTransMeta._liveProjectId !== undefined) {
+            const byPid = fresh.transmissionLines.findIndex(x => x && String(x._liveProjectId) === String(editingTransMeta._liveProjectId));
+            if (byPid >= 0) targetIdx = byPid;
+          }
+          if (editingTransOriginalKey && (!fresh.transmissionLines[targetIdx] || normKey(fresh.transmissionLines[targetIdx].name) !== editingTransOriginalKey)) {
             const found = fresh.transmissionLines.findIndex(x => x && normKey(x.name) === editingTransOriginalKey);
             if (found >= 0) targetIdx = found;
           }
@@ -1000,11 +1038,19 @@
 
       try {
         const targetKey = normKey(item.name);
+        const targetLiveId = (item._liveProjectId !== undefined && item._liveProjectId !== null) ? String(item._liveProjectId) : '';
         await saveWithRowMerge((fresh) => {
-          if (!Array.isArray(fresh.transmissionLines)) return;
-          const idx = fresh.transmissionLines.findIndex(x => x && normKey(x.name) === targetKey);
+          if (!Array.isArray(fresh.transmissionLines)) fresh.transmissionLines = [];
+          const idx = fresh.transmissionLines.findIndex(x => x && (
+            (targetLiveId && String(x._liveProjectId) === targetLiveId) ||
+            normKey(x.name) === targetKey
+          ));
           if (idx >= 0) fresh.transmissionLines.splice(idx, 1);
           fresh.transmissionLines.forEach((t, i) => { t.no = i + 1; });
+          if (targetLiveId) {
+            if (!Array.isArray(fresh._excludedLiveProjectIds)) fresh._excludedLiveProjectIds = [];
+            if (!fresh._excludedLiveProjectIds.includes(targetLiveId)) fresh._excludedLiveProjectIds.push(targetLiveId);
+          }
         }, {
           module: 'project',
           action: 'delete',
@@ -1029,6 +1075,7 @@
       editingSubIndex = -1;
       editingSubOriginalKey = '';
       editingSubLiveSynced = false;
+      editingSubMeta = null;
 
       const backdrop = SubstationUI.ensureModal();
       SubstationUI.populateDatalist();
@@ -1060,7 +1107,13 @@
       const item = list[rawIndex];
       editingSubIndex = rawIndex;
       editingSubOriginalKey = normKey(item.name);
-      editingSubLiveSynced = !!item._liveProjectId;
+      editingSubLiveSynced = !!(item._liveProjectId && item._liveProgressSynced);
+      editingSubMeta = {
+        _liveProjectId: item._liveProjectId,
+        _autoFromProject: item._autoFromProject,
+        _liveActiveYears: item._liveActiveYears,
+        _liveStatus: item._liveStatus
+      };
 
       const backdrop = SubstationUI.ensureModal();
       SubstationUI.populateDatalist();
@@ -1131,14 +1184,25 @@
           committee: document.getElementById('smCommittee').value.trim(),
           statusText: document.getElementById('smStatusText').value.trim(),
           _webEditedAt: new Date().toISOString(),
-          _webEditedBy: getActorInfo().name
+          _webEditedBy: getActorInfo().name,
+          _dashboardManualOverride: true
         };
+        if (editingSubMeta && editingSubMeta._liveProjectId !== undefined) {
+          payload._liveProjectId = editingSubMeta._liveProjectId;
+          if (editingSubMeta._autoFromProject) payload._autoFromProject = true;
+          if (editingSubMeta._liveActiveYears) payload._liveActiveYears = editingSubMeta._liveActiveYears;
+          if (editingSubMeta._liveStatus) payload._liveStatus = editingSubMeta._liveStatus;
+        }
 
         let beforePct = '';
         await saveWithRowMerge((fresh) => {
           if (!Array.isArray(fresh.substationsDetail)) fresh.substationsDetail = [];
           let targetIdx = editingSubIndex;
-          if (editingSubOriginalKey && fresh.substationsDetail[targetIdx] && normKey(fresh.substationsDetail[targetIdx].name) !== editingSubOriginalKey) {
+          if (editingSubMeta && editingSubMeta._liveProjectId !== undefined) {
+            const byPid = fresh.substationsDetail.findIndex(x => x && String(x._liveProjectId) === String(editingSubMeta._liveProjectId));
+            if (byPid >= 0) targetIdx = byPid;
+          }
+          if (editingSubOriginalKey && (!fresh.substationsDetail[targetIdx] || normKey(fresh.substationsDetail[targetIdx].name) !== editingSubOriginalKey)) {
             const found = fresh.substationsDetail.findIndex(x => x && normKey(x.name) === editingSubOriginalKey);
             if (found >= 0) targetIdx = found;
           }
@@ -1185,19 +1249,32 @@
 
       try {
         const targetKey = normKey(item.name);
+        const targetLiveId = (item._liveProjectId !== undefined && item._liveProjectId !== null) ? String(item._liveProjectId) : '';
         await saveWithRowMerge((fresh) => {
-          if (!Array.isArray(fresh.substationsDetail)) return;
-          const idx = fresh.substationsDetail.findIndex(x => x && normKey(x.name) === targetKey);
+          if (!Array.isArray(fresh.substationsDetail)) fresh.substationsDetail = [];
+          const idx = fresh.substationsDetail.findIndex(x => x && (
+            (targetLiveId && String(x._liveProjectId) === targetLiveId) ||
+            normKey(x.name) === targetKey
+          ));
           if (idx >= 0) fresh.substationsDetail.splice(idx, 1);
           fresh.substationsDetail.forEach((s, i) => { s.no = i + 1; });
-          // Re-index detailIndex in 30-station macro summary
+          // Remove auto-added macro station & re-index detailIndex in macro summary
           (fresh.substationsSummary?.programs || []).forEach(prog => {
-            (prog.stations || []).forEach(st => {
+            if (!Array.isArray(prog.stations)) return;
+            if (targetLiveId) {
+              prog.stations = prog.stations.filter(st => !(st && st._autoFromProject && String(st._liveProjectId) === targetLiveId));
+            }
+            prog.stations.forEach(st => {
               const found = fresh.substationsDetail.findIndex(sd => normKey(sd.name) === normKey(st.name));
               if (found >= 0) st.detailIndex = found;
               else delete st.detailIndex;
             });
           });
+          recomputeMacroSummaryTotals(fresh);
+          if (targetLiveId) {
+            if (!Array.isArray(fresh._excludedLiveProjectIds)) fresh._excludedLiveProjectIds = [];
+            if (!fresh._excludedLiveProjectIds.includes(targetLiveId)) fresh._excludedLiveProjectIds.push(targetLiveId);
+          }
         }, {
           module: 'project',
           action: 'delete',
@@ -1514,6 +1591,265 @@
         backdrop.querySelector('#btnExcelImportReplaceAll').onclick = () => finish('replace');
         backdrop.classList.add('open');
       });
+    },
+
+    // --- Automatic Sync from PCTS Project Create / Edit / Delete -> PSCTM Dashboard Cloud ---
+    async syncProjectToDashboard(project, options = {}) {
+      if (!project || project.id === undefined || project.id === null || !project.name) {
+        return { synced: false, reason: 'invalid_project' };
+      }
+      if (!isEditorOrAdmin()) {
+        return { synced: false, reason: 'unauthorized' };
+      }
+      const helpers = window.psctmProjectSyncHelpers;
+      if (!helpers) {
+        return { synced: false, reason: 'helpers_unavailable' };
+      }
+
+      const pid = String(project.id);
+      const syncEnabled = helpers.getProjectSyncEnabled(project);
+      const cat = helpers.getProjectDashboardCategory(project);
+      const nowIso = new Date().toISOString();
+      const actorName = getActorInfo().name;
+
+      try {
+        let actionTaken = 'updated';
+        await saveWithRowMerge((fresh) => {
+          if (!Array.isArray(fresh.transmissionLines)) fresh.transmissionLines = [];
+          if (!Array.isArray(fresh.substationsDetail)) fresh.substationsDetail = [];
+          if (!Array.isArray(fresh._excludedLiveProjectIds)) fresh._excludedLiveProjectIds = [];
+          if (typeof helpers.ensureSubstationsEnriched === 'function') {
+            helpers.ensureSubstationsEnriched(fresh);
+          }
+
+          if (!syncEnabled) {
+            // User explicitly opted out of dashboard sync for this project
+            fresh.transmissionLines = fresh.transmissionLines.filter(t => !(t && t._autoFromProject && String(t._liveProjectId) === pid));
+            fresh.substationsDetail = fresh.substationsDetail.filter(s => !(s && s._autoFromProject && String(s._liveProjectId) === pid));
+            (fresh.substationsSummary?.programs || []).forEach(prog => {
+              if (Array.isArray(prog.stations)) {
+                prog.stations = prog.stations.filter(st => !(st && st._autoFromProject && String(st._liveProjectId) === pid));
+              }
+            });
+            if (!fresh._excludedLiveProjectIds.includes(pid)) {
+              fresh._excludedLiveProjectIds.push(pid);
+            }
+            fresh.transmissionLines.forEach((t, i) => { if (t) t.no = i + 1; });
+            fresh.substationsDetail.forEach((s, i) => { if (s) s.no = i + 1; });
+            recomputeMacroSummaryTotals(fresh);
+            actionTaken = 'excluded';
+            return;
+          }
+
+          // Re-enable if previously excluded
+          fresh._excludedLiveProjectIds = fresh._excludedLiveProjectIds.filter(x => String(x) !== pid);
+
+          if (cat === 'transmission' || cat === 'protection') {
+            // If project previously lived in substations as auto-created, remove old substation entries
+            fresh.substationsDetail = fresh.substationsDetail.filter(s => !(s && s._autoFromProject && String(s._liveProjectId) === pid));
+            (fresh.substationsSummary?.programs || []).forEach(prog => {
+              if (Array.isArray(prog.stations)) {
+                prog.stations = prog.stations.filter(st => !(st && st._autoFromProject && String(st._liveProjectId) === pid));
+              }
+            });
+
+            let matchIdx = fresh.transmissionLines.findIndex(t => t && String(t._liveProjectId) === pid);
+            if (matchIdx < 0 && cat === 'transmission') {
+              const nk = helpers.normalizeFacilityKey(project.name);
+              if (nk) {
+                matchIdx = fresh.transmissionLines.findIndex(t => t && helpers.normalizeFacilityKey(t.name) === nk);
+              }
+            }
+
+            if (matchIdx >= 0) {
+              const existing = fresh.transmissionLines[matchIdx];
+              const updated = helpers.buildTransmissionItemFromProject(project, fresh, {
+                ...existing,
+                _dashboardManualOverride: false
+              });
+              updated._webEditedAt = nowIso;
+              updated._webEditedBy = actorName;
+              fresh.transmissionLines[matchIdx] = updated;
+              actionTaken = 'updated';
+            } else {
+              const created = helpers.buildTransmissionItemFromProject(project, fresh, null);
+              created._webEditedAt = nowIso;
+              created._webEditedBy = actorName;
+              fresh.transmissionLines.push(created);
+              actionTaken = 'added';
+            }
+          } else {
+            // Substation (permanent or temporary)
+            // If project previously lived in transmissionLines as auto-created, remove old transmission entry
+            fresh.transmissionLines = fresh.transmissionLines.filter(t => !(t && t._autoFromProject && String(t._liveProjectId) === pid));
+
+            let matchIdx = fresh.substationsDetail.findIndex(s => s && String(s._liveProjectId) === pid);
+            if (matchIdx < 0) {
+              const nk = helpers.normalizeFacilityKey(project.name);
+              if (nk) {
+                matchIdx = fresh.substationsDetail.findIndex(s => s && helpers.normalizeFacilityKey(s.name) === nk);
+              }
+            }
+
+            let finalIdx = matchIdx;
+            if (matchIdx >= 0) {
+              const existing = fresh.substationsDetail[matchIdx];
+              const updated = helpers.buildSubstationItemFromProject(project, fresh, {
+                ...existing,
+                _dashboardManualOverride: false
+              });
+              updated._webEditedAt = nowIso;
+              updated._webEditedBy = actorName;
+              fresh.substationsDetail[matchIdx] = updated;
+              actionTaken = 'updated';
+            } else {
+              const created = helpers.buildSubstationItemFromProject(project, fresh, null);
+              created._webEditedAt = nowIso;
+              created._webEditedBy = actorName;
+              fresh.substationsDetail.push(created);
+              finalIdx = fresh.substationsDetail.length - 1;
+              actionTaken = 'added';
+            }
+
+            // Also sync into Macro Summary programs
+            if (fresh.substationsSummary && Array.isArray(fresh.substationsSummary.programs)) {
+              // If user changed explicit program name for an auto-created station, move it cleanly
+              const detailItem = fresh.substationsDetail[finalIdx];
+              const targetProgName = detailItem?.project || '';
+              if (targetProgName) {
+                fresh.substationsSummary.programs.forEach(pr => {
+                  if (!Array.isArray(pr.stations) || pr.name === targetProgName) return;
+                  pr.stations = pr.stations.filter(st => !(st && st._autoFromProject && String(st._liveProjectId) === pid));
+                });
+              }
+              helpers.upsertSubstationInMacroSummary(fresh, project, finalIdx, detailItem);
+              (fresh.substationsSummary.programs || []).forEach(pr => {
+                (pr.stations || []).forEach(st => {
+                  if (st && String(st._liveProjectId) === pid) {
+                    st._webEditedAt = nowIso;
+                    st._webEditedBy = actorName;
+                  }
+                });
+              });
+            }
+          }
+
+          // Renumber & re-link all detailIndex cleanly
+          fresh.transmissionLines.forEach((t, i) => { if (t) t.no = i + 1; });
+          fresh.substationsDetail.forEach((s, i) => { if (s) s.no = i + 1; });
+          if (fresh.substationsSummary && Array.isArray(fresh.substationsSummary.programs)) {
+            fresh.substationsSummary.programs.forEach(prog => {
+              (prog.stations || []).forEach(st => {
+                if (!st) return;
+                const dIdx = fresh.substationsDetail.findIndex(sd =>
+                  sd && (
+                    (st._liveProjectId !== undefined && sd._liveProjectId !== undefined && String(sd._liveProjectId) === String(st._liveProjectId)) ||
+                    (helpers.normalizeFacilityKey(sd.name) && helpers.normalizeFacilityKey(sd.name) === helpers.normalizeFacilityKey(st.name))
+                  )
+                );
+                if (dIdx >= 0) st.detailIndex = dIdx;
+                else delete st.detailIndex;
+              });
+            });
+            recomputeMacroSummaryTotals(fresh);
+          }
+        }, {
+          module: 'project',
+          action: options.isNew ? 'create' : 'update',
+          targetName: `[แดชบอร์ดอัตโนมัติ] ${project.name}`,
+          summary: syncEnabled
+            ? `${options.isNew ? 'เพิ่มโครงการใหม่' : 'อัปเดตข้อมูลโครงการ'}เข้าหน้าแดชบอร์ดโดยอัตโนมัติ (${project.workType || '-'})`
+            : `ปิดการแสดงผลโครงการบนหน้าแดชบอร์ด`,
+          afterVal: project.status || '-'
+        });
+
+        return { synced: true, action: actionTaken };
+      } catch (err) {
+        console.warn('[ConstructionManager] Auto dashboard sync warning:', err?.message || err);
+        return { synced: false, error: err?.message || String(err) };
+      }
+    },
+
+    async removeProjectFromDashboard(projectId, projectName = '') {
+      if (projectId === undefined || projectId === null) return { removed: false };
+      if (!isEditorOrAdmin()) return { removed: false };
+      const pid = String(projectId);
+      const helpers = window.psctmProjectSyncHelpers;
+
+      try {
+        let removedAny = false;
+        await saveWithRowMerge((fresh) => {
+          if (Array.isArray(fresh.transmissionLines)) {
+            const beforeLen = fresh.transmissionLines.length;
+            fresh.transmissionLines = fresh.transmissionLines.filter(t => {
+              if (!t) return false;
+              if (String(t._liveProjectId) === pid) {
+                if (t._autoFromProject) return false;
+                delete t._liveProjectId;
+                delete t._liveProgressSynced;
+              }
+              return true;
+            });
+            if (fresh.transmissionLines.length !== beforeLen) removedAny = true;
+            fresh.transmissionLines.forEach((t, i) => { t.no = i + 1; });
+          }
+
+          if (Array.isArray(fresh.substationsDetail)) {
+            const beforeLen = fresh.substationsDetail.length;
+            fresh.substationsDetail = fresh.substationsDetail.filter(s => {
+              if (!s) return false;
+              if (String(s._liveProjectId) === pid) {
+                if (s._autoFromProject) return false;
+                delete s._liveProjectId;
+                delete s._liveProgressSynced;
+              }
+              return true;
+            });
+            if (fresh.substationsDetail.length !== beforeLen) removedAny = true;
+            fresh.substationsDetail.forEach((s, i) => { s.no = i + 1; });
+          }
+
+          if (fresh.substationsSummary && Array.isArray(fresh.substationsSummary.programs)) {
+            fresh.substationsSummary.programs.forEach(prog => {
+              if (!Array.isArray(prog.stations)) return;
+              const beforeLen = prog.stations.length;
+              prog.stations = prog.stations.filter(st => {
+                if (!st) return false;
+                if (String(st._liveProjectId) === pid) {
+                  if (st._autoFromProject) return false;
+                  delete st._liveProjectId;
+                }
+                return true;
+              });
+              if (prog.stations.length !== beforeLen) removedAny = true;
+              prog.stations.forEach(st => {
+                const nk = helpers ? helpers.normalizeFacilityKey(st.name) : normKey(st.name);
+                const dIdx = (fresh.substationsDetail || []).findIndex(sd =>
+                  sd && ((helpers ? helpers.normalizeFacilityKey(sd.name) : normKey(sd.name)) === nk)
+                );
+                if (dIdx >= 0) st.detailIndex = dIdx;
+                else delete st.detailIndex;
+              });
+            });
+            recomputeMacroSummaryTotals(fresh);
+          }
+
+          if (Array.isArray(fresh._excludedLiveProjectIds)) {
+            fresh._excludedLiveProjectIds = fresh._excludedLiveProjectIds.filter(x => String(x) !== pid);
+          }
+        }, {
+          module: 'project',
+          action: 'delete',
+          targetName: `[แดชบอร์ดอัตโนมัติ] ${projectName || 'โครงการ #' + pid}`,
+          summary: 'ลบโครงการที่เชื่อมโยงออกจากหน้าแดชบอร์ดโดยอัตโนมัติ',
+          afterVal: 'ลบรายการแล้ว'
+        });
+
+        return { removed: removedAny };
+      } catch (err) {
+        console.warn('[ConstructionManager] Auto dashboard remove warning:', err?.message || err);
+        return { removed: false, error: err?.message || String(err) };
+      }
     }
   };
 

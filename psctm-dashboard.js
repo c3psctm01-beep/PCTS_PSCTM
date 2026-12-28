@@ -664,10 +664,11 @@
                 ...transList.map(item => {
                   const prog = Number(item.displayProgress ?? item.totalProgress) || 0;
                   const progLbl = formatItemProgressLabel(item, prog);
+                  const isProt = item.workCategory === 'protection';
                   return `
                     <tr>
-                      <td style="text-align:center;"><span class="pdf-tag pdf-tag-blue">สายส่ง 115 kV</span></td>
-                      <td><strong>${escapeHtml(item.name)}</strong><div class="pdf-muted">${escapeHtml(item.project)} (${formatKm(item.circuitKm)} วงจร-กม.)</div></td>
+                      <td style="text-align:center;"><span class="pdf-tag ${isProt ? 'pdf-tag-emerald' : 'pdf-tag-blue'}">${isProt ? 'อุปกรณ์ป้องกัน 115 kV' : 'สายส่ง 115 kV'}</span></td>
+                      <td><strong>${escapeHtml(item.name)}</strong><div class="pdf-muted">${escapeHtml(item.project)}${Number(item.circuitKm) > 0 ? ` (${formatKm(item.circuitKm)} วงจร-กม.)` : ''}</div></td>
                       <td>${escapeHtml(item.builder || '-')}</td>
                       <td>${pdfProgressBadge(prog, progLbl)}</td>
                       <td>${cleanMultiline(item.remarks)}</td>
@@ -824,10 +825,10 @@
               }).join('');
 
               pagePayloads.push({
-                sectionBanner: 'ส่วนที่ 3: สรุปภาพรวมสถานีไฟฟ้าตามแผนงานโครงการ (รวม 30 สถานี)',
+                sectionBanner: `ส่วนที่ 3: สรุปภาพรวมสถานีไฟฟ้าตามแผนงานโครงการ (รวม ${tTarg || 30} สถานี)`,
                 bodyHtml: `
                   <div class="pdf-charts-2col" style="margin-bottom:8px;">
-                    ${renderChartBox('สัดส่วนสถานะสถานีไฟฟ้าทั้งหมด (รวม 30 สถานี)', chartImgs.subSummaryDonut, 165)}
+                    ${renderChartBox(`สัดส่วนสถานะสถานีไฟฟ้าทั้งหมด (รวม ${tTarg || 30} สถานี)`, chartImgs.subSummaryDonut, 165)}
                     ${renderChartBox('สถานะงานแยกตามแผนงานโครงการ', chartImgs.subProgramsBar, 165)}
                   </div>
                   <table class="pdf-fixed-table">
@@ -1151,6 +1152,7 @@
                 }
                 .pdf-tag-blue { background: #e0f2fe !important; color: #0369a1 !important; border: 1px solid #bae6fd !important; }
                 .pdf-tag-purple { background: #f3e8ff !important; color: #6b21a8 !important; border: 1px solid #d8b4fe !important; }
+                .pdf-tag-emerald { background: #d1fae5 !important; color: #047857 !important; border: 1px solid #6ee7b7 !important; }
                 .pdf-muted { font-size: 7.8px !important; color: #64748b !important; margin-top: 2px !important; }
                 .pdf-page-ftr {
                   display: flex !important;
@@ -1797,6 +1799,8 @@
 
     if (d && d.transmissionLines) {
       d.transmissionLines.forEach(t => {
+        if (t.reportYear) addValidYear(t.reportYear);
+        if (Array.isArray(t._liveActiveYears)) t._liveActiveYears.forEach(y => addValidYear(y));
         Object.keys(t).forEach(k => {
           const mMonth = k.match(/^monthly(25\d{2})$/);
           if (mMonth && t[k]) addValidYear(mMonth[1]);
@@ -1810,6 +1814,7 @@
 
     if (d && d.substationsDetail) {
       d.substationsDetail.forEach(s => {
+        if (Array.isArray(s._liveActiveYears)) s._liveActiveYears.forEach(y => addValidYear(y));
         const text = (s.contract || '') + ' ' + (s.statusText || '') + ' ' + (s.project || '') + ' ' + (s.wbs || '');
         extractThaiYearsFromText(text).forEach(y => addValidYear(y));
 
@@ -2021,11 +2026,36 @@
     if (!sb) return null;
     try {
       const res = await Promise.race([
-        sb.from('projects').select('id,name,work_type,project_year,status,tasks,details,contractor,supervisor,duration,start_date,end_date,updated_at').order('id', { ascending: true }),
+        sb.from('projects').select('*').order('id', { ascending: true }),
         new Promise(resolve => setTimeout(() => resolve({ data: null }), 2500))
       ]);
       if (res && Array.isArray(res.data) && res.data.length > 0) {
-        return res.data;
+        return res.data.map(row => {
+          const det = String(row.details || '');
+          const tag = (k) => {
+            const m = det.match(new RegExp(`\\[${k}:(.*?)\\]`));
+            return m && m[1] !== undefined ? m[1].trim() : '';
+          };
+          const dsyncVal = tag('DSYNC');
+          const kmTag = tag('KM');
+          return {
+            ...row,
+            workType: row.work_type || tag('WORKTYPE') || '',
+            projectYear: row.project_year || tag('YEAR') || '',
+            type: row.type || tag('TYPE') || 'จ้างเหมา',
+            supervisor: row.supervisor || tag('SUP') || '',
+            committee: row.committee || tag('COM') || '',
+            committee1: row.committee1 || tag('COM1') || '',
+            committee2: row.committee2 || tag('COM2') || '',
+            committee3: row.committee3 || tag('COM3') || '',
+            lineRoute: row.line_route || null,
+            wbs: row.wbs || tag('WBS') || '',
+            dashboardProgram: tag('PROG') || '',
+            circuitKm: kmTag !== '' && !isNaN(parseFloat(kmTag)) ? parseFloat(kmTag) : null,
+            syncToDashboard: dsyncVal === '0' ? false : true,
+            updatedAt: row.updated_at || null
+          };
+        });
       }
     } catch (_) { /* ignore */ }
     return null;
@@ -2233,6 +2263,441 @@
     return null;
   }
 
+  function parseProjectTag(details, tagName) {
+    if (!details || typeof details !== 'string') return '';
+    const m = details.match(new RegExp(`\\[${tagName}:(.*?)\\]`));
+    return m && m[1] !== undefined ? m[1].trim() : '';
+  }
+
+  function getProjectSyncEnabled(p) {
+    if (!p) return false;
+    if (p.syncToDashboard === false) return false;
+    if (parseProjectTag(p.details, 'DSYNC') === '0') return false;
+    return true;
+  }
+
+  function getProjectDashboardCategory(p) {
+    if (!p) return 'substation';
+    let rawWt = String(p.workType || p.work_type || parseProjectTag(p.details, 'WORKTYPE') || '').trim();
+    if (!rawWt && typeof window.inferProjectWorkType === 'function') {
+      rawWt = String(window.inferProjectWorkType(p) || '').trim();
+    }
+    const rawName = String(p.name || '').toLowerCase();
+    if (rawWt === 'งานก่อสร้างระบบสายส่ง 115 kV') return 'transmission';
+    if (rawWt === 'งานติดตั้งอุปกรณ์ป้องกัน 115 kV') return 'protection';
+    if (rawWt === 'งานสถานีไฟฟ้าถาวร' || rawWt === 'สถานีไฟฟ้าชั่วคราว') return 'substation';
+    if (/สายส่ง|tap\s*line|cut\s*&\s*turn|เชื่อมโยงสายส่ง|เพิ่มจุดจ่ายไฟ/.test(rawName)) return 'transmission';
+    if (/อุปกรณ์ป้องกัน|\blbs\b|\brelay\b/.test(rawName)) return 'protection';
+    return 'substation';
+  }
+
+  function extractProjectWbs(p) {
+    if (!p) return '-';
+    if (p.wbs && String(p.wbs).trim() && String(p.wbs).trim() !== '-') return String(p.wbs).trim();
+    const fromTag = parseProjectTag(p.details, 'WBS');
+    if (fromTag) return fromTag;
+    if (p.disbursement && Array.isArray(p.disbursement.items) && p.disbursement.items.length > 0) {
+      const firstWbs = String(p.disbursement.items[0]?.wbs || '').trim();
+      if (firstWbs && firstWbs !== '-') return firstWbs;
+    }
+    return '-';
+  }
+
+  function extractProjectCircuitKm(p) {
+    if (!p) return 0;
+    if (p.circuitKm !== undefined && p.circuitKm !== null && p.circuitKm !== '' && !isNaN(Number(p.circuitKm))) {
+      return Math.max(0, Math.round(Number(p.circuitKm) * 100) / 100);
+    }
+    const tagKm = parseProjectTag(p.details, 'KM');
+    if (tagKm !== '' && !isNaN(Number(tagKm))) {
+      return Math.max(0, Math.round(Number(tagKm) * 100) / 100);
+    }
+    const lr = p.lineRoute || p.line_route;
+    if (lr && typeof lr === 'object' && lr.distanceKm !== undefined && !isNaN(Number(lr.distanceKm))) {
+      return Math.max(0, Math.round(Number(lr.distanceKm) * 100) / 100);
+    }
+    return 0;
+  }
+
+  function extractProjectCleanRemarks(p) {
+    if (!p) return '-';
+    let raw = String(p.details || '');
+    if (typeof window.cleanProjectDetails === 'function') {
+      raw = window.cleanProjectDetails(raw);
+    } else {
+      raw = raw.replace(/\[[A-Za-z0-9_-]+:[\s\S]*?\]/g, '').trim();
+    }
+    if (raw) return raw;
+    const st = String(p.status || '').trim();
+    if (st === 'แล้วเสร็จ') return 'งานก่อสร้างแล้วเสร็จ';
+    if (st) return `สถานะ: ${st}`;
+    return 'อยู่ระหว่างดำเนินการ';
+  }
+
+  function extractProjectActiveYearsSafe(p) {
+    if (typeof window.getProjectActiveYears === 'function') {
+      const yrs = window.getProjectActiveYears(p);
+      if (Array.isArray(yrs) && yrs.length > 0) return yrs;
+    }
+    const currentYear = new Date().getFullYear() + 543;
+    const yrStr = String(p?.projectYear || p?.project_year || parseProjectTag(p?.details, 'YEAR') || '');
+    const m = yrStr.match(/25\d{2}/g);
+    if (m && m.length > 0) {
+      const nums = m.map(Number).sort((a, b) => a - b);
+      const out = [];
+      for (let y = nums[0]; y <= nums[nums.length - 1]; y++) out.push(y);
+      return out;
+    }
+    return [currentYear];
+  }
+
+  function splitContractAndDuration(rawDuration) {
+    const str = String(rawDuration || '').trim();
+    if (!str || str === '-') return { contract: '-', duration: '' };
+    const pureDays = str.match(/^(\d+(?:\.\d+)?)\s*(?:วัน)?$/);
+    if (pureDays) {
+      return { contract: '-', duration: pureDays[1] };
+    }
+    return { contract: str, duration: '' };
+  }
+
+  function formatProjectCommittee(p) {
+    if (!p) return '';
+    const list = [p.committee1, p.committee2, p.committee3].map(s => String(s || '').trim()).filter(Boolean);
+    if (list.length > 0) {
+      return list.map((name, i) => `${i + 1}. ${name}`).join('\n');
+    }
+    return String(p.committee || '').trim();
+  }
+
+  function resolveProjectContractorOrBuilder(p) {
+    const c = String(p?.contractor || '').trim();
+    if (c && c !== '-') return c;
+    const t = String(p?.type || parseProjectTag(p?.details, 'TYPE') || '').trim();
+    if (t === 'ดำเนินการเอง') return 'กฟภ. ดำเนินการเอง';
+    const st = String(p?.status || '').trim();
+    if (st === 'อยู่ระหว่างจัดจ้าง') return 'อยู่ระหว่างจัดจ้าง';
+    if (st === 'อยู่ระหว่างออกแบบประมาณการ' || st === 'ออกแบบประมาณการ') return 'อยู่ระหว่างออกแบบฯ';
+    if (st === 'อยู่ระหว่างรองบประมาณ' || st === 'รองบประมาณ') return 'รองบประมาณ';
+    return 'กฟภ. ดำเนินการเอง';
+  }
+
+  function mapPctsStatusToMacro(status, pctNum) {
+    const st = String(status || '').trim();
+    if (Number(pctNum) >= 100 || st === 'แล้วเสร็จ') {
+      return { status: 'completed', statusLabel: 'แล้วเสร็จ' };
+    }
+    if (st === 'อยู่ระหว่างจัดจ้าง') {
+      return { status: 'procuring', statusLabel: 'อยู่ระหว่างจัดจ้าง' };
+    }
+    if (st === 'อยู่ระหว่างรองบประมาณ' || st === 'รองบประมาณ') {
+      return { status: 'procuring', statusLabel: 'อยู่ระหว่างรองบประมาณ' };
+    }
+    if (st === 'อยู่ระหว่างออกแบบประมาณการ' || st === 'ออกแบบประมาณการ') {
+      return { status: 'procuring', statusLabel: 'ออกแบบประมาณการ' };
+    }
+    return { status: 'inProgress', statusLabel: st || 'อยู่ระหว่างก่อสร้าง' };
+  }
+
+  function inferProjectDashboardProgram(p, d, category) {
+    const explicitProg = String(p?.dashboardProgram || parseProjectTag(p?.details, 'PROG') || '').trim();
+    if (explicitProg) return explicitProg;
+
+    const activeYears = extractProjectActiveYearsSafe(p);
+    const primaryYear = activeYears[0] || (new Date().getFullYear() + 543);
+    const rawWt = String(p?.workType || p?.work_type || parseProjectTag(p?.details, 'WORKTYPE') || '').trim();
+
+    if (category === 'substation') {
+      // Check if station already exists in substationsSummary programs
+      const normName = normalizeFacilityKey(p?.name);
+      if (normName && d?.substationsSummary?.programs) {
+        for (const prog of d.substationsSummary.programs) {
+          if (Array.isArray(prog.stations) && prog.stations.some(st => st && normalizeFacilityKey(st.name) === normName)) {
+            return prog.name;
+          }
+        }
+      }
+      if (rawWt === 'สถานีไฟฟ้าชั่วคราว' || /ชั่วคราว|\(ช\)/.test(String(p?.name || ''))) {
+        if (d?.substationsSummary?.programs) {
+          const matchedTemp = d.substationsSummary.programs.find(pr =>
+            pr && pr.name && pr.name.includes('ชั่วคราว') && pr.name.includes(String(primaryYear))
+          );
+          if (matchedTemp) return matchedTemp.name;
+        }
+        return `งบลงทุนประจำปี ${primaryYear} (ชั่วคราว)`;
+      }
+      return `งบลงทุนประจำปี ${primaryYear} (สถานีถาวร)`;
+    }
+
+    if (category === 'protection') {
+      return 'อุปกรณ์ป้องกัน 115 kV';
+    }
+    const pType = String(p?.type || parseProjectTag(p?.details, 'TYPE') || '').trim();
+    return pType === 'ดำเนินการเอง' ? 'งบลงทุน (ดำเนินการเอง)' : 'งบลงทุน';
+  }
+
+  function buildTransmissionItemFromProject(p, d, existingItem = null) {
+    const cat = getProjectDashboardCategory(p);
+    const isProtection = cat === 'protection';
+    const live = computeLiveProjectActual(p);
+    const activeYears = extractProjectActiveYearsSafe(p);
+    const primaryYear = activeYears[0] || (new Date().getFullYear() + 543);
+    const prevYear = primaryYear - 1;
+    const nowIso = extractLiveProjectUpdatedAt(p) || new Date().toISOString();
+    const progName = inferProjectDashboardProgram(p, d, cat);
+    const kmVal = extractProjectCircuitKm(p);
+    const builderName = resolveProjectContractorOrBuilder(p);
+    const remarksText = extractProjectCleanRemarks(p);
+
+    if (existingItem) {
+      const next = { ...existingItem };
+      const allowMetaOverwrite = !!existingItem._autoFromProject && !existingItem._dashboardManualOverride;
+      if (allowMetaOverwrite) {
+        next.name = p.name;
+        next.builder = builderName;
+        if (p.dashboardProgram || parseProjectTag(p.details, 'PROG')) {
+          next.project = progName;
+        }
+        if (kmVal > 0 || !next.circuitKm) {
+          next.circuitKm = kmVal;
+        }
+        next.reportYear = primaryYear;
+        next.prevYear = prevYear;
+        next.workCategory = isProtection ? 'protection' : 'transmission';
+        if (!next.remarks || next.remarks === '-' || /^สถานะ:|^อยู่ระหว่างดำเนินการ|^งานก่อสร้างแล้วเสร็จ$/.test(String(next.remarks).trim())) {
+          next.remarks = remarksText;
+        }
+      }
+      next._liveProjectId = p.id;
+      next._liveStatus = p.status || '';
+      next._liveActiveYears = activeYears;
+      next._liveUpdatedAt = nowIso;
+      next._liveProgressSynced = live.hasData;
+      if (live.hasData) {
+        if (next._baseTotalProgress === undefined) next._baseTotalProgress = next.totalProgress;
+        next.totalProgress = live.pctNum;
+        next._liveProgressText = live.pctText;
+      }
+      return next;
+    }
+
+    const item = {
+      no: (Array.isArray(d?.transmissionLines) ? d.transmissionLines.length : 0) + 1,
+      project: progName,
+      name: p.name,
+      circuitKm: kmVal,
+      builder: builderName,
+      reportYear: primaryYear,
+      prevYear: prevYear,
+      totalProgress: live.hasData ? live.pctNum : 0,
+      remarks: remarksText,
+      workCategory: isProtection ? 'protection' : 'transmission',
+      _liveProjectId: p.id,
+      _liveStatus: p.status || '',
+      _liveActiveYears: activeYears,
+      _liveUpdatedAt: nowIso,
+      _liveProgressText: live.hasData ? live.pctText : null,
+      _liveProgressSynced: live.hasData,
+      _autoFromProject: true
+    };
+    item[`progress${prevYear}`] = 0;
+    item[`monthly${primaryYear}`] = {};
+    if (primaryYear === 2569) {
+      item.progress2568 = 0;
+      item.monthly2569 = {};
+    }
+    return item;
+  }
+
+  function buildSubstationItemFromProject(p, d, existingItem = null) {
+    const live = computeLiveProjectActual(p);
+    const activeYears = extractProjectActiveYearsSafe(p);
+    const nowIso = extractLiveProjectUpdatedAt(p) || new Date().toISOString();
+    const progName = inferProjectDashboardProgram(p, d, 'substation');
+    const wbsVal = extractProjectWbs(p);
+    const contractorName = resolveProjectContractorOrBuilder(p);
+    const { contract, duration } = splitContractAndDuration(p.duration);
+    const committeeStr = formatProjectCommittee(p);
+    const supervisorStr = (p.supervisor && String(p.supervisor).trim() !== '-') ? String(p.supervisor).trim() : '-';
+    const statusTextStr = extractProjectCleanRemarks(p);
+
+    if (existingItem) {
+      const next = { ...existingItem };
+      const allowMetaOverwrite = !!existingItem._autoFromProject && !existingItem._dashboardManualOverride;
+      if (allowMetaOverwrite) {
+        next.name = p.name;
+        if (p.dashboardProgram || parseProjectTag(p.details, 'PROG')) {
+          next.project = progName;
+        }
+        if (wbsVal && wbsVal !== '-') next.wbs = wbsVal;
+        next.contractor = contractorName;
+        next.contract = contract;
+        next.duration = duration;
+        next.supervisor = supervisorStr;
+        next.committee = committeeStr;
+        if (!next.statusText || next.statusText === '-' || /^สถานะ:|^อยู่ระหว่างดำเนินการ|^งานก่อสร้างแล้วเสร็จ$/.test(String(next.statusText).trim())) {
+          next.statusText = statusTextStr;
+        }
+      }
+      next._liveProjectId = p.id;
+      next._liveStatus = p.status || '';
+      next._liveActiveYears = activeYears;
+      next._liveUpdatedAt = nowIso;
+      next._liveProgressSynced = live.hasData;
+      if (live.hasData) {
+        if (next._baseProgress === undefined) next._baseProgress = next.progress;
+        next.progress = live.pctNum;
+        next._liveProgressText = live.pctText;
+      }
+      return next;
+    }
+
+    return {
+      no: (Array.isArray(d?.substationsDetail) ? d.substationsDetail.length : 0) + 1,
+      wbs: wbsVal,
+      name: p.name,
+      admin: 'กรย.(ก3)',
+      project: progName,
+      contract: contract,
+      duration: duration,
+      progress: live.hasData ? live.pctNum : 0,
+      committee: committeeStr,
+      contractor: contractorName,
+      statusText: statusTextStr,
+      supervisor: supervisorStr,
+      _liveProjectId: p.id,
+      _liveStatus: p.status || '',
+      _liveActiveYears: activeYears,
+      _liveUpdatedAt: nowIso,
+      _liveProgressText: live.hasData ? live.pctText : null,
+      _liveProgressSynced: live.hasData,
+      _autoFromProject: true
+    };
+  }
+
+  function recomputeSubstationsSummaryTotals(d) {
+    if (!d || !d.substationsSummary || !Array.isArray(d.substationsSummary.programs)) return;
+    // Remove empty auto-created programs
+    d.substationsSummary.programs = d.substationsSummary.programs.filter(pr =>
+      pr && (!pr._autoCreatedProgram || (Array.isArray(pr.stations) && pr.stations.length > 0))
+    );
+    let totTarget = 0, totComp = 0, totInProg = 0, totProc = 0;
+    d.substationsSummary.programs.forEach(prog => {
+      if (Array.isArray(prog.stations)) {
+        const activeStations = prog.stations.filter(s => s && s.status !== 'cancelled');
+        if (prog.stations.length > 0 || prog._autoCreatedProgram) {
+          prog.target = activeStations.length;
+          prog.completed = activeStations.filter(s => s.status === 'completed').length;
+          prog.inProgress = activeStations.filter(s => s.status === 'inProgress').length;
+          prog.procuring = activeStations.filter(s => s.status === 'procuring').length;
+        }
+        if (prog._autoCreatedProgram) {
+          prog.notes = activeStations.map(s => s.name).join(', ') || '-';
+        }
+      }
+      totTarget += Number(prog.target) || 0;
+      totComp += Number(prog.completed) || 0;
+      totInProg += Number(prog.inProgress) || 0;
+      totProc += Number(prog.procuring) || 0;
+    });
+    d.substationsSummary.totalSubstations = totTarget;
+    d.substationsSummary.completed = totComp;
+    d.substationsSummary.inProgress = totInProg;
+    d.substationsSummary.procuring = totProc;
+  }
+
+  function upsertSubstationInMacroSummary(d, p, detailIdx, detailItem) {
+    if (!d || !d.substationsSummary || !Array.isArray(d.substationsSummary.programs) || !p) return false;
+    ensureSubstationsEnriched(d);
+    const progList = d.substationsSummary.programs;
+    const normName = normalizeFacilityKey(p.name);
+    const progNum = Number(detailItem?.progress) || 0;
+    const macroMeta = mapPctsStatusToMacro(p.status, progNum);
+    const rawWt = String(p.workType || p.work_type || parseProjectTag(p.details, 'WORKTYPE') || '').trim();
+    const categoryLabel = rawWt === 'สถานีไฟฟ้าชั่วคราว' ? 'สถานีไฟฟ้าชั่วคราว' : 'งานสถานีไฟฟ้าถาวร';
+
+    // 1. Check if station already exists in any program (by _liveProjectId or normalized name)
+    let matchedAny = false;
+    progList.forEach(prog => {
+      if (!Array.isArray(prog.stations)) return;
+      prog.stations.forEach(st => {
+        if (!st) return;
+        const matchById = st._liveProjectId !== undefined && String(st._liveProjectId) === String(p.id);
+        const matchByName = normName && normalizeFacilityKey(st.name) === normName;
+        if (matchById || matchByName) {
+          matchedAny = true;
+          st._liveProjectId = p.id;
+          if (typeof detailIdx === 'number' && detailIdx >= 0) st.detailIndex = detailIdx;
+          if (st._autoFromProject && !st._dashboardManualOverride) {
+            st.name = p.name;
+            st.category = categoryLabel;
+          }
+          if (st.notes && /ความก้าวหน้า\s*[\d.]+\s*%/.test(st.notes) && detailItem?._liveProgressText) {
+            st.notes = st.notes.replace(/ความก้าวหน้า\s*[\d.]+\s*%/, `ความก้าวหน้า ${detailItem._liveProgressText}%`);
+          } else if (st._autoFromProject && !st._dashboardManualOverride) {
+            st.notes = detailItem?._liveProgressText
+              ? `ความก้าวหน้า ${detailItem._liveProgressText}% — ${extractProjectCleanRemarks(p)}`
+              : extractProjectCleanRemarks(p);
+          }
+          st.status = macroMeta.status;
+          st.statusLabel = macroMeta.statusLabel;
+        }
+      });
+    });
+
+    if (matchedAny) return true;
+
+    // 2. Not found in any program -> add to target program (creating program if needed)
+    const targetProgName = (detailItem && detailItem.project) ? detailItem.project : inferProjectDashboardProgram(p, d, 'substation');
+    let targetProg = progList.find(pr => pr && pr.name && pr.name.trim() === targetProgName.trim());
+    if (!targetProg) {
+      targetProg = {
+        name: targetProgName,
+        notes: p.name,
+        target: 0,
+        completed: 0,
+        inProgress: 0,
+        procuring: 0,
+        stations: [],
+        _autoCreatedProgram: true
+      };
+      progList.push(targetProg);
+    }
+    if (!Array.isArray(targetProg.stations)) targetProg.stations = [];
+    targetProg.stations.push({
+      name: p.name,
+      category: categoryLabel,
+      status: macroMeta.status,
+      statusLabel: macroMeta.statusLabel,
+      notes: detailItem?._liveProgressText
+        ? `ความก้าวหน้า ${detailItem._liveProgressText}% — ${extractProjectCleanRemarks(p)}`
+        : extractProjectCleanRemarks(p),
+      detailIndex: (typeof detailIdx === 'number' && detailIdx >= 0) ? detailIdx : undefined,
+      _liveProjectId: p.id,
+      _autoFromProject: true
+    });
+    return true;
+  }
+
+  window.psctmProjectSyncHelpers = {
+    normalizeFacilityKey,
+    classifyPctsProjectCategory,
+    getProjectDashboardCategory,
+    getProjectSyncEnabled,
+    computeLiveProjectActual,
+    extractProjectWbs,
+    extractProjectCircuitKm,
+    extractProjectCleanRemarks,
+    extractProjectActiveYearsSafe,
+    inferProjectDashboardProgram,
+    mapPctsStatusToMacro,
+    buildTransmissionItemFromProject,
+    buildSubstationItemFromProject,
+    recomputeSubstationsSummaryTotals,
+    upsertSubstationInMacroSummary,
+    ensureSubstationsEnriched
+  };
+
   function applyLiveProjectsToDashboardData(d, projListOverride) {
     if (!d || appState.viewingHistory) return false;
     const list = getLivePctsProjectsList(projListOverride);
@@ -2240,8 +2705,22 @@
 
     const sigParts = [];
     const syncedIds = new Set();
+    const matchedProjectIds = new Set();
+    const excludedIds = new Set((Array.isArray(d._excludedLiveProjectIds) ? d._excludedLiveProjectIds : []).map(String));
+    const canPruneDeleted = !!(window._pctsProjectsLoaded || (Array.isArray(projListOverride) && projListOverride.length > 0));
     let latestUpdatedMs = 0;
     let latestUpdatedIso = '';
+    let autoAddedCount = 0;
+
+    if (!Array.isArray(d.transmissionLines)) d.transmissionLines = [];
+    if (!Array.isArray(d.substationsDetail)) d.substationsDetail = [];
+
+    const projectById = new Map();
+    list.forEach(p => {
+      if (p && p.id !== undefined && p.id !== null) {
+        projectById.set(String(p.id), p);
+      }
+    });
 
     const trackSyncMeta = (matched) => {
       if (!matched) return '';
@@ -2257,136 +2736,204 @@
       return ts;
     };
 
-    // 1. Sync Transmission Lines 115 kV
-    if (Array.isArray(d.transmissionLines)) {
-      d.transmissionLines.forEach((item, idx) => {
-        const matched = findMatchingPctsProject(item, 'transmission', list);
-        if (!matched) return;
-        const live = computeLiveProjectActual(matched);
-        if (!live.hasData) return;
-        if (item._baseTotalProgress === undefined) item._baseTotalProgress = item.totalProgress;
-        item.totalProgress = live.pctNum;
-        item._liveProgressText = live.pctText;
-        item._liveProjectId = matched.id;
-        item._liveUpdatedAt = trackSyncMeta(matched);
-        if (typeof window.getProjectActiveYears === 'function') {
-          item._liveActiveYears = window.getProjectActiveYears(matched);
+    // Pass 0: Prune auto-added entries whose source project was deleted, disabled, excluded, or switched category
+    // and unlink stale _liveProjectId on original Excel rows if their PCTS project was deleted
+    if (canPruneDeleted) {
+      d.transmissionLines = d.transmissionLines.filter(item => {
+        if (!item || item._liveProjectId === undefined || item._liveProjectId === null) return true;
+        const pid = String(item._liveProjectId);
+        const src = projectById.get(pid);
+        if (!item._autoFromProject) {
+          if (!src) {
+            delete item._liveProjectId;
+            delete item._liveProgressSynced;
+          }
+          return true;
         }
-        sigParts.push(`T${idx}:${live.pctText}`);
+        if (excludedIds.has(pid)) return false;
+        if (!src || !getProjectSyncEnabled(src)) return false;
+        const cat = getProjectDashboardCategory(src);
+        return cat === 'transmission' || cat === 'protection';
       });
-    }
-
-    // 2. Sync Active Substations Detail
-    if (Array.isArray(d.substationsDetail)) {
-      d.substationsDetail.forEach((item, idx) => {
-        const matched = findMatchingPctsProject(item, 'substation', list);
-        if (!matched) return;
-        const live = computeLiveProjectActual(matched);
-        if (!live.hasData) return;
-        if (item._baseProgress === undefined) item._baseProgress = item.progress;
-        item.progress = live.pctNum;
-        item._liveProgressText = live.pctText;
-        item._liveProjectId = matched.id;
-        item._liveUpdatedAt = trackSyncMeta(matched);
-        if (typeof window.getProjectActiveYears === 'function') {
-          item._liveActiveYears = window.getProjectActiveYears(matched);
+      d.substationsDetail = d.substationsDetail.filter(item => {
+        if (!item || item._liveProjectId === undefined || item._liveProjectId === null) return true;
+        const pid = String(item._liveProjectId);
+        const src = projectById.get(pid);
+        if (!item._autoFromProject) {
+          if (!src) {
+            delete item._liveProjectId;
+            delete item._liveProgressSynced;
+          }
+          return true;
         }
-        sigParts.push(`S${idx}:${live.pctText}`);
+        if (excludedIds.has(pid)) return false;
+        if (!src || !getProjectSyncEnabled(src)) return false;
+        return getProjectDashboardCategory(src) === 'substation';
       });
-    }
-
-    // 3. Sync 30-Station Macro Summary & Station Modal Cards
-    if (d.substationsSummary && Array.isArray(d.substationsSummary.programs)) {
-      ensureSubstationsEnriched(d);
-      let summaryMutated = false;
-      d.substationsSummary.programs.forEach(prog => {
-        if (!Array.isArray(prog.stations) || prog.stations.length === 0) return;
-        let progMutated = false;
-        prog.stations.forEach(st => {
-          let detailItem = (typeof st.detailIndex === 'number' && d.substationsDetail && d.substationsDetail[st.detailIndex])
-            ? d.substationsDetail[st.detailIndex]
-            : null;
-          const matched = detailItem && detailItem._liveProjectId
-            ? list.find(p => String(p.id) === String(detailItem._liveProjectId))
-            : findMatchingPctsProject(st.name, 'substation', list);
-          if (!matched) return;
-
-          const live = computeLiveProjectActual(matched);
-          if (!live.hasData) return;
-
-          // If a procuring station entered active construction in PCTS, reflect it in substationsDetail too
-          if (!detailItem && (matched.status === 'อยู่ระหว่างก่อสร้าง' || matched.status === 'แล้วเสร็จ') && live.pctNum > 0 && Array.isArray(d.substationsDetail)) {
-            const existingIdx = d.substationsDetail.findIndex(sd => normalizeFacilityKey(sd.name) === normalizeFacilityKey(st.name));
-            if (existingIdx !== -1) {
-              st.detailIndex = existingIdx;
-              detailItem = d.substationsDetail[existingIdx];
-            } else {
-              const mWbs = String(matched.details || '').match(/\[WBS:(.*?)\]/);
-              const newDetail = {
-                no: d.substationsDetail.length + 1,
-                wbs: (mWbs && mWbs[1]) ? mWbs[1] : (matched.wbs || '-'),
-                name: st.name,
-                admin: 'กรย.(ก3)',
-                project: prog.name,
-                contract: matched.duration || '-',
-                duration: '-',
-                progress: live.pctNum,
-                _liveProgressText: live.pctText,
-                _liveProjectId: matched.id,
-                committee: matched.committee || '',
-                contractor: matched.contractor || 'กฟภ. ดำเนินการเอง',
-                statusText: matched.details || st.notes || '-',
-                supervisor: matched.supervisor || '-'
-              };
-              d.substationsDetail.push(newDetail);
-              st.detailIndex = d.substationsDetail.length - 1;
-              detailItem = newDetail;
+      if (d.substationsSummary && Array.isArray(d.substationsSummary.programs)) {
+        d.substationsSummary.programs.forEach(prog => {
+          if (!Array.isArray(prog.stations)) return;
+          prog.stations = prog.stations.filter(st => {
+            if (!st || st._liveProjectId === undefined || st._liveProjectId === null) return true;
+            const pid = String(st._liveProjectId);
+            const src = projectById.get(pid);
+            if (!st._autoFromProject) {
+              if (!src) delete st._liveProjectId;
+              return true;
             }
-          }
-
-          if (st.notes && /ความก้าวหน้า\s*[\d.]+\s*%/.test(st.notes)) {
-            st.notes = st.notes.replace(/ความก้าวหน้า\s*[\d.]+\s*%/, `ความก้าวหน้า ${live.pctText}%`);
-          }
-
-          if (live.pctNum >= 100 || matched.status === 'แล้วเสร็จ') {
-            st.status = 'completed';
-            st.statusLabel = 'แล้วเสร็จ';
-            progMutated = true;
-          } else if (matched.status === 'อยู่ระหว่างก่อสร้าง' || st.status === 'inProgress') {
-            st.status = 'inProgress';
-            st.statusLabel = 'อยู่ระหว่างก่อสร้าง';
-            progMutated = true;
-          }
-          sigParts.push(`M_${st.name}:${live.pctText}:${st.status}`);
+            if (excludedIds.has(pid)) return false;
+            if (!src || !getProjectSyncEnabled(src)) return false;
+            return getProjectDashboardCategory(src) === 'substation';
+          });
         });
-
-        if (progMutated) {
-          summaryMutated = true;
-          const activeStations = prog.stations.filter(s => s.status !== 'cancelled');
-          if (activeStations.length > 0) {
-            prog.completed = activeStations.filter(s => s.status === 'completed').length;
-            prog.inProgress = activeStations.filter(s => s.status === 'inProgress').length;
-            prog.procuring = activeStations.filter(s => s.status === 'procuring').length;
-          }
-        }
-      });
-
-      if (summaryMutated) {
-        let totComp = 0, totInProg = 0, totProc = 0;
-        d.substationsSummary.programs.forEach(p => {
-          totComp += Number(p.completed) || 0;
-          totInProg += Number(p.inProgress) || 0;
-          totProc += Number(p.procuring) || 0;
-        });
-        d.substationsSummary.completed = totComp;
-        d.substationsSummary.inProgress = totInProg;
-        d.substationsSummary.procuring = totProc;
       }
     }
 
+    // Pass 1A: Sync existing Transmission Lines 115 kV
+    d.transmissionLines.forEach((item, idx) => {
+      if (!item) return;
+      let matched = null;
+      if (item._liveProjectId !== undefined && item._liveProjectId !== null) {
+        const byId = projectById.get(String(item._liveProjectId));
+        if (byId) {
+          const cat = getProjectDashboardCategory(byId);
+          if (cat === 'transmission' || cat === 'protection') matched = byId;
+        }
+      }
+      if (!matched && !item._autoFromProject) {
+        matched = findMatchingPctsProject(item, 'transmission', list);
+      }
+      if (!matched) return;
+
+      matchedProjectIds.add(String(matched.id));
+      const updated = buildTransmissionItemFromProject(matched, d, item);
+      updated._liveUpdatedAt = trackSyncMeta(matched);
+      d.transmissionLines[idx] = updated;
+      sigParts.push(`T${idx}:${updated._liveProjectId}:${updated.name}:${updated.totalProgress}:${updated._liveStatus}`);
+    });
+
+    // Pass 1B: Sync existing Active Substations Detail
+    d.substationsDetail.forEach((item, idx) => {
+      if (!item) return;
+      let matched = null;
+      if (item._liveProjectId !== undefined && item._liveProjectId !== null) {
+        const byId = projectById.get(String(item._liveProjectId));
+        if (byId && getProjectDashboardCategory(byId) === 'substation') matched = byId;
+      }
+      if (!matched && !item._autoFromProject) {
+        matched = findMatchingPctsProject(item, 'substation', list);
+      }
+      if (!matched) return;
+
+      matchedProjectIds.add(String(matched.id));
+      const updated = buildSubstationItemFromProject(matched, d, item);
+      updated._liveUpdatedAt = trackSyncMeta(matched);
+      d.substationsDetail[idx] = updated;
+      sigParts.push(`S${idx}:${updated._liveProjectId}:${updated.name}:${updated.progress}:${updated._liveStatus}`);
+    });
+
+    // Pass 2: Automatically add any newly created / unmatched live projects into Dashboard
+    list.forEach(p => {
+      if (!p || p.id === undefined || p.id === null || !p.name) return;
+      const pid = String(p.id);
+      if (matchedProjectIds.has(pid)) return;
+      if (!getProjectSyncEnabled(p)) return;
+      if (excludedIds.has(pid)) return;
+
+      const cat = getProjectDashboardCategory(p);
+      if (cat === 'transmission' || cat === 'protection') {
+        // Guard against duplicate by ID or normalized name
+        const dupIdx = d.transmissionLines.findIndex(t =>
+          t && (String(t._liveProjectId) === pid || (cat === 'transmission' && normalizeFacilityKey(t.name) && normalizeFacilityKey(t.name) === normalizeFacilityKey(p.name)))
+        );
+        if (dupIdx !== -1) {
+          matchedProjectIds.add(pid);
+          const updated = buildTransmissionItemFromProject(p, d, d.transmissionLines[dupIdx]);
+          updated._liveUpdatedAt = trackSyncMeta(p);
+          d.transmissionLines[dupIdx] = updated;
+          return;
+        }
+        const newTrans = buildTransmissionItemFromProject(p, d, null);
+        newTrans._liveUpdatedAt = trackSyncMeta(p);
+        d.transmissionLines.push(newTrans);
+        matchedProjectIds.add(pid);
+        autoAddedCount++;
+        sigParts.push(`AT:${pid}:${newTrans.name}:${newTrans.totalProgress}:${newTrans._liveStatus}`);
+      } else {
+        const dupIdx = d.substationsDetail.findIndex(s =>
+          s && (String(s._liveProjectId) === pid || (normalizeFacilityKey(s.name) && normalizeFacilityKey(s.name) === normalizeFacilityKey(p.name)))
+        );
+        let detailIdx = dupIdx;
+        if (dupIdx !== -1) {
+          matchedProjectIds.add(pid);
+          const updated = buildSubstationItemFromProject(p, d, d.substationsDetail[dupIdx]);
+          updated._liveUpdatedAt = trackSyncMeta(p);
+          d.substationsDetail[dupIdx] = updated;
+        } else {
+          const newSub = buildSubstationItemFromProject(p, d, null);
+          newSub._liveUpdatedAt = trackSyncMeta(p);
+          d.substationsDetail.push(newSub);
+          detailIdx = d.substationsDetail.length - 1;
+          matchedProjectIds.add(pid);
+          autoAddedCount++;
+          sigParts.push(`AS:${pid}:${newSub.name}:${newSub.progress}:${newSub._liveStatus}`);
+        }
+        upsertSubstationInMacroSummary(d, p, detailIdx, d.substationsDetail[detailIdx]);
+      }
+    });
+
+    // Renumber cleanly
+    d.transmissionLines.forEach((t, i) => { if (t) t.no = i + 1; });
+    d.substationsDetail.forEach((s, i) => { if (s) s.no = i + 1; });
+
+    // Pass 3: Re-link & Sync Macro Summary (substationsSummary) with ALL live substations
+    if (d.substationsSummary && Array.isArray(d.substationsSummary.programs)) {
+      ensureSubstationsEnriched(d);
+      d.substationsSummary.programs.forEach(prog => {
+        if (!Array.isArray(prog.stations)) return;
+        prog.stations.forEach(st => {
+          if (!st) return;
+          // Re-link detailIndex accurately
+          const foundDetIdx = d.substationsDetail.findIndex(sd =>
+            sd && (
+              (st._liveProjectId !== undefined && sd._liveProjectId !== undefined && String(sd._liveProjectId) === String(st._liveProjectId)) ||
+              (normalizeFacilityKey(sd.name) && normalizeFacilityKey(sd.name) === normalizeFacilityKey(st.name))
+            )
+          );
+          if (foundDetIdx >= 0) st.detailIndex = foundDetIdx;
+          else delete st.detailIndex;
+
+          const detailItem = foundDetIdx >= 0 ? d.substationsDetail[foundDetIdx] : null;
+          const matched = (detailItem && detailItem._liveProjectId !== undefined)
+            ? projectById.get(String(detailItem._liveProjectId))
+            : (st._liveProjectId !== undefined ? projectById.get(String(st._liveProjectId)) : findMatchingPctsProject(st.name, 'substation', list));
+          if (!matched) return;
+
+          const live = computeLiveProjectActual(matched);
+          const effectiveProg = live.hasData ? live.pctNum : (Number(detailItem?.progress) || 0);
+          const effectiveText = live.hasData ? live.pctText : (detailItem?._liveProgressText || null);
+
+          if (st.notes && effectiveText && /ความก้าวหน้า\s*[\d.]+\s*%/.test(st.notes)) {
+            st.notes = st.notes.replace(/ความก้าวหน้า\s*[\d.]+\s*%/, `ความก้าวหน้า ${effectiveText}%`);
+          }
+
+          if (live.hasData || st._autoFromProject || detailItem) {
+            const macroMeta = mapPctsStatusToMacro(matched.status, effectiveProg);
+            st.status = macroMeta.status;
+            st.statusLabel = macroMeta.statusLabel;
+          }
+          sigParts.push(`M_${st.name}:${effectiveProg}:${st.status}`);
+        });
+      });
+
+      recomputeSubstationsSummaryTotals(d);
+    }
+
     d._liveSyncedCount = syncedIds.size;
+    d._autoAddedCount = autoAddedCount;
     d._liveLastSyncTime = latestUpdatedIso || new Date().toISOString();
 
+    sigParts.push(`CNT:${d.transmissionLines.length}:${d.substationsDetail.length}:${d.substationsSummary?.totalSubstations || 0}`);
     const newSig = sigParts.join('|');
     const changed = newSig !== (d._lastLiveProjectSyncSig || '');
     d._lastLiveProjectSyncSig = newSig;
@@ -2400,26 +2947,60 @@
     return String(fallbackProgNum ?? 0);
   }
 
-  function getConstructionStatusMeta(prog) {
-    const isComplete = Number(prog) >= 100;
+  function getConstructionStatusMeta(prog, itemStatus) {
+    const num = Number(prog) || 0;
+    const st = String(itemStatus || '').trim();
+    const isComplete = num >= 100 || st === 'แล้วเสร็จ';
+    if (isComplete) {
+      return {
+        isComplete: true,
+        label: 'แล้วเสร็จ',
+        badgeClass: 'completed',
+        icon: 'check-circle-2'
+      };
+    }
+    if (st === 'อยู่ระหว่างจัดจ้าง') {
+      return {
+        isComplete: false,
+        label: 'อยู่ระหว่างจัดจ้าง',
+        badgeClass: 'wbs-crtd',
+        icon: 'hourglass'
+      };
+    }
+    if (st === 'อยู่ระหว่างรองบประมาณ' || st === 'รองบประมาณ') {
+      return {
+        isComplete: false,
+        label: 'อยู่ระหว่างรองบประมาณ',
+        badgeClass: 'pending',
+        icon: 'clock'
+      };
+    }
+    if (st === 'อยู่ระหว่างออกแบบประมาณการ' || st === 'ออกแบบประมาณการ') {
+      return {
+        isComplete: false,
+        label: 'ออกแบบประมาณการ',
+        badgeClass: 'wbs-rel',
+        icon: 'pen-tool'
+      };
+    }
     return {
-      isComplete,
-      label: isComplete ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง',
-      badgeClass: isComplete ? 'completed' : 'in-construction',
-      icon: isComplete ? 'check-circle-2' : 'clock'
+      isComplete: false,
+      label: 'อยู่ระหว่างก่อสร้าง',
+      badgeClass: 'in-construction',
+      icon: 'clock'
     };
   }
 
-  function renderProgressCellHtml(prog, progLabel, isLiveSynced, liveUpdatedAt, clsdMatch) {
-    const meta = getConstructionStatusMeta(prog);
+  function renderProgressCellHtml(prog, progLabel, isLiveSynced, liveUpdatedAt, clsdMatch, itemStatus) {
+    const meta = getConstructionStatusMeta(prog, itemStatus);
     const barTone = meta.isComplete ? 'success' : (prog >= 50 ? '' : 'warning');
     const shortTime = formatShortSyncTime(liveUpdatedAt);
     const syncTitle = isLiveSynced
-      ? `ซิงค์สดแบบเรียลไทม์จากข้อมูล Editor${shortTime ? ' (อัปเดต ' + shortTime + ')' : ''}`
+      ? `ซิงค์สดแบบเรียลไทม์จากระบบโครงการ PCTS${shortTime ? ' (อัปเดต ' + shortTime + ')' : ''}`
       : '';
 
     const liveDotHtml = isLiveSynced
-      ? `<span class="live-sync-dot" title="${escapeHtml(syncTitle)}" aria-label="ซิงค์สดจาก Editor"></span>`
+      ? `<span class="live-sync-dot" title="${escapeHtml(syncTitle)}" aria-label="ซิงค์สดจากระบบโครงการ"></span>`
       : '';
 
     let clsdPillHtml = '';
@@ -2495,6 +3076,12 @@
 
     // 1. Transmission lines (รองรับปีเก่า, ปีปัจจุบัน และปีถัดไป)
     const activeTrans = (d.transmissionLines || []).filter(item => {
+      if (item._autoFromProject && Array.isArray(item._liveActiveYears) && item._liveActiveYears.length > 0) {
+        if (item._liveActiveYears.includes(yr)) return true;
+        const maxLiveYr = Math.max(...item._liveActiveYears);
+        return yr > maxLiveYr && yr >= currentYear && Number(item.totalProgress) < 100;
+      }
+
       const monthlyForYr = item[`monthly${yr}`];
       const hasMonthlyForYr = monthlyForYr && Object.values(monthlyForYr).some(v => Number(v) > 0);
       const progForYr = item[`progress${yr}`];
@@ -2526,6 +3113,12 @@
 
     // 2. Substations (รองรับสัญญาข้ามปี, ปีเก่า, ปีปัจจุบัน และปีถัดไป)
     const activeSubs = (d.substationsDetail || []).filter(item => {
+      if (item._autoFromProject && Array.isArray(item._liveActiveYears) && item._liveActiveYears.length > 0) {
+        if (item._liveActiveYears.includes(yr)) return true;
+        const maxLiveYr = Math.max(...item._liveActiveYears);
+        return yr > maxLiveYr && yr >= currentYear && Number(item.progress) < 100;
+      }
+
       const contract = item.contract || '';
       const yearsInContract = [];
       const dMatches = contract.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{2})\b/g);
@@ -2895,22 +3488,27 @@
 
     let rowsHtml = '';
 
-    // Add active transmission lines
+    // Add active transmission lines (and 115 kV protection equipment works)
     transList.forEach(item => {
       const prog = Number(item.displayProgress ?? item.totalProgress) || 0;
       if (!matchDrill(prog)) return;
       const progLabel = formatItemProgressLabel(item, prog);
-      const isComplete = prog >= 100;
+      const isComplete = prog >= 100 || item._liveStatus === 'แล้วเสร็จ';
+      const isProtection = item.workCategory === 'protection';
+      const liveIdArg = (item._liveProjectId !== undefined && item._liveProjectId !== null) ? `'${escapeHtml(String(item._liveProjectId)).replace(/'/g, "\\'")}'` : 'null';
+      const subLineMeta = isProtection
+        ? escapeHtml(item.project || 'อุปกรณ์ป้องกัน 115 kV')
+        : `${escapeHtml(item.project)}${Number(item.circuitKm) > 0 ? ` (${formatKm(item.circuitKm)} วงจร-กม.)` : ''}`;
       rowsHtml += `
         <tr>
-          <td><span class="badge-status ${isComplete ? 'completed' : 'wbs-rel'}"><i data-lucide="radio" style="width:12px;height:12px;"></i> สายส่ง 115 kV</span></td>
-          <td class="cell-multiline cell-bold" onclick="if(window.openPsctmItemProjectDetail) window.openPsctmItemProjectDetail('${escapeHtml(item.name).replace(/'/g, "\\'")}', 'transmission')" style="cursor: pointer;" title="คลิกเพื่อดูรายละเอียดโครงการ">
+          <td><span class="badge-status ${isComplete ? 'completed' : (isProtection ? 'approved' : 'wbs-rel')}"><i data-lucide="${isProtection ? 'shield-check' : 'radio'}" style="width:12px;height:12px;"></i> ${isProtection ? 'อุปกรณ์ป้องกัน 115 kV' : 'สายส่ง 115 kV'}</span></td>
+          <td class="cell-multiline cell-bold" onclick="if(window.openPsctmItemProjectDetail) window.openPsctmItemProjectDetail('${escapeHtml(item.name).replace(/'/g, "\\'")}', 'transmission', ${liveIdArg})" style="cursor: pointer;" title="คลิกเพื่อดูรายละเอียดโครงการ">
             <span style="color: var(--pea-purple); text-decoration: underline; text-decoration-color: rgba(116,44,129,0.3); text-underline-offset: 3px;">${escapeHtml(item.name)}</span> <i class="fa-solid fa-arrow-up-right-from-square" style="font-size: 10px; margin-left: 4px; opacity: 0.7;"></i>
-            <br><small style="color:var(--text-muted); font-weight:normal;">${escapeHtml(item.project)} (${formatKm(item.circuitKm)} วงจร-กม.)</small>
+            <br><small style="color:var(--text-muted); font-weight:normal;">${subLineMeta}</small>
           </td>
           <td style="font-weight:500;">${escapeHtml(item.builder)}</td>
           <td>
-            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'transmission'))}
+            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'transmission'), item._liveStatus)}
           </td>
           <td class="cell-multiline">${formatTableRemarks(item.remarks, prog)}</td>
         </tr>
@@ -2922,17 +3520,18 @@
       const prog = Number(item.displayProgress ?? item.progress) || 0;
       if (!matchDrill(prog)) return;
       const progLabel = formatItemProgressLabel(item, prog);
-      const isComplete = prog >= 100;
+      const isComplete = prog >= 100 || item._liveStatus === 'แล้วเสร็จ';
+      const liveIdArg = (item._liveProjectId !== undefined && item._liveProjectId !== null) ? `'${escapeHtml(String(item._liveProjectId)).replace(/'/g, "\\'")}'` : 'null';
       rowsHtml += `
         <tr>
           <td><span class="badge-status ${isComplete ? 'completed' : 'wbs-crtd'}"><i data-lucide="zap" style="width:12px;height:12px;"></i> สถานีไฟฟ้า</span></td>
-          <td class="cell-multiline cell-bold" onclick="if(window.openPsctmItemProjectDetail) window.openPsctmItemProjectDetail('${escapeHtml(item.name).replace(/'/g, "\\'")}', 'substation')" style="cursor: pointer;" title="คลิกเพื่อดูรายละเอียดโครงการ">
+          <td class="cell-multiline cell-bold" onclick="if(window.openPsctmItemProjectDetail) window.openPsctmItemProjectDetail('${escapeHtml(item.name).replace(/'/g, "\\'")}', 'substation', ${liveIdArg})" style="cursor: pointer;" title="คลิกเพื่อดูรายละเอียดโครงการ">
             <span style="color: var(--pea-purple); text-decoration: underline; text-decoration-color: rgba(116,44,129,0.3); text-underline-offset: 3px;">${escapeHtml(item.name)}</span> <i class="fa-solid fa-arrow-up-right-from-square" style="font-size: 10px; margin-left: 4px; opacity: 0.7;"></i>
             <br><small style="color:var(--text-muted); font-weight:normal;">${escapeHtml(item.project)} (WBS: ${escapeHtml(item.wbs)})</small>
           </td>
           <td style="font-weight:500;">${escapeHtml(item.contractor)}</td>
           <td>
-            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'substation'))}
+            ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'substation'), item._liveStatus)}
           </td>
           <td class="cell-multiline">${formatTableRemarks(item.statusText, prog)}</td>
         </tr>
@@ -3014,9 +3613,11 @@
           items.push({
             name: shortLabel(item.name),
             fullName: item.name,
+            liveProjectId: item._liveProjectId ?? null,
+            liveStatus: item._liveStatus || '',
             progress: prog,
             progressLabel: `${formatItemProgressLabel(item, prog)}%`,
-            category: 'สายส่ง 115 kV',
+            category: item.workCategory === 'protection' ? 'อุปกรณ์ป้องกัน 115 kV' : 'สายส่ง 115 kV',
             color: prog >= 100 ? '#10b981' : (prog >= 50 ? '#8b5cf6' : '#f59e0b')
           });
         });
@@ -3027,12 +3628,18 @@
           items.push({
             name: shortLabel(item.name),
             fullName: item.name,
+            liveProjectId: item._liveProjectId ?? null,
+            liveStatus: item._liveStatus || '',
             progress: prog,
             progressLabel: `${formatItemProgressLabel(item, prog)}%`,
             category: 'สถานีไฟฟ้า',
             color: prog >= 100 ? '#10b981' : (prog >= 50 ? '#0ea5e9' : '#f59e0b')
           });
         });
+      }
+
+      if (ctxProg.parentElement) {
+        ctxProg.parentElement.style.minHeight = `${Math.max(380, items.length * 32 + 64)}px`;
       }
 
       const labels = items.map(i => i.name);
@@ -3068,8 +3675,8 @@
             if (!elements || !elements.length) return;
             const it = items[elements[0].index];
             if (it && window.openPsctmItemProjectDetail) {
-              const kind = it.category === 'สายส่ง 115 kV' ? 'transmission' : 'substation';
-              window.openPsctmItemProjectDetail(it.fullName, kind);
+              const kind = (it.category === 'สายส่ง 115 kV' || it.category === 'อุปกรณ์ป้องกัน 115 kV') ? 'transmission' : 'substation';
+              window.openPsctmItemProjectDetail(it.fullName, kind, it.liveProjectId);
             }
           },
           layout: {
@@ -3081,7 +3688,7 @@
               callbacks: {
                 label: function(c) {
                   const it = items[c.dataIndex];
-                  const stText = it.progress >= 100 ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง';
+                  const stText = getConstructionStatusMeta(it.progress, it.liveStatus).label;
                   return ` [${it.category}] ความก้าวหน้า: ${it.progressLabel} (${stText})`;
                 },
                 afterLabel: function() {
@@ -3278,11 +3885,12 @@
           .map(([m, v]) => `<span class="monthly-pill"><span>${m}</span><b>${v}%</b></span>`)
           .join('');
 
+        const liveIdArg = (item._liveProjectId !== undefined && item._liveProjectId !== null) ? `'${escapeHtml(String(item._liveProjectId)).replace(/'/g, "\\'")}'` : 'null';
         return `
           <tr>
             <td class="cell-num font-bold">${item.no}</td>
-            <td><span class="badge-status wbs-rel">${escapeHtml(item.project)}</span></td>
-            <td class="cell-multiline cell-bold" onclick="if(window.openPsctmItemProjectDetail) window.openPsctmItemProjectDetail('${escapeHtml(item.name).replace(/'/g, "\\'")}', 'transmission')" style="cursor: pointer;" title="คลิกเพื่อดูรายละเอียดโครงการ">
+            <td><span class="badge-status ${item.workCategory === 'protection' ? 'approved' : 'wbs-rel'}">${escapeHtml(item.project)}</span></td>
+            <td class="cell-multiline cell-bold" onclick="if(window.openPsctmItemProjectDetail) window.openPsctmItemProjectDetail('${escapeHtml(item.name).replace(/'/g, "\\'")}', 'transmission', ${liveIdArg})" style="cursor: pointer;" title="คลิกเพื่อดูรายละเอียดโครงการ">
               <span style="color: var(--pea-purple); text-decoration: underline; text-decoration-color: rgba(116,44,129,0.3); text-underline-offset: 3px;">${escapeHtml(item.name)}</span> <i class="fa-solid fa-arrow-up-right-from-square" style="font-size: 10px; margin-left: 4px; opacity: 0.7;"></i>
             </td>
             <td class="cell-num font-bold" style="color:var(--color-info);">${formatKm(item.circuitKm)}</td>
@@ -3292,7 +3900,7 @@
               <div class="monthly-pill-grid">${monthlyCols || '<span style="color:var(--text-muted);">-</span>'}</div>
             </td>
             <td>
-              ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'transmission'))}
+              ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'transmission'), item._liveStatus)}
             </td>
             <td class="cell-multiline">
               ${formatTableRemarks(item.remarks, prog)}
@@ -3356,6 +3964,9 @@
     const ctxKm = document.getElementById('transKmProgressChart');
     if (ctxKm) {
       if (appState.charts.transKmProgress) appState.charts.transKmProgress.destroy();
+      if (ctxKm.parentElement) {
+        ctxKm.parentElement.style.minHeight = `${Math.max(330, transList.length * 40 + 70)}px`;
+      }
 
       const labels = transList.map((t, i) => getCompactTransLabel(t, i));
       const fullNames = transList.map((t, i) => t.name || labels[i]);
@@ -3397,7 +4008,7 @@
             if (!elements || !elements.length) return;
             const item = transList[elements[0].index];
             if (item && window.openPsctmItemProjectDetail) {
-              window.openPsctmItemProjectDetail(item.name, 'transmission');
+              window.openPsctmItemProjectDetail(item.name, 'transmission', item._liveProjectId ?? null);
             }
           },
           layout: {
@@ -3648,38 +4259,52 @@
         totInProgress += p.inProgress || 0;
         totProcuring += p.procuring || 0;
 
-        const targetBtn = `<button type="button" class="btn-stat-count target" onclick="window.openStationModal('${p.name}', 'all')" title="คลิกดูรายชื่อสถานีทั้งหมดในโครงการ ${p.name} (${p.target} สถานี)">${p.target} <i data-lucide="chevron-right" style="width:13px;height:13px;"></i></button>`;
+        const safeProgNameArg = escapeHtml(p.name).replace(/'/g, "\\'");
+        const safeProgNameHtml = escapeHtml(p.name);
+        const targetBtn = `<button type="button" class="btn-stat-count target" onclick="window.openStationModal('${safeProgNameArg}', 'all')" title="คลิกดูรายชื่อสถานีทั้งหมดในโครงการ ${safeProgNameHtml} (${p.target} สถานี)">${p.target} <i data-lucide="chevron-right" style="width:13px;height:13px;"></i></button>`;
 
         const completedBtn = p.completed > 0
-          ? `<button type="button" class="btn-stat-count completed" onclick="window.openStationModal('${p.name}', 'completed')" title="คลิกดูสถานีที่ก่อสร้างแล้วเสร็จในโครงการ ${p.name} (${p.completed} สถานี)">${p.completed} <i data-lucide="check-circle-2" style="width:13px;height:13px;"></i></button>`
+          ? `<button type="button" class="btn-stat-count completed" onclick="window.openStationModal('${safeProgNameArg}', 'completed')" title="คลิกดูสถานีที่ก่อสร้างแล้วเสร็จในโครงการ ${safeProgNameHtml} (${p.completed} สถานี)">${p.completed} <i data-lucide="check-circle-2" style="width:13px;height:13px;"></i></button>`
           : `<span class="stat-count-zero">-</span>`;
 
         const inProgressBtn = p.inProgress > 0
-          ? `<button type="button" class="btn-stat-count in-progress" onclick="window.openStationModal('${p.name}', 'inProgress')" title="คลิกดูสถานีที่อยู่ระหว่างดำเนินการในโครงการ ${p.name} (${p.inProgress} สถานี)">${p.inProgress} <i data-lucide="clock" style="width:13px;height:13px;"></i></button>`
+          ? `<button type="button" class="btn-stat-count in-progress" onclick="window.openStationModal('${safeProgNameArg}', 'inProgress')" title="คลิกดูสถานีที่อยู่ระหว่างดำเนินการในโครงการ ${safeProgNameHtml} (${p.inProgress} สถานี)">${p.inProgress} <i data-lucide="clock" style="width:13px;height:13px;"></i></button>`
           : `<span class="stat-count-zero">-</span>`;
 
         const procuringBtn = p.procuring > 0
-          ? `<button type="button" class="btn-stat-count procuring" onclick="window.openStationModal('${p.name}', 'procuring')" title="คลิกดูสถานีที่รอจัดจ้างในโครงการ ${p.name} (${p.procuring} สถานี)">${p.procuring} <i data-lucide="hourglass" style="width:13px;height:13px;"></i></button>`
+          ? `<button type="button" class="btn-stat-count procuring" onclick="window.openStationModal('${safeProgNameArg}', 'procuring')" title="คลิกดูสถานีที่รอจัดจ้างในโครงการ ${safeProgNameHtml} (${p.procuring} สถานี)">${p.procuring} <i data-lucide="hourglass" style="width:13px;height:13px;"></i></button>`
           : `<span class="stat-count-zero">-</span>`;
 
         return `
           <tr>
-            <td class="cell-bold">${p.name}</td>
+            <td class="cell-bold">${safeProgNameHtml}</td>
             <td class="cell-num">${targetBtn}</td>
             <td class="cell-num">${completedBtn}</td>
             <td class="cell-num">${inProgressBtn}</td>
             <td class="cell-num">${procuringBtn}</td>
-            <td class="cell-multiline" style="font-size:0.82rem; color:var(--text-secondary);">${p.notes || '-'}</td>
+            <td class="cell-multiline" style="font-size:0.82rem; color:var(--text-secondary);">${escapeHtml(p.notes || '-')}</td>
           </tr>
         `;
       }).join('');
+
+      // Sync dynamic total station count labels across Tab 3 UI
+      const donutTitleEl = document.getElementById('subSummaryDonutTitleText');
+      if (donutTitleEl) donutTitleEl.textContent = `สัดส่วนสถานะสถานีไฟฟ้าทั้งหมด (รวม ${totTarget} สถานี)`;
+      const tableTitleEl = document.getElementById('subSummaryTableTitleText');
+      if (tableTitleEl) tableTitleEl.textContent = `สรุปภาพรวมสถานีไฟฟ้าตามแผนงานโครงการ (รวม ${totTarget} สถานี)`;
+      const btnViewAllEl = document.getElementById('btnViewAllSubstations');
+      if (btnViewAllEl) {
+        btnViewAllEl.title = `ดูรายชื่อสถานีไฟฟ้าทั้งหมด ${totTarget} สถานี`;
+        btnViewAllEl.innerHTML = `<i data-lucide="layout-list" style="width: 15px; height: 15px;"></i> ดูรายชื่อสถานีทั้งหมด (${totTarget} สถานี)`;
+        lucide.createIcons({ root: btnViewAllEl });
+      }
 
       if (sumTableFoot) {
         sumTableFoot.innerHTML = `
           <tr class="sub-summary-footer">
             <td class="cell-bold">ยอดรวมทั้งหมด</td>
             <td class="cell-num">
-              <button type="button" class="btn-stat-count target font-bold" onclick="window.openStationModal('all', 'all')" title="คลิกดูรายชื่อสถานีทั้งหมด 30 สถานี">
+              <button type="button" class="btn-stat-count target font-bold" onclick="window.openStationModal('all', 'all')" title="คลิกดูรายชื่อสถานีทั้งหมด ${totTarget} สถานี">
                 ${totTarget} แห่ง <i data-lucide="layout-list" style="width:13px;height:13px;"></i>
               </button>
             </td>
@@ -3702,7 +4327,7 @@
                 </button>
               ` : '<span class="stat-count-zero">-</span>'}
             </td>
-            <td style="font-size:0.82rem; color:var(--text-secondary); font-weight:normal;">รวมทั้งสิ้น 30 สถานีในพื้นที่ กฟก.3</td>
+            <td style="font-size:0.82rem; color:var(--text-secondary); font-weight:normal;">รวมทั้งสิ้น ${totTarget} สถานีในพื้นที่ กฟก.3</td>
           </tr>
         `;
       }
@@ -3741,20 +4366,21 @@
           const subEditBtnHtml = (window.PCTSConstructionManager && typeof window.PCTSConstructionManager.renderSubEditButtonHtml === 'function')
             ? window.PCTSConstructionManager.renderSubEditButtonHtml(rawSubIdx)
             : '';
+          const liveIdArg = (item._liveProjectId !== undefined && item._liveProjectId !== null) ? `'${escapeHtml(String(item._liveProjectId)).replace(/'/g, "\\'")}'` : 'null';
           return `
             <tr>
               <td class="cell-num font-bold">${item.no}</td>
               <td><span class="badge-status wbs-rel">${escapeHtml(item.project)}</span></td>
-              <td class="cell-bold" onclick="if(window.openPsctmItemProjectDetail) window.openPsctmItemProjectDetail('${escapeHtml(item.name).replace(/'/g, "\\'")}', 'substation')" style="cursor: pointer;" title="คลิกเพื่อดูรายละเอียดโครงการ">
+              <td class="cell-bold" onclick="if(window.openPsctmItemProjectDetail) window.openPsctmItemProjectDetail('${escapeHtml(item.name).replace(/'/g, "\\'")}', 'substation', ${liveIdArg})" style="cursor: pointer;" title="คลิกเพื่อดูรายละเอียดโครงการ">
                 <span style="color: var(--pea-purple); text-decoration: underline; text-decoration-color: rgba(116,44,129,0.3); text-underline-offset: 3px;">${escapeHtml(item.name)}</span> <i class="fa-solid fa-arrow-up-right-from-square" style="font-size: 10px; margin-left: 4px; opacity: 0.7;"></i>
               </td>
               <td style="font-family:monospace; font-size:0.8rem; background:var(--bg-secondary); padding:2px 6px; border-radius:4px; display:inline-block; margin-top:4px;">${escapeHtml(item.wbs)}</td>
               <td style="font-weight:500;">${escapeHtml(item.contractor)}</td>
-              <td style="font-size:0.82rem;">${escapeHtml(item.contract)}<br><small style="color:var(--text-muted);">${item.duration ? item.duration + ' วัน' : ''}</small></td>
+              <td style="font-size:0.82rem;">${escapeHtml(item.contract)}<br><small style="color:var(--text-muted);">${item.duration && item.duration !== '-' ? escapeHtml(String(item.duration)) + ' วัน' : ''}</small></td>
               <td>
-                ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'substation'))}
+                ${renderProgressCellHtml(prog, progLabel, !!item._liveProjectId, item._liveUpdatedAt, findMatchingClsdProject(item, 'substation'), item._liveStatus)}
               </td>
-              <td style="font-size:0.82rem; white-space:normal; max-width:180px;">${item.supervisor ? item.supervisor.replace(/\n/g, '<br>') : '-'}</td>
+              <td style="font-size:0.82rem; white-space:normal; max-width:180px;">${item.supervisor ? escapeHtml(item.supervisor).replace(/\n/g, '<br>') : '-'}</td>
               <td class="cell-multiline">
                 ${formatTableRemarks(item.statusText, prog)}
                 ${subEditBtnHtml}
@@ -3793,11 +4419,11 @@
     if (ctxDonut) {
       if (appState.charts.subSummaryDonut) appState.charts.subSummaryDonut.destroy();
 
-      const completed = d.substationsSummary.completed || 24;
-      const inProgress = d.substationsSummary.inProgress || 2;
-      const procuring = d.substationsSummary.procuring || 4;
-      const total = d.substationsSummary.totalSubstations || 30;
-      const compPct = ((completed / total) * 100).toFixed(1);
+      const completed = Number(d.substationsSummary.completed ?? 0);
+      const inProgress = Number(d.substationsSummary.inProgress ?? 0);
+      const procuring = Number(d.substationsSummary.procuring ?? 0);
+      const total = Number(d.substationsSummary.totalSubstations ?? (completed + inProgress + procuring)) || 0;
+      const compPct = total > 0 ? ((completed / total) * 100).toFixed(1) : '0.0';
 
       appState.charts.subSummaryDonut = new Chart(ctxDonut, {
         type: 'doughnut',
@@ -3849,7 +4475,7 @@
               callbacks: {
                 label: function(c) {
                   const val = c.raw;
-                  const pct = ((val / total) * 100).toFixed(1);
+                  const pct = total > 0 ? ((val / total) * 100).toFixed(1) : '0.0';
                   return ` จำนวน ${val} แห่ง (${pct}%)`;
                 },
                 afterLabel: function() {
@@ -3958,6 +4584,9 @@
     const ctxActive = document.getElementById('subActiveProgressChart');
     if (ctxActive) {
       if (appState.charts.subActiveProgress) appState.charts.subActiveProgress.destroy();
+      if (ctxActive.parentElement) {
+        ctxActive.parentElement.style.minHeight = `${Math.max(240, subList.length * 38 + 60)}px`;
+      }
 
       const fullSubNames = subList.map(s => s.name);
       const labels = subList.map(s => {
@@ -3994,7 +4623,7 @@
             if (!elements || !elements.length) return;
             const s = subList[elements[0].index];
             if (s && window.openPsctmItemProjectDetail) {
-              window.openPsctmItemProjectDetail(s.name, 'substation');
+              window.openPsctmItemProjectDetail(s.name, 'substation', s._liveProjectId ?? null);
             }
           },
           layout: {
@@ -4007,7 +4636,7 @@
                 label: function(c) {
                   const s = subList[c.dataIndex] || {};
                   const lbl = formattedLabels[c.dataIndex] || `${c.raw}%`;
-                  const stText = Number(c.raw) >= 100 ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง';
+                  const stText = getConstructionStatusMeta(Number(c.raw), s._liveStatus).label;
                   return ` ความก้าวหน้า: ${lbl} (${stText}) | ผู้รับจ้าง: ${s.contractor || '-'}`;
                 },
                 afterLabel: function() {
@@ -4095,7 +4724,7 @@
     const countCancelled = allRelevantStations.filter(s => s.status === 'cancelled').length;
 
     // Set Title and Subtitle
-    const projLabel = stationModalFilter.projectName === 'all' ? 'ภาพรวมทุกโครงการ (รวม 30 สถานี)' : `โครงการ ${stationModalFilter.projectName}`;
+    const projLabel = stationModalFilter.projectName === 'all' ? `ภาพรวมทุกโครงการ (รวม ${countAll} สถานี)` : `โครงการ ${stationModalFilter.projectName}`;
     let statusLabel = '';
     if (stationModalFilter.status === 'completed') statusLabel = ' - แล้วเสร็จ';
     else if (stationModalFilter.status === 'inProgress') statusLabel = ' - อยู่ระหว่างก่อสร้าง';
@@ -4172,16 +4801,12 @@
           let displayStatusLabel = st.statusLabel;
           const hasDetail = typeof st.detailIndex === 'number' && d.substationsDetail && d.substationsDetail[st.detailIndex];
           if (hasDetail) {
-            const detProg = Number(d.substationsDetail[st.detailIndex].progress) || 0;
-            if (detProg >= 100) {
-              badgeClass = 'approved';
-              badgeIcon = 'check-circle-2';
-              displayStatusLabel = 'แล้วเสร็จ';
-            } else {
-              badgeClass = 'in-construction';
-              badgeIcon = 'clock';
-              displayStatusLabel = 'อยู่ระหว่างก่อสร้าง';
-            }
+            const detItem = d.substationsDetail[st.detailIndex];
+            const detProg = Number(detItem.progress) || 0;
+            const detMeta = getConstructionStatusMeta(detProg, detItem._liveStatus || (st.status === 'procuring' ? st.statusLabel : ''));
+            badgeClass = detMeta.isComplete ? 'approved' : detMeta.badgeClass;
+            badgeIcon = detMeta.icon;
+            displayStatusLabel = detMeta.label;
           } else if (st.status === 'completed') {
             badgeClass = 'approved';
             badgeIcon = 'check-circle-2';
@@ -4247,7 +4872,7 @@
     appState._openSubDetailIdx = idx;
     const item = d.substationsDetail[idx];
     const progLabel = formatItemProgressLabel(item, item.progress);
-    const stMeta = getConstructionStatusMeta(item.progress);
+    const stMeta = getConstructionStatusMeta(item.progress, item._liveStatus);
     const modal = document.getElementById('detailModal');
     const title = document.getElementById('detailModalTitle');
     const body = document.getElementById('detailModalBody');
