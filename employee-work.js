@@ -253,12 +253,37 @@
         return { blob: file, contentType: file.type || 'image/jpeg', ext: null };
     }
 
-    async function uploadQueuedAttachments(queuedList, workDate) {
-        if (!Array.isArray(queuedList) || !queuedList.length) return [];
-        const sb = initSupabase();
-        if (!sb || !sb.storage) return [];
-        const { yearBe } = getDateYearBeAndQuarter(workDate);
+    async function uploadQueuedAttachments(queuedList, workDate, opts = {}) {
         const uploaded = [];
+        uploaded._failedCount = 0;
+        uploaded._authFailed = false;
+        uploaded._lastError = '';
+        if (!Array.isArray(queuedList) || !queuedList.length) return uploaded;
+        const sb = initSupabase();
+        if (!sb || !sb.storage) return uploaded;
+
+        // Pre-verify Supabase Auth session so expired mobile JWT refreshes cleanly instead of firing doomed 400/401 requests
+        let hasCloudSession = true;
+        if (typeof window.ensureCloudAuthSession === 'function') {
+            const sessCheck = await window.ensureCloudAuthSession();
+            hasCloudSession = Boolean(sessCheck.hasSession);
+        } else if (sb.auth && typeof sb.auth.getSession === 'function') {
+            try {
+                const { data } = await sb.auth.getSession();
+                hasCloudSession = Boolean(data?.session);
+            } catch (_) { }
+        }
+        if (!hasCloudSession) {
+            uploaded._failedCount = queuedList.length;
+            uploaded._authFailed = true;
+            uploaded._lastError = 'เซสชันเข้าสู่ระบบ Cloud หมดอายุหรือยังไม่ได้เข้าสู่ระบบ';
+            if (!opts.suppressWarningToast) {
+                notify(`อัปโหลดไฟล์แนบไม่สำเร็จ ${queuedList.length} ไฟล์ (เซสชันเข้าสู่ระบบ Cloud หมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง)`, 'warning');
+            }
+            return uploaded;
+        }
+
+        const { yearBe } = getDateYearBeAndQuarter(workDate);
         const UPLOAD_TIMEOUT_MS = 15000;
         let failedCount = 0;
 
@@ -274,9 +299,10 @@
 
             let timerId = null;
             try {
+                // Use upsert: false because storagePath is globally unique and project-images enforces INSERT-only RLS policy
                 const uploadPromise = sb.storage.from(STORAGE_BUCKET).upload(storagePath, prepared.blob, {
                     contentType: prepared.contentType || 'application/octet-stream',
-                    upsert: true
+                    upsert: false
                 });
                 const timeoutPromise = new Promise((_, reject) => {
                     timerId = setTimeout(() => reject(new Error('Upload timeout (15s)')), UPLOAD_TIMEOUT_MS);
@@ -301,17 +327,27 @@
                     }
                 } else {
                     failedCount++;
-                    console.warn('[EmployeeWork] Upload attachment error:', error);
+                    const errMsg = error.message || String(error);
+                    uploaded._lastError = errMsg;
+                    if (/row-level security|unauthorized|jwt|403|401/i.test(errMsg)) {
+                        uploaded._authFailed = true;
+                    }
+                    console.warn('[EmployeeWork] Upload attachment error:', errMsg);
                 }
             } catch (err) {
                 if (timerId) clearTimeout(timerId);
                 failedCount++;
-                console.warn('[EmployeeWork] Upload attachment warning:', err);
+                uploaded._lastError = err?.message || String(err);
+                console.warn('[EmployeeWork] Upload attachment warning:', uploaded._lastError);
             }
         }
 
-        if (failedCount > 0) {
-            notify(`อัปโหลดไฟล์แนบไม่สำเร็จ ${failedCount} ไฟล์ (สัญญาณขัดข้องหรือเกิน 15 วินาที) แต่บันทึกข้อมูลผลงานได้ตามปกติ`, 'warning');
+        uploaded._failedCount = failedCount;
+        if (failedCount > 0 && !opts.suppressWarningToast) {
+            const reasonTxt = uploaded._authFailed
+                ? 'เซสชันเข้าสู่ระบบ Cloud หมดอายุหรือไม่มีสิทธิ์อัปโหลด กรุณาเข้าสู่ระบบใหม่'
+                : 'สัญญาณขัดข้องหรือเกิน 15 วินาที';
+            notify(`อัปโหลดไฟล์แนบไม่สำเร็จ ${failedCount} ไฟล์ (${reasonTxt})`, 'warning');
         }
         return uploaded;
     }
@@ -629,7 +665,13 @@
     async function persistMetaRow() {
         saveToLocalCache();
         const sb = initSupabase();
-        if (!sb) return;
+        if (!sb) return { cloudSaved: false, error: 'no_client' };
+        if (typeof window.ensureCloudAuthSession === 'function') {
+            const authRes = await window.ensureCloudAuthSession();
+            if (!authRes.hasSession) {
+                return { cloudSaved: false, authFailed: true, error: 'เซสชันเข้าสู่ระบบ Cloud หมดอายุ' };
+            }
+        }
         try {
             const { data: remRow } = await sb.from(getMainTableName()).select('data').eq('id', META_ROW_ID).maybeSingle();
             const remData = (remRow && remRow.data && typeof remRow.data === 'object') ? remRow.data : {};
@@ -646,7 +688,7 @@
             const nowText = typeof window.formatDateTimeBE === 'function'
                 ? window.formatDateTimeBE(new Date(), '-', true)
                 : new Date().toLocaleString('th-TH');
-            await sb.from(getMainTableName()).upsert({
+            const { error } = await sb.from(getMainTableName()).upsert({
                 id: META_ROW_ID,
                 file_name: `${META_ROW_ID}.json`,
                 last_updated: nowText,
@@ -661,15 +703,31 @@
                 }
             });
             saveToLocalCache();
+            if (error) {
+                console.warn('[EmployeeWork] Persist meta row RLS/error:', error.message || error);
+                return { cloudSaved: false, error: error.message || String(error) };
+            }
+            return { cloudSaved: true };
         } catch (err) {
             console.warn('[EmployeeWork] Persist meta row warning:', err);
+            return { cloudSaved: false, error: err?.message || String(err) };
         }
     }
 
     async function persistReportShard(shardId) {
         saveToLocalCache();
         const sb = initSupabase();
-        if (!sb || !shardId) return;
+        if (!sb || !shardId) return { cloudSaved: false, error: 'no_client' };
+        if (typeof window.ensureCloudAuthSession === 'function') {
+            const authRes = await window.ensureCloudAuthSession();
+            if (!authRes.hasSession) {
+                return {
+                    cloudSaved: false,
+                    authFailed: true,
+                    error: 'เซสชันเข้าสู่ระบบ Cloud หมดอายุหรือยังไม่ได้เข้าสู่ระบบ กรุณากดเข้าสู่ระบบใหม่อีกครั้ง'
+                };
+            }
+        }
         try {
             const localShardReports = allReports.filter(r => {
                 const emp = resolveEmployee(r.employee_id, r.notes);
@@ -702,7 +760,7 @@
                 ? window.formatDateTimeBE(new Date(), '-', true)
                 : new Date().toLocaleString('th-TH');
 
-            await sb.from(getMainTableName()).upsert({
+            const { error } = await sb.from(getMainTableName()).upsert({
                 id: shardId,
                 file_name: `${shardId}.json`,
                 last_updated: nowText,
@@ -714,8 +772,20 @@
                     reports: mergedShard
                 }
             });
+            if (error) {
+                const msg = (typeof window.formatCloudSaveErrorThai === 'function')
+                    ? window.formatCloudSaveErrorThai(error)
+                    : (error.message || String(error));
+                console.warn('[EmployeeWork] Persist shard error:', error.message || error);
+                return { cloudSaved: false, error: msg };
+            }
+            return { cloudSaved: true };
         } catch (err) {
+            const msg = (typeof window.formatCloudSaveErrorThai === 'function')
+                ? window.formatCloudSaveErrorThai(err)
+                : (err?.message || String(err));
             console.warn('[EmployeeWork] Persist shard warning:', err);
+            return { cloudSaved: false, error: msg };
         }
     }
 
@@ -1656,8 +1726,10 @@
                 : '';
 
             const newUploadedAtts = modalQueuedFiles.length > 0
-                ? await uploadQueuedAttachments(modalQueuedFiles, workDate)
+                ? await uploadQueuedAttachments(modalQueuedFiles, workDate, { suppressWarningToast: true })
                 : [];
+            const attFailedCount = Number(newUploadedAtts._failedCount || 0);
+            const attAuthFailed = Boolean(newUploadedAtts._authFailed);
 
             const payload = {
                 id: editId || ('pcts_rep_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
@@ -1681,7 +1753,7 @@
             const oldShard = existing
                 ? buildShardId(existing.work_date, (resolveEmployee(existing.employee_id, existing.notes)?.id || existing.employee_id))
                 : null;
-            await upsertReportRecord(payload);
+            const saveRes = await upsertReportRecord(payload);
             const newShard = buildShardId(payload.work_date, dbEmpId);
             if (oldShard && oldShard !== newShard) {
                 await persistReportShard(oldShard);
@@ -1698,8 +1770,18 @@
             }
             el('empwWorkModal')?.classList.remove('show');
             renderAll();
-            updateSyncBadge(true);
-            if (!isAdmin) {
+            const cloudOk = Boolean(saveRes && saveRes.cloudSaved);
+            updateSyncBadge(cloudOk);
+
+            if (!cloudOk) {
+                const reasonTxt = saveRes?.error || 'กรุณาตรวจสอบการเข้าสู่ระบบหรืออินเทอร์เน็ต';
+                notify(`⚠️ บันทึกผลงานไว้ในเครื่องแล้ว แต่ซิงค์ Cloud ไม่สำเร็จ: ${reasonTxt}`, 'warning');
+            } else if (attFailedCount > 0) {
+                const reasonTxt = attAuthFailed
+                    ? 'ไม่มีสิทธิ์อัปโหลดหรือเซสชันหมดอายุ'
+                    : 'สัญญาณขัดข้องหรือเกิน 15 วินาที';
+                notify(`บันทึกข้อมูลผลงานแล้ว แต่อัปโหลดรูป/ไฟล์แนบไม่สำเร็จ ${attFailedCount} ไฟล์ (${reasonTxt})`, 'warning');
+            } else if (!isAdmin) {
                 notify(editId
                     ? 'อัปเดตรายงานและส่งให้ Admin ตรวจสอบอนุมัติเรียบร้อยแล้ว'
                     : 'ส่งรายงานผลงานเรียบร้อยแล้ว (รอ Admin อนุมัติก่อนนับเป็นผลงาน)');
@@ -1707,7 +1789,7 @@
                 notify(editId ? 'แก้ไขข้อมูลผลงานและรูปภาพเรียบร้อยแล้ว' : `บันทึกผลงานของ "${emp.name}" เรียบร้อยแล้ว`);
             }
 
-            if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyEmployeeWorkReport === 'function') {
+            if (cloudOk && window.PEALineNotifier && typeof window.PEALineNotifier.notifyEmployeeWorkReport === 'function') {
                 window.PEALineNotifier.notifyEmployeeWorkReport(payload, {
                     action: editId ? 'update' : 'create',
                     employeeName: emp.name,
@@ -1739,8 +1821,9 @@
         else allReports.push(record);
 
         const shardId = buildShardId(record.work_date, record.employee_id);
-        await persistReportShard(shardId);
+        const persistRes = await persistReportShard(shardId);
         updateSidebarBadge();
+        return persistRes;
     }
 
     async function approveReport(reportId) {

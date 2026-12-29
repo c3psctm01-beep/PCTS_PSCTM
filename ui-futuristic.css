@@ -1302,12 +1302,67 @@
 
         /* Keep content and floating widgets well above the floating island dock */
         body.has-mobile-nav .content-area {
-            padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px)) !important;
+            padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+
+        body.has-mobile-nav #editor-view {
+            padding-bottom: calc(215px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+
+        body.has-mobile-nav #admin-view {
+            padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+
+        /* Lift #editorForm sticky submit dock cleanly ABOVE the floating bottom nav + center camera FAB */
+        body.has-mobile-nav .mobile-sticky-dock {
+            bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
+            left: 10px !important;
+            right: 10px !important;
+            border-radius: 16px !important;
+            border: 1px solid rgba(116, 44, 129, 0.22) !important;
+            box-shadow: 0 10px 26px -6px rgba(15, 23, 42, 0.22) !important;
+            z-index: 995 !important;
         }
 
         body.has-mobile-nav #aiFabBtn,
         body.has-mobile-nav .mascot-widget {
             bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+
+        /* Keep Mascot & Back-to-Top clear of the sticky submit button when Daily Report form is active */
+        body.has-mobile-nav:has(#editor-view.active) .mascot-widget {
+            bottom: calc(168px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+        body.has-mobile-nav:has(#editor-view.active) .pcts-back-to-top {
+            bottom: calc(222px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+
+        /* Full-width readable Toastify notifications on mobile (fixes 172px narrow top-right squishing) */
+        .toastify.toastify-top {
+            max-width: calc(100vw - 24px) !important;
+            width: auto !important;
+            left: 12px !important;
+            right: 12px !important;
+            margin: 0 auto !important;
+            border-radius: 12px !important;
+            padding: 12px 14px !important;
+            font-size: 13px !important;
+            line-height: 1.45 !important;
+            box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.28) !important;
+            z-index: 10200 !important;
+        }
+
+        /* Keep PSCTM bottom auto-sync toast container cleanly above the mobile bottom navigation bar */
+        body.has-mobile-nav .toast-container {
+            bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
+            left: 12px !important;
+            right: 12px !important;
+            z-index: 10190 !important;
+        }
+        .toast-container .toast {
+            min-width: 0 !important;
+            width: 100% !important;
+            box-sizing: border-box !important;
         }
 
         .pcts-cmd-backdrop {

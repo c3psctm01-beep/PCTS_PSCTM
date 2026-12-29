@@ -1050,7 +1050,8 @@
 
         this.closeTransModal();
         if (transOut?.saveRes?.supabaseSaved === false && window.DashboardStorage?.isSupabaseConfigured?.()) {
-          toast('บันทึกในเครื่องแล้ว แต่ซิงค์แดชบอร์ดขึ้น Cloud ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่', 'warning');
+          const reason = transOut?.saveRes?.supabaseError || 'กรุณาตรวจสอบการเข้าสู่ระบบหรืออินเทอร์เน็ตแล้วลองใหม่';
+          toast(`บันทึกในเครื่องแล้ว แต่ซิงค์แดชบอร์ดขึ้น Cloud ไม่สำเร็จ: ${reason}`, 'warning');
         } else {
           toast(editingTransIndex >= 0 ? 'บันทึกการแก้ไขงานสายส่ง 115 kV เรียบร้อยแล้ว' : 'เพิ่มงานก่อสร้างสายส่ง 115 kV เรียบร้อยแล้ว');
         }
@@ -1271,7 +1272,8 @@
 
         this.closeSubModal();
         if (subOut?.saveRes?.supabaseSaved === false && window.DashboardStorage?.isSupabaseConfigured?.()) {
-          toast('บันทึกในเครื่องแล้ว แต่ซิงค์แดชบอร์ดขึ้น Cloud ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่', 'warning');
+          const reason = subOut?.saveRes?.supabaseError || 'กรุณาตรวจสอบการเข้าสู่ระบบหรืออินเทอร์เน็ตแล้วลองใหม่';
+          toast(`บันทึกในเครื่องแล้ว แต่ซิงค์แดชบอร์ดขึ้น Cloud ไม่สำเร็จ: ${reason}`, 'warning');
         } else {
           toast(editingSubIndex >= 0 ? 'บันทึกการแก้ไขสถานีไฟฟ้าและอัปเดตภาพรวม 30 สถานีแล้ว' : 'เพิ่มรายการสถานีไฟฟ้าใหม่เรียบร้อยแล้ว');
         }
@@ -1528,7 +1530,8 @@
 
         this.closeMacroModal();
         if (macroOut?.saveRes?.supabaseSaved === false && window.DashboardStorage?.isSupabaseConfigured?.()) {
-          toast('บันทึกในเครื่องแล้ว แต่ซิงค์สถานะขึ้น Cloud ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่', 'warning');
+          const reason = macroOut?.saveRes?.supabaseError || 'กรุณาตรวจสอบการเข้าสู่ระบบหรืออินเทอร์เน็ตแล้วลองใหม่';
+          toast(`บันทึกในเครื่องแล้ว แต่ซิงค์สถานะขึ้น Cloud ไม่สำเร็จ: ${reason}`, 'warning');
         } else {
           toast('อัปเดตสถานะสถานีไฟฟ้าและยอดรวมแผนงานเรียบร้อยแล้ว');
         }

@@ -885,6 +885,62 @@ window.loadProjects = async function () {
 
 // [Modularized] Admin User & Permission Management extracted to admin-users.js
 
+window.formatCloudSaveErrorThai = function (err) {
+    const raw = String(err?.message || err?.details || err || '').trim();
+    const code = String(err?.code || '').trim();
+    const low = raw.toLowerCase();
+    if (
+        code === '42501' ||
+        code === 'PGRST301' ||
+        low.includes('row-level security') ||
+        low.includes('jwt') ||
+        low.includes('unauthorized') ||
+        low.includes('not authenticated') ||
+        low.includes('auth session missing') ||
+        low.includes('เซสชัน')
+    ) {
+        return 'เซสชันเข้าสู่ระบบ Cloud หมดอายุหรือยังไม่ได้เข้าสู่ระบบ กรุณากดเข้าสู่ระบบใหม่อีกครั้ง';
+    }
+    if (low.includes('failed to fetch') || low.includes('network') || low.includes('timeout') || low.includes('load failed')) {
+        return 'การเชื่อมต่ออินเทอร์เน็ตขัดข้องหรือช้ากว่ากำหนด กรุณาลองใหม่อีกครั้ง';
+    }
+    return raw || 'ไม่สามารถเชื่อมต่อฐานข้อมูล Cloud ได้';
+};
+
+window.ensureCloudAuthSession = async function () {
+    if (!window.db || !window.db.auth) {
+        return { hasSession: false, session: null, reason: 'no_client' };
+    }
+    try {
+        const { data } = await window.db.auth.getSession();
+        let session = data?.session || null;
+        if (session) {
+            const nowSec = Math.floor(Date.now() / 1000);
+            const expSec = Number(session.expires_at || 0);
+            if (expSec > 0 && expSec - nowSec < 90) {
+                try {
+                    const { data: refData } = await window.db.auth.refreshSession();
+                    if (refData?.session) session = refData.session;
+                } catch (_) { }
+            }
+            window._pctsHasSupabaseSession = true;
+            return { hasSession: true, session, reason: 'ok' };
+        }
+        // Try silent refresh once in case mobile browser suspended before token rotation
+        try {
+            const { data: refData } = await window.db.auth.refreshSession();
+            if (refData?.session) {
+                window._pctsHasSupabaseSession = true;
+                return { hasSession: true, session: refData.session, reason: 'refreshed' };
+            }
+        } catch (_) { }
+        window._pctsHasSupabaseSession = false;
+        return { hasSession: false, session: null, reason: 'no_session' };
+    } catch (err) {
+        return { hasSession: false, session: null, reason: err?.message || 'session_check_error' };
+    }
+};
+
 window.saveProjects = async function (projectId = null) {
     try {
         // Stamp local save to let realtime-sync know this client initiated the change
@@ -1190,6 +1246,17 @@ window.saveProjects = async function (projectId = null) {
             return res;
         };
 
+        // Ensure active Supabase JWT before attempting cloud write (prevents cryptic RLS 401 errors on mobile)
+        const authCheck = (typeof window.ensureCloudAuthSession === 'function')
+            ? await window.ensureCloudAuthSession()
+            : { hasSession: true };
+        if (!authCheck.hasSession) {
+            throw new Error('เซสชันเข้าสู่ระบบ Cloud หมดอายุหรือยังไม่ได้เข้าสู่ระบบ กรุณากดเข้าสู่ระบบใหม่อีกครั้ง');
+        }
+
+        // Suppress self-echo Realtime notification for every save caller (editorForm, projectForm, adminForm, etc.)
+        window._pctsLastLocalSave = { projectId: projectId ?? null, timestamp: Date.now() };
+
         let err = null;
         if (projectId && dbProjects.length > 0) {
             const res = await runSchemaSafeWrite([dbProjects[0]], projectId);
@@ -1238,8 +1305,11 @@ window.saveProjects = async function (projectId = null) {
         } catch (_) { }
         return true;
     } catch (e) {
-        console.error('Supabase Save Error:', e);
-        window._pctsLastSaveError = e?.message || String(e || 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้');
+        const errDetail = e?.message || (typeof e === 'object' ? JSON.stringify(e) : String(e || ''));
+        console.error('Supabase Save Error:', errDetail);
+        window._pctsLastSaveError = (typeof window.formatCloudSaveErrorThai === 'function')
+            ? window.formatCloudSaveErrorThai(e)
+            : (errDetail || 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้');
         // Note: coordinates remain cached in localStorage even if network/RLS issues occur
         return false;
     }
@@ -2376,12 +2446,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         btn.disabled = true;
 
         let supaSuccess = false;
-        // 1. Try Supabase Auth first
+        let supaAuthErrorMsg = '';
+        // 1. Try Supabase Auth first (12s timeout for mobile cellular networks)
         try {
-            const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Supabase timeout')), 3000));
+            const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Supabase timeout')), 12000));
             const res = await Promise.race([db.auth.signInWithPassword({ email, password }), timeoutPromise]);
+            if (res && res.error) {
+                supaAuthErrorMsg = res.error.message || 'Invalid login credentials';
+            }
             if (!res.error && res.data && res.data.user) {
                 supaSuccess = true;
+                window._pctsHasSupabaseSession = true;
                 const supaUser = res.data.user;
 
                 // ตรวจสอบสิทธิ์ที่แท้จริงทันที ไม่ลดสิทธิ์ Admin เป็น Viewer
@@ -2442,8 +2517,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             console.warn('Supabase login check note:', supaErr.message);
         }
 
-        // 2. If Supabase fails or network is offline, attempt Local Server (/api/users/login)
+        // 2. If Supabase fails or network is offline, attempt Local Server (/api/users/login) only on LAN/local server
         if (!supaSuccess) {
+            const canTryLocalApi = isLocalEnv && window.DashboardStorage && typeof window.DashboardStorage.isServerMode === 'function'
+                ? await window.DashboardStorage.isServerMode().catch(() => false)
+                : false;
+            if (canTryLocalApi) {
             try {
                 const resp = await fetchWithTimeout('/api/users/login', {
                     method: 'POST',
@@ -2513,9 +2592,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             } catch (err) {
                 console.warn('Local server login check note:', err.message);
             }
+            }
 
-            // 3. Fallback สำหรับการทดสอบบนเครื่อง (Offline / file:// / บัญชี Admin ของ กฟภ.)
-            if (isLocalEnv || window.isKnownAdminEmail(email)) {
+            // 3. Offline fallback ONLY for local testing or truly offline devices (NEVER silently bypass Cloud Auth on HTTPS when online)
+            const isExplicitBadCreds = /invalid login credentials|email not confirmed|invalid_credentials/i.test(supaAuthErrorMsg);
+            const allowOfflineFallback = !isExplicitBadCreds && (isLocalEnv || (navigator.onLine === false && window.isKnownAdminEmail(email)));
+            if (allowOfflineFallback) {
                 const effectiveRole = window.resolveEffectiveUserRole(null, email);
                 const isAdm = (effectiveRole === 'admin');
                 const resolvedName = isAdm ? 'นายภูวดล สุขสงวน (หผ.จส.กรย.(ก3))' : (email.includes('@') ? email.split('@')[0] : 'ผู้ใช้งาน กฟภ.');
@@ -2531,6 +2613,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     position: resolvedPos,
                     role: effectiveRole,
                     status: 'active',
+                    _isOfflineFallback: true,
                     permissions: {
                         can_upload_excel: true,
                         can_edit_wbs: true,
@@ -2569,13 +2652,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 document.getElementById('loginModal').style.display = 'none';
                 document.getElementById('loginForm').reset();
-                alert(`เข้าสู่ระบบสำเร็จ! (${effectiveRole.toUpperCase()} - บัญชี ${isAdm ? 'ผู้ดูแลระบบ Admin กฟภ.' : 'ผู้ใช้งาน'})`);
+                alert(`เข้าสู่ระบบแบบออฟไลน์ (${effectiveRole.toUpperCase()}) — หมายเหตุ: โหมดนี้ยังไม่ได้เชื่อมต่อ Cloud Auth จะไม่สามารถซิงค์ขึ้น Supabase Cloud ได้จนกว่าจะเข้าสู่ระบบออนไลน์`);
                 btn.textContent = 'เข้าสู่ระบบ';
                 btn.disabled = false;
                 return;
             }
 
-            alert('เข้าสู่ระบบไม่สำเร็จ: กรุณาตรวจสอบอีเมลหรือรหัสผ่าน');
+            if (isExplicitBadCreds) {
+                alert('เข้าสู่ระบบไม่สำเร็จ: อีเมลหรือรหัสผ่านไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง');
+            } else {
+                alert('เข้าสู่ระบบ Cloud ไม่สำเร็จ: การเชื่อมต่อขัดข้องหรือหมดเวลา กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง');
+            }
         }
 
         btn.textContent = 'เข้าสู่ระบบ';
@@ -3098,6 +3185,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         if (session) {
+            window._pctsHasSupabaseSession = true;
             document.getElementById('btnLogin').style.display = 'none';
             document.getElementById('userInfo').style.display = 'block';
             document.getElementById('userEmailDisplay').textContent = session.user.email;
@@ -3140,23 +3228,28 @@ document.addEventListener('DOMContentLoaded', async () => {
                     userRoleData.role = 'admin';
                 }
 
-                // Update last_login timestamp locally & sync to server
-                const nowText = typeof window.formatDateTimeBE === 'function'
-                    ? window.formatDateTimeBE(new Date(), '-', true)
-                    : new Date().toLocaleString('th-TH');
-                try {
-                    await fetchWithTimeout('/api/users/save', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            id: session.user.id,
-                            email: session.user.email,
-                            employee_id: userRoleData?.employee_id || '',
-                            role: effectiveRole,
-                            last_login: nowText
-                        })
-                    }, 2000);
-                } catch (e) { }
+                // Update last_login timestamp to LAN server only when server.py is active
+                if (isLocalEnv && window.DashboardStorage && typeof window.DashboardStorage.isServerMode === 'function') {
+                    const hasLanServer = await window.DashboardStorage.isServerMode().catch(() => false);
+                    if (hasLanServer) {
+                        const nowText = typeof window.formatDateTimeBE === 'function'
+                            ? window.formatDateTimeBE(new Date(), '-', true)
+                            : new Date().toLocaleString('th-TH');
+                        try {
+                            await fetchWithTimeout('/api/users/save', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    id: session.user.id,
+                                    email: session.user.email,
+                                    employee_id: userRoleData?.employee_id || '',
+                                    role: effectiveRole,
+                                    last_login: nowText
+                                })
+                            }, 2000);
+                        } catch (e) { }
+                    }
+                }
 
                 // ดึงโปรไฟล์ที่เคยแก้ไขและบันทึกไว้ในเบราว์เซอร์สำหรับบัญชีนี้
                 let savedProfile = null;
@@ -3270,12 +3363,46 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
             }
         } else {
+            window._pctsHasSupabaseSession = false;
             if (urlParams.get('role') === 'admin') {
                 window.authenticatedRole = 'admin';
                 if (typeof window.updateRole === 'function') {
                     window.updateRole('admin', true);
                 }
                 window.loadAdminUsers();
+            } else if (!isLocalEnv && localStorage.getItem('pcts_local_user')) {
+                // On HTTPS production, never trap mobile users in a stale zombie pcts_local_user without a valid Supabase JWT
+                const recheck = (typeof window.ensureCloudAuthSession === 'function')
+                    ? await window.ensureCloudAuthSession()
+                    : { hasSession: false };
+                if (!recheck.hasSession) {
+                    try { localStorage.removeItem('pcts_local_user'); } catch (_) { }
+                    window.currentUser = null;
+                    window.currentUserPermissions = {};
+                    window.authenticatedRole = 'viewer';
+                    const btnLoginEl = document.getElementById('btnLogin');
+                    const userInfoEl = document.getElementById('userInfo');
+                    if (btnLoginEl) btnLoginEl.style.display = 'block';
+                    if (userInfoEl) userInfoEl.style.display = 'none';
+                    if (typeof window.updateRole === 'function') {
+                        window.updateRole('viewer', true);
+                    }
+                    if (event !== 'SIGNED_OUT' && typeof Toastify === 'function') {
+                        Toastify({
+                            text: 'เซสชันเข้าสู่ระบบ Cloud หมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้งเพื่อบันทึกข้อมูล',
+                            duration: 5000,
+                            close: true,
+                            gravity: 'top',
+                            position: 'right',
+                            style: {
+                                background: 'linear-gradient(135deg, #f59e0b, #d97706)',
+                                borderRadius: '10px',
+                                fontFamily: "'Prompt', 'Sarabun', sans-serif",
+                                fontSize: '13px'
+                            }
+                        }).showToast();
+                    }
+                }
             } else if (!localStorage.getItem('pcts_local_user')) {
                 document.getElementById('btnLogin').style.display = 'block';
                 document.getElementById('userInfo').style.display = 'none';
@@ -5659,9 +5786,15 @@ window.deleteProject = async function (id) {
                 Toastify({
                     text: `ลบโครงการ "${deletedName || id}" และอัปเดตแดชบอร์ดเรียบร้อยแล้ว`,
                     duration: 3200,
+                    close: true,
                     gravity: 'top',
                     position: 'right',
-                    backgroundColor: 'linear-gradient(to right, #64748b, #475569)',
+                    style: {
+                        background: 'linear-gradient(135deg, #64748b, #475569)',
+                        borderRadius: '10px',
+                        fontFamily: "'Prompt', 'Sarabun', sans-serif",
+                        fontSize: '13px'
+                    },
                     stopOnFocus: true
                 }).showToast();
             }
@@ -5860,10 +5993,16 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
         if (typeof Toastify === 'function') {
             Toastify({
                 text: `บันทึกขึ้นฐานข้อมูล Supabase ไม่สำเร็จ: ${window._pctsLastSaveError || 'กรุณาตรวจสอบการเข้าสู่ระบบหรืออินเทอร์เน็ต'} (บันทึกชั่วคราวในเครื่องแล้ว)`,
-                duration: 5000,
+                duration: 5500,
+                close: true,
                 gravity: 'top',
                 position: 'right',
-                backgroundColor: 'linear-gradient(to right, #ef4444, #b91c1c)',
+                style: {
+                    background: 'linear-gradient(135deg, #ef4444, #b91c1c)',
+                    borderRadius: '10px',
+                    fontFamily: "'Prompt', 'Sarabun', sans-serif",
+                    fontSize: '13px'
+                },
                 stopOnFocus: true
             }).showToast();
         } else {
@@ -5899,9 +6038,15 @@ document.getElementById('projectForm')?.addEventListener('submit', async functio
                 ? `อัปเดตข้อมูลโครงการ "${name}"${syncedLabel}`
                 : `สร้างโครงการใหม่ "${name}"${syncedLabel}`,
             duration: 3800,
+            close: true,
             gravity: 'top',
             position: 'right',
-            backgroundColor: 'linear-gradient(to right, #10B981, #059669)',
+            style: {
+                background: 'linear-gradient(135deg, #10B981, #059669)',
+                borderRadius: '10px',
+                fontFamily: "'Prompt', 'Sarabun', sans-serif",
+                fontSize: '13px'
+            },
             stopOnFocus: true
         }).showToast();
     }
@@ -6583,10 +6728,16 @@ document.getElementById('adminForm')?.addEventListener('submit', async function 
         if (typeof Toastify === 'function') {
             Toastify({
                 text: errMsg,
-                duration: 5000,
+                duration: 5500,
+                close: true,
                 gravity: 'top',
                 position: 'right',
-                backgroundColor: 'linear-gradient(to right, #ef4444, #b91c1c)',
+                style: {
+                    background: 'linear-gradient(135deg, #ef4444, #b91c1c)',
+                    borderRadius: '10px',
+                    fontFamily: "'Prompt', 'Sarabun', sans-serif",
+                    fontSize: '13px'
+                },
                 stopOnFocus: true
             }).showToast();
         } else {
@@ -6600,9 +6751,15 @@ document.getElementById('adminForm')?.addEventListener('submit', async function 
             Toastify({
                 text: okMsg,
                 duration: 3500,
+                close: true,
                 gravity: 'top',
                 position: 'right',
-                backgroundColor: 'linear-gradient(to right, #10B981, #059669)',
+                style: {
+                    background: 'linear-gradient(135deg, #10B981, #059669)',
+                    borderRadius: '10px',
+                    fontFamily: "'Prompt', 'Sarabun', sans-serif",
+                    fontSize: '13px'
+                },
                 stopOnFocus: true
             }).showToast();
         } else {
@@ -6707,10 +6864,9 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
             // Sync project status automatically from WBS sub-tasks (100% -> แล้วเสร็จ, <100% -> อยู่ระหว่างก่อสร้าง, >0% promotes pre-construction status)
             window.syncProjectStatusFromTasks(p, { promoteToActive: true });
 
-            // Always cache locally to prevent data loss under any network condition
+            // Always cache locally (quota-safe) to prevent data loss under any network condition
             try {
                 window.saveProjectsLocalCache(projects);
-                localStorage.setItem('pcts_projects', JSON.stringify(projects));
             } catch (lsErr) {
                 console.warn('localStorage save warning:', lsErr);
             }
@@ -6748,14 +6904,15 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
 
             window.refreshActivePctsViews(p.id);
 
-            // แจ้งเตือนความสำเร็จด้วย Toastify สวยงาม ไม่ขัดจังหวะหน้าจอ (หรือ fallback เป็น alert)
+            // แจ้งเตือนความสำเร็จด้วย Toastify สวยงาม ไม่ขัดจังหวะหน้าจอ (พร้อมแสดงสาเหตุจริงเมื่อซิงค์ Cloud ไม่สำเร็จ)
+            const cloudReason = window._pctsLastSaveError || 'กรุณาตรวจสอบการเข้าสู่ระบบหรืออินเทอร์เน็ต';
             const toastMsg = cloudSavedOk
                 ? `✅ บันทึกรายงาน "${t.name}" (${(parseFloat(t.actual) || 0).toFixed(2)}%) เรียบร้อยแล้ว!`
-                : `⚠️ บันทึกในเครื่องแล้ว แต่ซิงค์ Cloud ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่`;
+                : `⚠️ บันทึกในเครื่องแล้ว แต่ซิงค์ Cloud ไม่สำเร็จ: ${cloudReason}`;
             if (typeof Toastify === 'function') {
                 Toastify({
                     text: toastMsg,
-                    duration: cloudSavedOk ? 3500 : 5500,
+                    duration: cloudSavedOk ? 3500 : 6000,
                     close: true,
                     gravity: 'top',
                     position: 'right',
@@ -6763,7 +6920,7 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                         background: cloudSavedOk
                             ? 'linear-gradient(135deg, #10B981, #059669)'
                             : 'linear-gradient(135deg, #F59E0B, #D97706)',
-                        borderRadius: '8px',
+                        borderRadius: '10px',
                         fontFamily: "'Prompt', 'Sarabun', sans-serif",
                         fontSize: '13px',
                         boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
@@ -6801,45 +6958,48 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                 overallProgressPct = tw > 0 ? (ta / tw) * 100 : 0;
             }
 
-            // Auto-record work performance for the reporting employee in Employee Work Performance module
-            if (window.EmployeeWork && typeof window.EmployeeWork.recordActivityFromSystem === 'function') {
-                window.EmployeeWork.recordActivityFromSystem({
-                    source: 'progress_report',
-                    projectId: p.id,
-                    projectName: p.name,
-                    workType: p.workType || '',
-                    taskId: t.id,
-                    taskName: t.name,
-                    workDate: reportDate,
-                    empId: repEmpId,
-                    reporterName: repName,
-                    reporterPosition: repPos,
-                    email: curUserObj.email || window.currentUserEmail || '',
-                    title: `ควบคุมและรายงานความก้าวหน้างาน ${p.name} (${t.name})`,
-                    location: p.name,
-                    description: `${desc ? desc + ' • ' : ''}ความก้าวหน้าสะสมแผนงาน "${t.name}": ${(parseFloat(t.actual) || 0).toFixed(2)}%${todayPhotos.length ? ` (แนบภาพถ่าย ${todayPhotos.length} ภาพ)` : ''}`,
-                    attachments: todayPhotos
-                });
-            }
+            // Only sync side-effects (Employee Work & LINE) when Cloud save succeeded so failed/unauth writes don't fire cascading 401s
+            if (cloudSavedOk) {
+                // Auto-record work performance for the reporting employee in Employee Work Performance module
+                if (window.EmployeeWork && typeof window.EmployeeWork.recordActivityFromSystem === 'function') {
+                    window.EmployeeWork.recordActivityFromSystem({
+                        source: 'progress_report',
+                        projectId: p.id,
+                        projectName: p.name,
+                        workType: p.workType || '',
+                        taskId: t.id,
+                        taskName: t.name,
+                        workDate: reportDate,
+                        empId: repEmpId,
+                        reporterName: repName,
+                        reporterPosition: repPos,
+                        email: curUserObj.email || window.currentUserEmail || '',
+                        title: `ควบคุมและรายงานความก้าวหน้างาน ${p.name} (${t.name})`,
+                        location: p.name,
+                        description: `${desc ? desc + ' • ' : ''}ความก้าวหน้าสะสมแผนงาน "${t.name}": ${(parseFloat(t.actual) || 0).toFixed(2)}%${todayPhotos.length ? ` (แนบภาพถ่าย ${todayPhotos.length} ภาพ)` : ''}`,
+                        attachments: todayPhotos
+                    });
+                }
 
-            // Dispatch LINE notification for Construction Progress recording
-            if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyConstructionProgress === 'function') {
-                window.PEALineNotifier.notifyConstructionProgress({
-                    kind: 'wbs_progress',
-                    projectName: p.name,
-                    workType: p.workType || (typeof window.inferProjectWorkType === 'function' ? window.inferProjectWorkType(p) : ''),
-                    taskName: t.name,
-                    prevTaskActual: prevTaskActual,
-                    newTaskActual: parseFloat(t.actual) || 0,
-                    overallProgress: overallProgressPct,
-                    projectStatus: p.status,
-                    description: desc,
-                    photoCount: todayPhotos.length,
-                    photoUrl: todayPhotos.length > 0 ? todayPhotos[0].url : '',
-                    reporterName: repName,
-                    empId: repEmpId,
-                    workDate: reportDate
-                });
+                // Dispatch LINE notification for Construction Progress recording
+                if (window.PEALineNotifier && typeof window.PEALineNotifier.notifyConstructionProgress === 'function') {
+                    window.PEALineNotifier.notifyConstructionProgress({
+                        kind: 'wbs_progress',
+                        projectName: p.name,
+                        workType: p.workType || (typeof window.inferProjectWorkType === 'function' ? window.inferProjectWorkType(p) : ''),
+                        taskName: t.name,
+                        prevTaskActual: prevTaskActual,
+                        newTaskActual: parseFloat(t.actual) || 0,
+                        overallProgress: overallProgressPct,
+                        projectStatus: p.status,
+                        description: desc,
+                        photoCount: todayPhotos.length,
+                        photoUrl: todayPhotos.length > 0 ? todayPhotos[0].url : '',
+                        reporterName: repName,
+                        empId: repEmpId,
+                        workDate: reportDate
+                    });
+                }
             }
 
             if (typeof window.clearPhotoQueue === 'function') {
@@ -6905,6 +7065,12 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
             // ตรวจสอบการเปิดใช้งานลายน้ำ (ไม่ระบุ GPS)
             const isWatermarkEnabled = document.getElementById('enableGpsWatermark') ? document.getElementById('enableGpsWatermark').checked : true;
 
+            // ตรวจสอบเซสชัน Cloud ล่วงหน้าเพื่อลดการส่ง Storage upload ที่จะติด 400/401 ซ้ำซ้อน
+            const photoAuthCheck = (typeof window.ensureCloudAuthSession === 'function')
+                ? await window.ensureCloudAuthSession()
+                : { hasSession: true };
+            let canUploadStorage = Boolean(photoAuthCheck.hasSession && window.db && window.db.storage);
+
             for (let photoIdx = 0; photoIdx < photosToProcess.length; photoIdx++) {
                 const item = photosToProcess[photoIdx];
                 if (submitBtn) {
@@ -6965,10 +7131,10 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                     const fallbackDataUrl = canvas.toDataURL('image/jpeg', 0.65);
                     let finalPhotoUrl = fallbackDataUrl;
 
-                    // อัปโหลดเข้า Supabase Storage พร้อมตัวจับเวลา Timeout 3.5 วินาที
+                    // อัปโหลดเข้า Supabase Storage (upsert: false ใช้ INSERT policy โดยตรง) พร้อม Timeout 12 วินาที
                     try {
                         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.65));
-                        if (blob && window.db && window.db.storage) {
+                        if (blob && canUploadStorage) {
                             const fileName = `${Date.now()}_${Math.floor(Math.random() * 1000)}.jpg`;
                             const folderDate = new Date().toISOString().split('T')[0];
                             const filePath = `${folderDate}/${fileName}`;
@@ -6977,8 +7143,14 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                                 try {
                                     const { error: uploadError } = await window.db.storage
                                         .from('project-images')
-                                        .upload(filePath, blob, { contentType: 'image/jpeg' });
-                                    if (uploadError) return null;
+                                        .upload(filePath, blob, { contentType: 'image/jpeg', upsert: false });
+                                    if (uploadError) {
+                                        console.warn('[Storage] project-images upload warning:', uploadError.message || uploadError);
+                                        if (/row-level security|unauthorized|jwt/i.test(String(uploadError.message || ''))) {
+                                            canUploadStorage = false;
+                                        }
+                                        return null;
+                                    }
                                     const { data: { publicUrl } } = window.db.storage
                                         .from('project-images')
                                         .getPublicUrl(filePath);

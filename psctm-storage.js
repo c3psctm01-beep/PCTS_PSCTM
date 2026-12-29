@@ -164,9 +164,19 @@ window.DashboardStorage = (function () {
   }
 
   // ---------------------------------------------------------- server mode
+  function isLikelyLanOrLocalHost() {
+    if (!isHttp) return false;
+    const h = String(window.location.hostname || '').toLowerCase();
+    return h === 'localhost' || h === '127.0.0.1' || /^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./.test(h);
+  }
+
   function getServerInfo() {
     if (!serverInfoPromise) {
-      serverInfoPromise = fetchJson('/api/server-info').then(info => (info && info.serverMode) ? info : null);
+      if (!isLikelyLanOrLocalHost()) {
+        serverInfoPromise = Promise.resolve(null);
+      } else {
+        serverInfoPromise = fetchJson('/api/server-info').then(info => (info && info.serverMode) ? info : null);
+      }
     }
     return serverInfoPromise;
   }
@@ -248,6 +258,14 @@ window.DashboardStorage = (function () {
     // 1. Direct Save to Supabase Cloud (generous timeout for mobile 4G/5G networks)
     const sb = getSupabase();
     if (sb) {
+      let hasCloudSession = true;
+      if (typeof window.ensureCloudAuthSession === 'function') {
+        const authRes = await window.ensureCloudAuthSession();
+        hasCloudSession = Boolean(authRes.hasSession);
+      }
+      if (!hasCloudSession) {
+        supabaseError = 'เซสชันเข้าสู่ระบบ Cloud หมดอายุหรือยังไม่ได้เข้าสู่ระบบ กรุณากดเข้าสู่ระบบใหม่อีกครั้ง';
+      } else {
       try {
         const { error: upsertErr } = await withTimeout(
           sb.from(getTableName()).upsert({
@@ -263,33 +281,42 @@ window.DashboardStorage = (function () {
         );
 
         if (upsertErr) {
-          supabaseError = upsertErr.message || String(upsertErr);
-          console.warn('Supabase upsert error:', upsertErr);
+          supabaseError = (typeof window.formatCloudSaveErrorThai === 'function')
+            ? window.formatCloudSaveErrorThai(upsertErr)
+            : (upsertErr.message || String(upsertErr));
+          console.warn('Supabase upsert error:', upsertErr.message || upsertErr);
         } else {
           supabaseSaved = true;
         }
 
-        // Insert into history table
-        const stats = {
-          transmissionLines: (payload.transmissionLines || []).length,
-          substations: (payload.substationsDetail || []).length,
-          permits: (payload.permits || []).length
-        };
-        await withTimeout(
-          sb.from(getHistoryTableName()).insert({
-            id: uploadId,
-            file_name: payload.fileName || 'สถานะงานก่อสร้าง.xlsx',
-            last_updated: payload.lastUpdated || nowText,
-            saved_at: nowMs,
-            saved_at_text: nowText,
-            uploaded_by: payload.uploadedBy,
-            stats: stats
-          }),
-          4000
-        );
+        // Insert into history table only if latest upsert succeeded
+        if (supabaseSaved) {
+          const stats = {
+            transmissionLines: (payload.transmissionLines || []).length,
+            substations: (payload.substationsDetail || []).length,
+            permits: (payload.permits || []).length
+          };
+          await withTimeout(
+            sb.from(getHistoryTableName()).insert({
+              id: uploadId,
+              file_name: payload.fileName || 'สถานะงานก่อสร้าง.xlsx',
+              last_updated: payload.lastUpdated || nowText,
+              saved_at: nowMs,
+              saved_at_text: nowText,
+              uploaded_by: payload.uploadedBy,
+              stats: stats
+            }),
+            4000
+          );
+        }
       } catch (sbErr) {
-        if (!supabaseSaved) supabaseError = sbErr?.message || String(sbErr);
-        console.warn('Supabase save error or timeout:', sbErr);
+        if (!supabaseSaved) {
+          supabaseError = (typeof window.formatCloudSaveErrorThai === 'function')
+            ? window.formatCloudSaveErrorThai(sbErr)
+            : (sbErr?.message || String(sbErr));
+        }
+        console.warn('Supabase save error or timeout:', sbErr?.message || sbErr);
+      }
       }
     }
 

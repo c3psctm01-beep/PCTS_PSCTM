@@ -99,28 +99,33 @@
         let localServerUsers = [];
         let localUsersMap = new Map();
 
-        // 1. Fetch Local Server (/api/users) to get rich metadata (name, status, perms, last_login)
-        try {
-            const resp = await fetchWithTimeout('/api/users', { cache: 'no-store' }, 2500);
-            if (resp.ok) {
-                const json = await resp.json();
-                if (json && json.deleted_users && Array.isArray(json.deleted_users)) {
-                    json.deleted_users.forEach(du => {
-                        const dlow = String(du).toLowerCase();
-                        if (!deletedList.includes(dlow)) deletedList.push(dlow);
-                    });
-                    try { localStorage.setItem('pcts_deleted_users', JSON.stringify(deletedList)); } catch (e) { }
+        // 1. Fetch Local Server (/api/users) ONLY when LAN server.py is actually running (avoids 404 noise on Vercel/static hosting)
+        const hasLanApi = (window.DashboardStorage && typeof window.DashboardStorage.isServerMode === 'function')
+            ? await window.DashboardStorage.isServerMode().catch(() => false)
+            : false;
+        if (hasLanApi) {
+            try {
+                const resp = await fetchWithTimeout('/api/users', { cache: 'no-store' }, 2500);
+                if (resp.ok) {
+                    const json = await resp.json();
+                    if (json && json.deleted_users && Array.isArray(json.deleted_users)) {
+                        json.deleted_users.forEach(du => {
+                            const dlow = String(du).toLowerCase();
+                            if (!deletedList.includes(dlow)) deletedList.push(dlow);
+                        });
+                        try { localStorage.setItem('pcts_deleted_users', JSON.stringify(deletedList)); } catch (e) { }
+                    }
+                    if (json && json.users && Array.isArray(json.users)) {
+                        localServerUsers = json.users;
+                        json.users.forEach(u => {
+                            if (u.id) localUsersMap.set(String(u.id), u);
+                            if (u.email) localUsersMap.set(String(u.email).toLowerCase(), u);
+                        });
+                    }
                 }
-                if (json && json.users && Array.isArray(json.users)) {
-                    localServerUsers = json.users;
-                    json.users.forEach(u => {
-                        if (u.id) localUsersMap.set(String(u.id), u);
-                        if (u.email) localUsersMap.set(String(u.email).toLowerCase(), u);
-                    });
-                }
+            } catch (err) {
+                console.warn('Local server users fetch note:', err.message);
             }
-        } catch (err) {
-            console.warn('Local server users fetch note:', err.message);
         }
 
         // 2. Query Supabase user_roles (Live cloud accounts) - WITHOUT .order('created_at')!

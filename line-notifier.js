@@ -268,14 +268,24 @@
             const sb = getSupabaseClient();
             if (sb && sb.functions && typeof sb.functions.invoke === 'function') {
                 try {
-                    const invokeBody = customWebhookUrl ? { payload, customWebhookUrl } : { payload };
-                    const { data: proxyData, error: proxyErr } = await sb.functions.invoke('line-proxy', {
-                        body: invokeBody
-                    });
-                    if (!proxyErr && proxyData && proxyData.success) {
-                        webhookSuccess = true;
-                    } else if (proxyErr) {
-                        console.warn('[PEALineNotifier] line-proxy invoke warning:', proxyErr.message || proxyErr);
+                    let hasAuthSession = false;
+                    if (typeof window.ensureCloudAuthSession === 'function') {
+                        const authRes = await window.ensureCloudAuthSession();
+                        hasAuthSession = Boolean(authRes.hasSession);
+                    } else if (sb.auth && typeof sb.auth.getSession === 'function') {
+                        const { data: sessData } = await sb.auth.getSession();
+                        hasAuthSession = Boolean(sessData?.session);
+                    }
+                    if (hasAuthSession) {
+                        const invokeBody = customWebhookUrl ? { payload, customWebhookUrl } : { payload };
+                        const { data: proxyData, error: proxyErr } = await sb.functions.invoke('line-proxy', {
+                            body: invokeBody
+                        });
+                        if (!proxyErr && proxyData && proxyData.success) {
+                            webhookSuccess = true;
+                        } else if (proxyErr) {
+                            console.warn('[PEALineNotifier] line-proxy invoke warning:', proxyErr.message || proxyErr);
+                        }
                     }
                 } catch (err) {
                     console.warn('[PEALineNotifier] line-proxy error:', err);

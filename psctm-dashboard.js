@@ -3679,7 +3679,12 @@
         ctxProg.parentElement.style.minHeight = `${Math.max(380, items.length * 32 + 64)}px`;
       }
 
-      const labels = items.map(i => i.name);
+      const isNarrowMobile = typeof window !== 'undefined' && window.innerWidth <= 640;
+      const truncateAxisLabel = (txt, maxLen) => {
+        const s = String(txt || '').trim();
+        return s.length > maxLen ? (s.slice(0, maxLen - 1) + '…') : s;
+      };
+      const labels = items.map(i => isNarrowMobile ? truncateAxisLabel(i.name, 18) : i.name);
       const fullNames = items.map(i => i.fullName || i.name);
       const values = items.map(i => i.progress);
       const formattedLabels = items.map(i => i.progressLabel);
@@ -3717,12 +3722,16 @@
             }
           },
           layout: {
-            padding: { left: 10, right: 30, top: 4, bottom: 4 }
+            padding: { left: isNarrowMobile ? 4 : 10, right: isNarrowMobile ? 22 : 30, top: 4, bottom: 4 }
           },
           plugins: {
             legend: { display: false },
             tooltip: {
               callbacks: {
+                title: function(tooltipItems) {
+                  const idx = tooltipItems?.[0]?.dataIndex;
+                  return (idx !== undefined && fullNames[idx]) ? fullNames[idx] : '';
+                },
                 label: function(c) {
                   const it = items[c.dataIndex];
                   const stText = getConstructionStatusMeta(it.progress, it.liveStatus).label;
@@ -3748,7 +3757,7 @@
             y: {
               ticks: {
                 color: textColor,
-                font: { family: 'Prompt', size: 11 },
+                font: { family: 'Prompt', size: isNarrowMobile ? 10 : 11 },
                 autoSkip: false
               },
               grid: { display: false }
