@@ -267,7 +267,9 @@ window._pctsInitialRecoveryState = (() => {
         return { isRecovery: false, pkceCode: '', errCode: '', errDesc: '' };
     }
 })();
-const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const db = (window.db && typeof window.db.from === 'function')
+    ? window.db
+    : window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 window.db = db;
 
 // --- Work Type Definition & Helpers ---
@@ -3994,14 +3996,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     } catch (e) { }
 
-    // Listen to Auth State Changes
-    db.auth.onAuthStateChange(async (event, session) => {
+    // Listen to Auth State Changes (IMPORTANT: callback MUST return synchronously and defer async DB queries
+    // via setTimeout(..., 0) so GoTrueClient releases its auth lock immediately without deadlocking db.from()!)
+    db.auth.onAuthStateChange((event, session) => {
         console.log('Auth event:', event, session);
         if (event === 'PASSWORD_RECOVERY') {
             window.openResetPasswordScreen(session?.user?.email || '', false);
             return;
         }
-
+        setTimeout(() => {
+            (async () => {
         if (session) {
             window._pctsHasSupabaseSession = true;
             document.getElementById('btnLogin').style.display = 'none';
@@ -4241,6 +4245,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
             }
         }
+            })().catch(err => console.warn('Auth state async handler note:', err));
+        }, 0);
     });
 
     // --- Fullscreen Toggle Logic ---
@@ -5138,7 +5144,23 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     };
 
-    // Load projects from Supabase before rendering
+    // Instant 0ms local cache pre-hydration so UI paints immediately while Cloud refreshes in background
+    try {
+        const instantCached = JSON.parse(localStorage.getItem('pcts_projects_cache') || '[]');
+        if (Array.isArray(instantCached) && instantCached.length > 0 && (!projects || projects.length === 0)) {
+            projects = instantCached;
+            projects.forEach(proj => {
+                if (proj && proj.details) proj.details = window.cleanProjectDetails(proj.details);
+            });
+            window.projects = projects;
+            if (typeof window.renderDashboardYearOptions === 'function') {
+                window.renderDashboardYearOptions();
+            }
+            renderTables();
+        }
+    } catch (_) { }
+
+    // Load fresh projects from Supabase Cloud
     await window.loadProjects();
     if (Array.isArray(window.projects)) {
         window.projects.forEach(proj => {

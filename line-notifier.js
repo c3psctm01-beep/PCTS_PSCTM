@@ -83,11 +83,14 @@
         return { name, empId, position };
     }
 
+    let fallbackLineSb = null;
     function getSupabaseClient() {
         if (window.db && typeof window.db.from === 'function') return window.db;
+        if (fallbackLineSb) return fallbackLineSb;
         const cfg = window.SUPABASE_CONFIG;
         if (cfg && cfg.url && cfg.anonKey && window.supabase && typeof window.supabase.createClient === 'function') {
-            return window.supabase.createClient(cfg.url, cfg.anonKey);
+            fallbackLineSb = window.supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: false } });
+            return fallbackLineSb;
         }
         return null;
     }

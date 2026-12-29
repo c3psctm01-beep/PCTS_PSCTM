@@ -233,34 +233,45 @@ window.CLSDClosing = (function () {
 
   async function supabaseRest(endpoint, options = {}) {
     const url = `${CLSD_SUPABASE_CONFIG.url.replace(/\/$/, '')}/rest/v1/${endpoint.replace(/^\//, '')}`;
+    const method = String(options.method || 'GET').toUpperCase();
     let bearer = CLSD_SUPABASE_CONFIG.anonKey;
-    try {
-      const sb = initClsdSupabase();
-      if (sb && sb.auth && typeof sb.auth.getSession === 'function') {
-        const { data } = await sb.auth.getSession();
-        if (data && data.session && data.session.access_token) {
-          bearer = data.session.access_token;
+    // For public GET queries, use anonKey directly if getSession is slow or use fast cached token; for writes, attach active JWT
+    if (method !== 'GET') {
+      try {
+        const sb = initClsdSupabase();
+        if (sb && sb.auth && typeof sb.auth.getSession === 'function') {
+          const sessRes = await Promise.race([
+            sb.auth.getSession(),
+            new Promise(resolve => setTimeout(() => resolve(null), 2000))
+          ]);
+          if (sessRes && sessRes.data && sessRes.data.session && sessRes.data.session.access_token) {
+            bearer = sessRes.data.session.access_token;
+          }
         }
-      }
-    } catch (_) { }
+      } catch (_) { }
+    }
     const headers = {
       apikey: CLSD_SUPABASE_CONFIG.anonKey,
       Authorization: `Bearer ${bearer}`,
       'Content-Type': 'application/json',
       ...(options.headers || {})
     };
+    const fetchWithAbort = async (hdrs, ms = 7000) => {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tid = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+      try {
+        return await fetch(url, { ...options, headers: hdrs, ...(ctrl ? { signal: ctrl.signal } : {}) });
+      } finally {
+        if (tid) clearTimeout(tid);
+      }
+    };
     try {
-      const res = await fetch(url, { ...options, headers });
-      const method = String(options.method || 'GET').toUpperCase();
-      // If a stale/expired JWT caused 401/403 on a public SELECT, retry cleanly with anonKey
+      const res = await fetchWithAbort(headers, 7000);
       if (res && (res.status === 401 || res.status === 403) && method === 'GET' && bearer !== CLSD_SUPABASE_CONFIG.anonKey) {
-        return await fetch(url, {
-          ...options,
-          headers: {
-            ...headers,
-            Authorization: `Bearer ${CLSD_SUPABASE_CONFIG.anonKey}`
-          }
-        });
+        return await fetchWithAbort({
+          ...headers,
+          Authorization: `Bearer ${CLSD_SUPABASE_CONFIG.anonKey}`
+        }, 7000);
       }
       return res;
     } catch (e) {
@@ -289,20 +300,7 @@ window.CLSDClosing = (function () {
 
   async function fetchProjectsFromSupabase() {
     initClsdSupabase();
-    if (clsdSupabase) {
-      try {
-        const { data, error, status } = await clsdSupabase
-          .from(CLSD_SUPABASE_CONFIG.table)
-          .select('*')
-          .order('updated_at', { ascending: false });
-        if (!error && Array.isArray(data)) {
-          return { success: true, projects: data.map(normalizeSupabaseRow), status: 'connected' };
-        }
-        if (error && (status === 404 || error.code === 'PGRST205')) {
-          return { success: false, status: 'table_missing' };
-        }
-      } catch (_) { }
-    }
+    // Fast direct REST SELECT (bypasses any auth lock overhead since clsd_projects has public SELECT RLS)
     try {
       const res = await supabaseRest(`${CLSD_SUPABASE_CONFIG.table}?select=*&order=updated_at.desc`);
       if (res && res.ok) {
@@ -314,6 +312,22 @@ window.CLSDClosing = (function () {
         return { success: false, status: 'table_missing' };
       }
     } catch (_) { }
+    // Secondary SDK fallback with strict 5s timeout so UI never hangs on "กำลังซิงค์ Cloud..."
+    if (clsdSupabase) {
+      try {
+        const sdkRes = await Promise.race([
+          clsdSupabase.from(CLSD_SUPABASE_CONFIG.table).select('*').order('updated_at', { ascending: false }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('CLSD SDK timeout')), 5000))
+        ]);
+        const { data, error, status } = sdkRes || {};
+        if (!error && Array.isArray(data)) {
+          return { success: true, projects: data.map(normalizeSupabaseRow), status: 'connected' };
+        }
+        if (error && (status === 404 || error.code === 'PGRST205')) {
+          return { success: false, status: 'table_missing' };
+        }
+      } catch (_) { }
+    }
     return { success: false, status: 'offline' };
   }
 
@@ -536,7 +550,22 @@ window.CLSDClosing = (function () {
 
   async function loadProjectsData() {
     updateCloudSyncBadge('checking');
-    // 1. Supabase Cloud
+    // 0. Instant local cache pre-hydration (< 20ms) so CLSD cards & counts appear immediately while Cloud verifies
+    if (allProjects.length === 0) {
+      try {
+        const rawSyncCache = localStorage.getItem(STORAGE_KEY);
+        const syncParsed = rawSyncCache ? JSON.parse(rawSyncCache) : null;
+        const deletedInit = getDeletedIds();
+        if (Array.isArray(syncParsed) && syncParsed.length > 0) {
+          allProjects = syncParsed.filter(p => p && !deletedInit.includes(p.id));
+          populateProjectSelect();
+          if (!currentProject && allProjects.length > 0) setCurrentProject(allProjects[0]);
+          renderProjectsCardsAndDirectory();
+        }
+      } catch (_) { }
+    }
+
+    // 1. Supabase Cloud (Primary Authoritative Source)
     const sbRes = await fetchProjectsFromSupabase();
     if (sbRes.success && Array.isArray(sbRes.projects) && sbRes.projects.length > 0) {
       updateCloudSyncBadge('connected');
