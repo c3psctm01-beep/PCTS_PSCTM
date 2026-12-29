@@ -1,7 +1,7 @@
 /**
  * ==============================================================================
  * PCTS (PEA Construction Tracking System)
- * Module: pwa-setup.js - Progressive Web App Registration & Install Manager
+ * Module: pwa-setup.js - Progressive Web App Registration, Install & WebView Helper
  * ==============================================================================
  */
 
@@ -9,7 +9,7 @@
     'use strict';
 
     let deferredPrompt = null;
-    window.PCTS_APP_VERSION = 'v8.46';
+    window.PCTS_APP_VERSION = 'v8.47';
 
     function applyAppVersionToUI(verTag) {
         if (!verTag) return;
@@ -49,14 +49,72 @@
         } catch (_) { }
     }
 
+    // ตรวจจับการเปิดลิงก์ภายในแอป LINE / Messenger WebView ซึ่งไม่แชร์เซสชัน Login และบล็อกการดาวน์โหลดไฟล์ PDF/Excel
+    function detectInAppBrowserAndPrompt() {
+        try {
+            const ua = String(navigator.userAgent || '');
+            const isLine = /\bLine\//i.test(ua);
+            const isFb = /\b(FBAN|FBAV|Instagram)\b/i.test(ua);
+            if (!isLine && !isFb) return;
+            if (sessionStorage.getItem('pcts_inapp_banner_dismissed') === '1') return;
+            if (document.getElementById('pctsInAppBrowserBanner')) return;
+
+            const appLabel = isLine ? 'แอป LINE' : 'แอปโซเชียล';
+            const bar = document.createElement('div');
+            bar.id = 'pctsInAppBrowserBanner';
+            bar.className = 'pcts-inapp-banner';
+            bar.innerHTML = `
+                <div class="pcts-inapp-banner-text">
+                    <i class="fa-solid fa-up-right-from-square"></i>
+                    <span>กำลังเปิดผ่าน<strong>${appLabel}</strong> — แนะนำกดเปิดใน <strong>Safari / Chrome</strong> เพื่อล็อกอินค้างไว้และดาวน์โหลดรายงาน PDF/Excel ได้สมบูรณ์</span>
+                </div>
+                <div class="pcts-inapp-banner-actions">
+                    <button type="button" class="pcts-inapp-btn-open" id="btnPctsOpenExternalBrowser">เปิดใน Safari / Chrome</button>
+                    <button type="button" class="pcts-inapp-btn-close" id="btnPctsDismissInAppBanner" title="ปิดแถบแนะนำ">&times;</button>
+                </div>
+            `;
+
+            const mainEl = document.querySelector('.main-content') || document.body;
+            const topHdr = document.querySelector('.top-header');
+            if (topHdr && topHdr.parentNode === mainEl) {
+                topHdr.insertAdjacentElement('afterend', bar);
+            } else {
+                mainEl.insertBefore(bar, mainEl.firstChild);
+            }
+
+            document.getElementById('btnPctsOpenExternalBrowser')?.addEventListener('click', async () => {
+                try {
+                    const targetUrl = new URL(window.location.href);
+                    targetUrl.searchParams.set('openExternalBrowser', '1');
+                    if (isLine) {
+                        window.location.href = targetUrl.toString();
+                        return;
+                    }
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        await navigator.clipboard.writeText(window.location.href);
+                        alert('คัดลอกลิงก์เรียบร้อยแล้ว กรุณากดปุ่มเมนูมุมขวาบน แล้วเลือก "เปิดในเบราว์เซอร์" (Open in Safari / Chrome)');
+                    }
+                } catch (_) { }
+            });
+
+            document.getElementById('btnPctsDismissInAppBanner')?.addEventListener('click', () => {
+                try { sessionStorage.setItem('pcts_inapp_banner_dismissed', '1'); } catch (_) { }
+                bar.remove();
+            });
+        } catch (_) { }
+    }
+    window.detectInAppBrowserAndPrompt = detectInAppBrowserAndPrompt;
+
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', () => {
             applyAppVersionToUI(window.PCTS_APP_VERSION);
             syncVersionFromServiceWorkerCache();
+            detectInAppBrowserAndPrompt();
         });
     } else {
         applyAppVersionToUI(window.PCTS_APP_VERSION);
         syncVersionFromServiceWorkerCache();
+        detectInAppBrowserAndPrompt();
     }
 
     // ลงทะเบียน Service Worker เมื่อโหลดหน้าเว็บเสร็จ (บังคับตรวจอัปเดตสดโดยไม่ติด HTTP Cache)
@@ -90,7 +148,12 @@
      */
     window.installPwaApp = function () {
         if (!deferredPrompt) {
-            alert('ระบบพร้อมใช้งานผ่านหน้าจอหลักแล้ว คุณสามารถกดเมนูของเบราว์เซอร์และเลือก "เพิ่มลงในหน้าจอหลัก" (Add to Home Screen)');
+            const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+            if (isIos) {
+                alert('สำหรับ iPhone / iPad: กดปุ่ม "แชร์" (ไอคอนสี่เหลี่ยมมีลูกศรชี้ขึ้น) ใน Safari แล้วเลือก "เพิ่มไปยังหน้าจอโฮม" (Add to Home Screen) เพื่อใช้งานเต็มจอเหมือนแอป');
+            } else {
+                alert('ระบบพร้อมใช้งานผ่านหน้าจอหลักแล้ว คุณสามารถกดเมนูของเบราว์เซอร์และเลือก "เพิ่มลงในหน้าจอหลัก" (Add to Home Screen)');
+            }
             return;
         }
 

@@ -1231,26 +1231,14 @@
         }
     }
 
-    /* Floating Glass Island Navigation Dock on Mobile (<= 768px) */
-    @media (max-width: 768px) {
-        .cmd-search-trigger-btn .cmd-search-label,
-        .cmd-search-trigger-btn .cmd-search-kbd,
-        .pcts-telemetry-pill,
-        #warRoomToggleBtn {
-            display: none !important;
-        }
-
-        .cmd-search-trigger-btn {
-            width: 38px;
-            height: 38px;
-            padding: 0 !important;
-            justify-content: center;
-        }
-
+    /* Floating Glass Island Navigation Dock on Mobile & Tablet Portrait (<= 900px) */
+    @media (max-width: 900px) {
         .mobile-bottom-nav.nav-visible {
             left: 10px !important;
             right: 10px !important;
             width: auto !important;
+            max-width: 540px !important;
+            margin: 0 auto !important;
             bottom: max(10px, env(safe-area-inset-bottom, 10px)) !important;
             padding: 6px 8px !important;
             border-radius: 24px !important;
@@ -1318,6 +1306,8 @@
             bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
             left: 10px !important;
             right: 10px !important;
+            max-width: 540px !important;
+            margin: 0 auto !important;
             border-radius: 16px !important;
             border: 1px solid rgba(116, 44, 129, 0.22) !important;
             box-shadow: 0 10px 26px -6px rgba(15, 23, 42, 0.22) !important;
@@ -1335,6 +1325,22 @@
         }
         body.has-mobile-nav:has(#editor-view.active) .pcts-back-to-top {
             bottom: calc(222px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+    }
+
+    @media (max-width: 768px) {
+        .cmd-search-trigger-btn .cmd-search-label,
+        .cmd-search-trigger-btn .cmd-search-kbd,
+        .pcts-telemetry-pill,
+        #warRoomToggleBtn {
+            display: none !important;
+        }
+
+        .cmd-search-trigger-btn {
+            width: 38px;
+            height: 38px;
+            padding: 0 !important;
+            justify-content: center;
         }
 
         /* Full-width readable Toastify notifications on mobile (fixes 172px narrow top-right squishing) */
@@ -1365,6 +1371,13 @@
             box-sizing: border-box !important;
         }
 
+        /* Prevent iOS Safari / WebKit automatic viewport zoom when tapping any form input, select, or textarea */
+        input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+        select,
+        textarea {
+            font-size: 16px !important;
+        }
+
         .pcts-cmd-backdrop {
             padding: 12px 10px 16px;
         }
@@ -1372,6 +1385,187 @@
         .pcts-cmd-dialog {
             border-radius: 18px;
             max-height: 84dvh;
+        }
+    }
+
+    /* ==========================================================================
+       v8.47 CROSS-DEVICE ENHANCEMENTS:
+       - LINE / Social In-App Browser Smart Banner
+       - Admin Quick Sub-Tab Switcher Bar (Project / WBS / Users)
+       - 1080p / 4K War-Room TV Large Display Typography Scaling (?tv=1)
+       ========================================================================== */
+    .pcts-inapp-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 9px 14px;
+        background: linear-gradient(135deg, #4c1d95 0%, #742C81 60%, #059669 100%);
+        color: #ffffff;
+        font-size: 12.5px;
+        line-height: 1.45;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+        box-shadow: 0 6px 18px -6px rgba(15, 23, 42, 0.28);
+        z-index: 950;
+    }
+    .pcts-inapp-banner-text {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: 1 1 240px;
+        min-width: 0;
+    }
+    .pcts-inapp-banner-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+    .pcts-inapp-btn-open {
+        border: none;
+        border-radius: 999px;
+        padding: 5px 12px;
+        background: #fde047;
+        color: #1e1b4b;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    }
+    .pcts-inapp-btn-close {
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        background: rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        font-size: 15px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+    }
+
+    /* Admin Quick Sub-Tab Switcher Bar & Strict Mobile Viewport Containment inside #admin-view */
+    #admin-view,
+    #admin-view .admin-tabcontent,
+    #admin-view .card {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+    }
+    #admin-view .table-responsive {
+        width: 100% !important;
+        max-width: 100% !important;
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch;
+    }
+    @media (max-width: 640px) {
+        #adminForm button.btn {
+            margin-left: 0 !important;
+            margin-top: 6px;
+            width: 100%;
+            justify-content: center;
+        }
+    }
+
+    .admin-quick-tabs {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        padding: 6px;
+        margin-bottom: 12px;
+        border-radius: 14px;
+        background: rgba(116, 44, 129, 0.06);
+        border: 1px solid rgba(116, 44, 129, 0.16);
+    }
+    [data-theme="dark"] .admin-quick-tabs {
+        background: rgba(15, 23, 42, 0.72);
+        border-color: rgba(168, 85, 247, 0.26);
+    }
+    .admin-quick-tabs .admin-tablinks {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-secondary, #475569);
+        border-radius: 10px;
+        padding: 9px 10px;
+        font-family: 'Prompt', 'Sarabun', sans-serif;
+        font-size: 13px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        cursor: pointer;
+        transition: all 0.2s ease;
+        min-height: 40px;
+        text-align: center;
+    }
+    .admin-quick-tabs .admin-tablinks:hover {
+        background: rgba(116, 44, 129, 0.09);
+        color: #742C81;
+    }
+    .admin-quick-tabs .admin-tablinks.active {
+        background: linear-gradient(135deg, #742C81 0%, #581c87 100%);
+        color: #ffffff;
+        box-shadow: 0 6px 16px -4px rgba(116, 44, 129, 0.45);
+    }
+    [data-theme="dark"] .admin-quick-tabs .admin-tablinks {
+        color: #cbd5e1;
+    }
+    [data-theme="dark"] .admin-quick-tabs .admin-tablinks.active {
+        background: linear-gradient(135deg, #7e22ce 0%, #a855f7 100%);
+        color: #ffffff;
+    }
+    @media (max-width: 480px) {
+        .admin-quick-tabs .admin-tablinks {
+            flex-direction: column;
+            gap: 3px;
+            padding: 7px 4px;
+            font-size: 11.5px;
+        }
+    }
+
+    /* Large Conference-Room & 4K War-Room TV Scaling (?tv=1 at >= 1920px) */
+    @media (min-width: 1920px) {
+        body.pcts-warroom-mode {
+            font-size: 17.5px;
+        }
+        body.pcts-warroom-mode .kpi-card .kpi-value {
+            font-size: 2.35rem !important;
+        }
+        body.pcts-warroom-mode .kpi-card .kpi-title,
+        body.pcts-warroom-mode .kpi-card .kpi-subtitle {
+            font-size: 1.02rem !important;
+        }
+        body.pcts-warroom-mode .chart-header h3,
+        body.pcts-warroom-mode .section-title {
+            font-size: 1.28rem !important;
+        }
+        body.pcts-warroom-mode table th,
+        body.pcts-warroom-mode table td {
+            font-size: 0.98rem !important;
+            padding-top: 13px !important;
+            padding-bottom: 13px !important;
+        }
+        body.pcts-warroom-mode .warroom-hud-dock {
+            transform: translateX(-50%) scale(1.12);
+            transform-origin: bottom center;
+        }
+    }
+    @media (min-width: 2560px) {
+        body.pcts-warroom-mode {
+            font-size: 20px;
+        }
+        body.pcts-warroom-mode .kpi-card .kpi-value {
+            font-size: 2.75rem !important;
+        }
+        body.pcts-warroom-mode .warroom-hud-dock {
+            transform: translateX(-50%) scale(1.26);
         }
     }
 }
@@ -1388,7 +1582,9 @@
     .kpi-radial-pct-badge,
     .pcts-scroll-progress-bar,
     .pcts-back-to-top,
-    .pcts-ripple-wave {
+    .pcts-ripple-wave,
+    .pcts-inapp-banner,
+    .admin-quick-tabs {
         display: none !important;
     }
 }

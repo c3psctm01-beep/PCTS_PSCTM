@@ -242,6 +242,10 @@
             if (photoUrl && /^https?:\/\//i.test(photoUrl)) {
                 text += `• ดูภาพหน้างาน: ${photoUrl}\n`;
             }
+            const appOrigin = (typeof window !== 'undefined' && /^https?:\/\//i.test(window.location.origin) && !/localhost|127\.0\.0\.1/.test(window.location.hostname))
+                ? window.location.origin
+                : 'https://pcts-psctm.vercel.app';
+            text += `• เปิดระบบบนเบราว์เซอร์หลัก: ${appOrigin}/?openExternalBrowser=1\n`;
             text += `────────────────\n📅 แจ้งเมื่อ: ${fmtNowDateAndTime()}`;
 
             let webhookSuccess = false;

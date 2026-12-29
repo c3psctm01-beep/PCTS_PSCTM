@@ -8451,8 +8451,8 @@ html, body {
     display: none;
 }
 
-@media (max-width: 768px) {
-    /* Mobile Content Area Padding when Bottom Bar is Active */
+@media (max-width: 900px) {
+    /* Mobile & Tablet Portrait Content Area Padding when Bottom Bar is Active */
     body.has-mobile-nav .content-area {
         padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px)) !important;
     }

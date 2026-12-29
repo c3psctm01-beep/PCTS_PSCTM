@@ -3,10 +3,14 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PEA Construction Tracking System (PCTS v8.46)</title>
-    <link rel="icon" type="image/jpeg" href="mascot.jpg">
-    <link rel="apple-touch-icon" href="mascot.jpg">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="PCTS PEA">
+    <title>PEA Construction Tracking System (PCTS v8.47)</title>
+    <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png">
     <script>
         (function() {
             var savedTheme = localStorage.getItem('pcts_theme');
@@ -24,37 +28,28 @@
     <!-- Google Fonts: Prompt & Sarabun -->
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
-    <!-- Font Awesome -->
+    <!-- Font Awesome (Pinned) -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
-    <!-- Frappe Gantt CSS -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/frappe-gantt/0.6.1/frappe-gantt.css">
-
-    <!-- FullCalendar CSS -->
-    <link href='https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.css' rel='stylesheet' />
-    
-    <!-- Toastify CSS -->
-    <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
-
-    <!-- Leaflet GIS CSS -->
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <!-- Toastify CSS (Pinned; Frappe Gantt, FullCalendar & Leaflet CSS load on-demand via lazy-libs.js) -->
+    <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/toastify-js@1.12.0/src/toastify.min.css">
 
     <!-- PWA Manifest & Theme -->
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#742C81">
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="style.css?v=25">
+    <link rel="stylesheet" href="style.css?v=26">
     <!-- PSCTM Transmission & Substations Dashboard CSS -->
-    <link rel="stylesheet" href="psctm-dashboard.css?v=8">
+    <link rel="stylesheet" href="psctm-dashboard.css?v=9">
     <!-- PEA Aurora & Executive Bento Glass UI System -->
-    <link rel="stylesheet" href="ui-modern.css?v=17">
+    <link rel="stylesheet" href="ui-modern.css?v=18">
     <!-- SAP ZPSR018 Construction Closing Inspector CSS -->
     <link rel="stylesheet" href="clsd-closing.css?v=2">
     <!-- Employee Work Performance CSS (Admin & Editor Only) -->
     <link rel="stylesheet" href="employee-work.css?v=6">
     <!-- PEA Smart Grid Spatial Command Center UI (v8.6) -->
-    <link rel="stylesheet" href="ui-futuristic.css?v=5">
+    <link rel="stylesheet" href="ui-futuristic.css?v=7">
     <!-- PCTS Pro Operational & Executive Features CSS (v8.37) -->
     <link rel="stylesheet" href="pcts-pro-features.css?v=3">
 </head>
@@ -204,7 +199,7 @@
                     </button>
                 </div>
                 <div class="sidebar-version-tag">
-                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.46</span>
+                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.47</span>
                 </div>
             </div>
         </aside>
@@ -220,7 +215,7 @@
                     <div class="top-header-title">
                         <span class="header-bolt-pill"><i class="fa-solid fa-bolt"></i></span>
                         <span>PEA Construction Tracking System</span>
-                        <span class="top-header-badge">v8.46</span>
+                        <span class="top-header-badge">v8.47</span>
                         <span class="header-live-pill" title="เชื่อมต่อฐานข้อมูลเรียลไทม์"><span class="live-dot"></span> Online</span>
                         <span class="pcts-telemetry-pill" title="สัญญาณเวลาซิงค์ระบบสด (Live Telemetry)"><i class="fa-solid fa-satellite-dish"></i> <span id="pctsTelemetryClock">--:--:-- น.</span></span>
                     </div>
@@ -1509,6 +1504,22 @@
                             <button class="btn" style="background-color: #f39c12; color: white;" onclick="document.getElementById('importExcelInput').click()"><i class="fa-solid fa-upload"></i> นำเข้าข้อมูล (Excel)</button>
                             <input type="file" id="importExcelInput" style="display:none;" accept=".xlsx, .xls">
                         </div>
+                    </div>
+
+                    <!-- Quick Sub-Tab Switcher Bar (1-Tap Project / WBS / Users on Mobile, Tablet & Desktop) -->
+                    <div class="admin-quick-tabs" role="tablist" aria-label="เมนูย่อยจัดการระบบ">
+                        <button type="button" class="admin-tablinks active" onclick="openAdminTab(event, 'adminTabProject')">
+                            <i class="fa-solid fa-folder-tree"></i>
+                            <span>จัดการโครงการ</span>
+                        </button>
+                        <button type="button" class="admin-tablinks" onclick="openAdminTab(event, 'adminTabWBS')">
+                            <i class="fa-solid fa-list-check"></i>
+                            <span>แผนงานย่อย (WBS)</span>
+                        </button>
+                        <button type="button" class="admin-tablinks" onclick="openAdminTab(event, 'adminTabUser')">
+                            <i class="fa-solid fa-users-gear"></i>
+                            <span>สิทธิ์ผู้ใช้งาน</span>
+                        </button>
                     </div>
                     
                     <!-- User Management Panel -->
@@ -5636,33 +5647,29 @@
         </div>
     </div>
 
-    <!-- Scripts -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Core Pinned External Libraries (FullCalendar, Frappe Gantt, Leaflet, SheetJS, PDF.js, html2pdf & JSZip load on-demand via lazy-libs.js) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
     <script src="charts-3d.js?v=2"></script>
-    <script src='https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.js'></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/frappe-gantt/0.6.1/frappe-gantt.min.js"></script>
-    <!-- Toastify JS -->
-    <script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
-    <!-- Leaflet GIS JS -->
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <!-- Supabase JS -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <!-- Non-Blocking On-Demand Loader for SheetJS (XLSX), html2pdf, and JSZip -->
-    <script src="lazy-libs.js?v=4"></script>
+    <!-- Toastify JS (Pinned) -->
+    <script src="https://cdn.jsdelivr.net/npm/toastify-js@1.12.0/src/toastify.min.js"></script>
+    <!-- Supabase JS (Pinned) -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+    <!-- Non-Blocking On-Demand Loader for Heavy Libraries -->
+    <script src="lazy-libs.js?v=5"></script>
 
     <!-- Global Thai B.E. Date Formatter & Date Picker Enhancer (วัน/เดือน/ปี พ.ศ.) -->
     <script src="thai-date.js?v=1"></script>
     <!-- Field Form Auto-Save Draft Engine (#editorForm & #empwWorkForm) -->
     <script src="draft-autosave.js?v=1"></script>
     <!-- PEA LINE Broadcast & Group Notification Engine (ผจส.กรย.(ก3)) -->
-    <script src="line-notifier.js?v=5"></script>
+    <script src="line-notifier.js?v=6"></script>
 
     <!-- PCTS Modular Engines -->
     <script src="watermark.js?v=2"></script>
     <script src="signature-pad.js?v=1"></script>
-    <script src="gis-map.js?v=6"></script>
+    <script src="gis-map.js?v=7"></script>
     <script src="realtime-sync.js?v=10"></script>
-    <script src="pwa-setup.js?v=44"></script>
+    <script src="pwa-setup.js?v=45"></script>
     <script src="contract-eot.js?v=9"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
     <script src="tower-matrix.js?v=13"></script>
@@ -5671,7 +5678,7 @@
     <script src="punch-list.js?v=7"></script>
     <script src="before-after.js?v=4"></script>
     <script src="weather-widget.js?v=1"></script>
-    <script src="calendar-manager.js?v=3"></script>
+    <script src="calendar-manager.js?v=4"></script>
 
     <!-- Lucide Icons for PSCTM Dashboard -->
     <script src="assets/lucide.min.js"></script>
@@ -5682,14 +5689,14 @@
     <script src="psctm-validator.js?v=3"></script>
     <script src="psctm-parser.js?v=5"></script>
     <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
-    <script src="psctm-dashboard.js?v=41"></script>
+    <script src="psctm-dashboard.js?v=42"></script>
     <!-- PCTS Pro Operational & Executive Features Engine (v8.37) -->
     <script src="pcts-pro-features.js?v=3"></script>
     <!-- PCTS Direct Web Construction Manager: Transmission, Substations & Smart Merge (v8.38) -->
     <script src="pcts-construction-manager.js?v=4"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=62"></script>
+    <script src="app.js?v=63"></script>
     <script src="pdf-report.js?v=10"></script>
     <script src="admin-users.js?v=4"></script>
     <script src="disbursement.js?v=4"></script>

@@ -3679,12 +3679,16 @@
         ctxProg.parentElement.style.minHeight = `${Math.max(380, items.length * 32 + 64)}px`;
       }
 
-      const isNarrowMobile = typeof window !== 'undefined' && window.innerWidth <= 640;
+      const vpWidth = typeof window !== 'undefined' ? window.innerWidth : 1280;
+      const isNarrowMobile = vpWidth <= 640;
+      const isTabletPortrait = vpWidth > 640 && vpWidth <= 960;
       const truncateAxisLabel = (txt, maxLen) => {
         const s = String(txt || '').trim();
         return s.length > maxLen ? (s.slice(0, maxLen - 1) + '…') : s;
       };
-      const labels = items.map(i => isNarrowMobile ? truncateAxisLabel(i.name, 18) : i.name);
+      const labels = items.map(i => isNarrowMobile
+        ? truncateAxisLabel(i.name, 18)
+        : (isTabletPortrait ? truncateAxisLabel(i.name, 30) : i.name));
       const fullNames = items.map(i => i.fullName || i.name);
       const values = items.map(i => i.progress);
       const formattedLabels = items.map(i => i.progressLabel);

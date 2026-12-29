@@ -309,6 +309,12 @@
     window.initProjectCalendar = function () {
         const pcEl = document.getElementById('projectCalendar');
         if (!pcEl) return;
+        if (typeof FullCalendar === 'undefined') {
+            if (typeof window.ensureFullCalendar === 'function') {
+                window.ensureFullCalendar().then(() => window.initProjectCalendar()).catch(() => { });
+            }
+            return;
+        }
 
         // Destroy previous instance if exists
         if (window.peaCalendar && typeof window.peaCalendar.destroy === 'function') {

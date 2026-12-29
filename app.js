@@ -4437,9 +4437,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         console.warn('sChart init error caught safely:', chartErr);
     }
 
-    // --- FullCalendar Initialization ---
+    // --- FullCalendar Initialization (Lazy-loaded on demand when calendar view/tab opens) ---
     const calendarEl = document.getElementById('calendar');
-    if (calendarEl) {
+    if (calendarEl && typeof FullCalendar !== 'undefined') {
         const calendar = new FullCalendar.Calendar(calendarEl, {
             initialView: 'dayGridMonth',
             locale: 'th',
@@ -4479,11 +4479,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             themeSystem: 'standard'
         });
         calendar.render();
-    }
-
-    // --- Project-Specific Calendar Initialization (Delegated to calendar-manager.js) ---
-    if (typeof window.initProjectCalendar === 'function') {
-        window.initProjectCalendar();
     }
 
     window.openLightbox = function (startIndex) {
@@ -5010,7 +5005,7 @@ window.viewProjectDetails = function (projectId) {
                     progress: t.actual || 0
                 }));
 
-                if (ganttTasks.length > 0 && typeof Gantt !== 'undefined') {
+                const mountGanttInstance = () => {
                     ganttContainer.innerHTML = '';
                     window.currentGantt = new Gantt("#ganttChart", ganttTasks, {
                         header_height: 50,
@@ -5053,6 +5048,18 @@ window.viewProjectDetails = function (projectId) {
                     }
                     if (typeof stretchGanttNative === 'function') {
                         stretchGanttNative(window.currentGantt);
+                    }
+                };
+
+                if (ganttTasks.length > 0) {
+                    if (typeof Gantt !== 'undefined') {
+                        mountGanttInstance();
+                    } else if (typeof window.ensureGantt === 'function') {
+                        window.ensureGantt().then(() => {
+                            if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(p.id)) {
+                                mountGanttInstance();
+                            }
+                        }).catch(() => { });
                     }
                 } else {
                     ganttContainer.innerHTML = '<text x="20" y="40" fill="#7f8c8d">ต้องระบุวันที่เริ่มต้นและสิ้นสุดของแผนงานย่อย เพื่อแสดงผลในรูปแบบ Gantt Chart</text>';
@@ -7559,11 +7566,20 @@ window.openProjectTab = function (evt, tabName) {
         }, 50);
     }
 
-    if (tabName === 'tabGantt' && window.currentGantt) {
-        setTimeout(() => {
-            changeGanttMode('Month');
-            window.currentGantt.render();
-        }, 50);
+    if (tabName === 'tabGantt') {
+        const refreshGantt = () => {
+            if (window.currentGantt) {
+                changeGanttMode('Month');
+                window.currentGantt.render();
+            } else if (window.currentProjectViewData && typeof window.viewProjectDetails === 'function') {
+                window.viewProjectDetails(window.currentProjectViewData.id);
+            }
+        };
+        if (typeof Gantt === 'undefined' && typeof window.ensureGantt === 'function') {
+            window.ensureGantt().then(() => setTimeout(refreshGantt, 50)).catch(() => { });
+        } else {
+            setTimeout(refreshGantt, 50);
+        }
     }
 
     if (tabName === 'tabMap') {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pcts-pea-v8.46-cache';
+const CACHE_NAME = 'pcts-pea-v8.47-cache';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -41,6 +41,9 @@ const STATIC_ASSETS = [
   './weather-widget.js',
   './calendar-manager.js',
   './assets/lucide.min.js',
+  './assets/icon-180.png',
+  './assets/icon-192.png',
+  './assets/icon-512.png',
   './psctm-supabase-config.js',
   './psctm-storage.js',
   './psctm-validator.js',

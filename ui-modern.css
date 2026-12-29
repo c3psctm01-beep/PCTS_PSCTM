@@ -856,14 +856,14 @@
         background: rgba(168, 85, 247, 0.22);
     }
 
-    /* ---------------- 9. Mobile-First Responsive Experience (<= 768px / <= 480px) ---------------- */
-    @media (min-width: 769px) {
+    /* ---------------- 9. Mobile & Tablet Portrait Navigation Breakpoint (<= 900px aligns with off-canvas sidebar) ---------------- */
+    @media (min-width: 901px) {
         .mobile-bottom-nav {
             display: none !important;
         }
     }
 
-    @media (max-width: 768px) {
+    @media (max-width: 900px) {
         .mobile-bottom-nav.nav-visible {
             display: flex !important;
         }
@@ -877,7 +877,9 @@
         body.has-mobile-nav .mascot-widget {
             bottom: calc(82px + env(safe-area-inset-bottom)) !important;
         }
+    }
 
+    @media (max-width: 768px) {
         .header-live-pill {
             display: none !important;
         }
@@ -2132,7 +2134,7 @@
         color: #dc2626;
     }
 
-    /* 14.8 Mobile Vertical Scroll Safety across All Active Views & Forms (v8.4) */
+    /* 14.8 Mobile & Tablet Vertical Scroll Safety across All Active Views & Forms */
     @media (max-width: 1024px) {
         .main-content,
         .content-area,
@@ -2140,7 +2142,9 @@
             overflow-y: visible !important;
             height: auto !important;
         }
+    }
 
+    @media (max-width: 900px) {
         body.has-mobile-nav #editor-view {
             padding-bottom: calc(175px + env(safe-area-inset-bottom, 0px)) !important;
         }

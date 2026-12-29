@@ -1,10 +1,11 @@
 /**
  * ==============================================================================
  * PCTS (PEA Construction Tracking System)
- * Module: lazy-libs.js - Non-Blocking On-Demand Loader for Heavy Export Libraries
+ * Module: lazy-libs.js - Non-Blocking On-Demand Loader for Heavy Libraries
  * ==============================================================================
- * Removes ~1.8 MB of synchronous blocking scripts (SheetJS, html2pdf, JSZip) from
- * initial page load while guaranteeing on-demand loading + idle background warmup.
+ * Removes ~2.4 MB of synchronous blocking scripts/stylesheets (SheetJS, html2pdf,
+ * JSZip, PDF.js, FullCalendar, Frappe Gantt, Leaflet) from initial cold-start
+ * render on mobile 4G/5G while guaranteeing on-demand loading + idle warmup.
  */
 
 (function () {
@@ -16,10 +17,45 @@
         JSZip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
         pdfjsLib: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
         pdfjsWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
+        leafletCss: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
+        leafletJs: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+        ganttCss: 'https://cdnjs.cloudflare.com/ajax/libs/frappe-gantt/0.6.1/frappe-gantt.css',
+        ganttJs: 'https://cdnjs.cloudflare.com/ajax/libs/frappe-gantt/0.6.1/frappe-gantt.min.js',
+        fullCalendarCss: 'https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.css',
+        fullCalendarJs: 'https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.js',
         PSCTM_DEFAULT_DATA: 'psctm-default-data.js?v=3'
     };
 
     const pendingPromises = {};
+    const pendingStylePromises = {};
+
+    function loadExternalStylesheet(key, url) {
+        if (pendingStylePromises[key]) return pendingStylePromises[key];
+        const existing = document.querySelector(`link[data-lazy-style="${key}"], link[href="${url}"]`);
+        if (existing) {
+            pendingStylePromises[key] = Promise.resolve(true);
+            return pendingStylePromises[key];
+        }
+        pendingStylePromises[key] = new Promise((resolve) => {
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = url;
+            link.dataset.lazyStyle = key;
+            link.onload = () => resolve(true);
+            link.onerror = () => {
+                delete pendingStylePromises[key];
+                resolve(false);
+            };
+            // Insert before custom stylesheets so app theme overrides continue winning CSS cascade
+            const firstCustomCss = document.querySelector('link[href^="style.css"]');
+            if (firstCustomCss && firstCustomCss.parentNode) {
+                firstCustomCss.parentNode.insertBefore(link, firstCustomCss);
+            } else {
+                document.head.appendChild(link);
+            }
+        });
+        return pendingStylePromises[key];
+    }
 
     function loadExternalScript(key, globalCheckFn, url) {
         try {
@@ -67,6 +103,21 @@
         return loadExternalScript('JSZip', () => typeof window.JSZip !== 'undefined', LIB_URLS.JSZip);
     };
 
+    window.ensureLeaflet = async function () {
+        await loadExternalStylesheet('leafletCss', LIB_URLS.leafletCss);
+        return loadExternalScript('Leaflet', () => typeof window.L !== 'undefined' && typeof window.L.map === 'function', LIB_URLS.leafletJs);
+    };
+
+    window.ensureGantt = async function () {
+        await loadExternalStylesheet('ganttCss', LIB_URLS.ganttCss);
+        return loadExternalScript('FrappeGantt', () => typeof window.Gantt !== 'undefined', LIB_URLS.ganttJs);
+    };
+
+    window.ensureFullCalendar = async function () {
+        await loadExternalStylesheet('fullCalendarCss', LIB_URLS.fullCalendarCss);
+        return loadExternalScript('FullCalendar', () => typeof window.FullCalendar !== 'undefined', LIB_URLS.fullCalendarJs);
+    };
+
     window.ensurePdfJs = async function () {
         const candidates = [
             { lib: LIB_URLS.pdfjsLib, worker: LIB_URLS.pdfjsWorker },
@@ -103,14 +154,15 @@
         );
     };
 
-    // Warm up heavy libraries quietly during idle time after initial render is complete
+    // Warm up secondary libraries quietly during idle time after initial render is complete
     // so field engineers going offline later still have them ready in cache.
     window.addEventListener('load', () => {
         const warmup = () => {
             const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-            if (conn && conn.saveData) return;
-            setTimeout(() => window.ensureXLSX().catch(() => { }), 1500);
-            setTimeout(() => window.ensureJSZip().catch(() => { }), 3000);
+            if (conn && (conn.saveData || /2g/i.test(conn.effectiveType || ''))) return;
+            setTimeout(() => window.ensureLeaflet().catch(() => { }), 1800);
+            setTimeout(() => window.ensureGantt().catch(() => { }), 3200);
+            setTimeout(() => window.ensureXLSX().catch(() => { }), 4800);
         };
         if (typeof window.requestIdleCallback === 'function') {
             setTimeout(() => window.requestIdleCallback(warmup, { timeout: 5000 }), 3500);

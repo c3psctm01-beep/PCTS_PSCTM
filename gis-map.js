@@ -707,7 +707,13 @@
             }
         }
 
-        // Draw on Picker Map
+        // Draw on Picker Map (lazy-load Leaflet on demand if not yet loaded)
+        if (typeof L === 'undefined') {
+            if (typeof window.ensureLeaflet === 'function') {
+                window.ensureLeaflet().then(() => renderRouteEditorControlsAndMap(fitToRoute)).catch(() => { });
+            }
+            return;
+        }
         const pMap = ensurePickerMapInitialized();
         if (!pMap || !pickerLayer) return;
         pickerLayer.clearLayers();
@@ -1211,7 +1217,13 @@
      */
     window.renderGisMap = function () {
         const container = document.getElementById('gisMapContainer');
-        if (!container || typeof L === 'undefined') return;
+        if (!container) return;
+        if (typeof L === 'undefined') {
+            if (typeof window.ensureLeaflet === 'function') {
+                window.ensureLeaflet().then(() => window.renderGisMap()).catch(() => { });
+            }
+            return;
+        }
 
         if (!map) {
             map = L.map('gisMapContainer', {
@@ -1449,7 +1461,13 @@
     window.renderProjectDetailMap = function (project = null) {
         const p = project || window.currentProjectViewData;
         const container = document.getElementById('projectDetailMapContainer');
-        if (!container || !p || typeof L === 'undefined') return;
+        if (!container || !p) return;
+        if (typeof L === 'undefined') {
+            if (typeof window.ensureLeaflet === 'function') {
+                window.ensureLeaflet().then(() => window.renderProjectDetailMap(p)).catch(() => { });
+            }
+            return;
+        }
 
         const isTLine = isTransLineWorkType(p);
         const tData = isTLine ? resolveTransmissionLineData(p, 0) : null;
