@@ -242,9 +242,10 @@ window.DashboardStorage = (function () {
     delete payload.passcode;
 
     let supabaseSaved = false;
+    let supabaseError = '';
     let serverSaved = false;
 
-    // 1. Direct Save to Supabase Cloud (with 2500ms timeout)
+    // 1. Direct Save to Supabase Cloud (generous timeout for mobile 4G/5G networks)
     const sb = getSupabase();
     if (sb) {
       try {
@@ -258,10 +259,11 @@ window.DashboardStorage = (function () {
             uploaded_by: payload.uploadedBy,
             data: payload
           }),
-          2500
+          10000
         );
 
         if (upsertErr) {
+          supabaseError = upsertErr.message || String(upsertErr);
           console.warn('Supabase upsert error:', upsertErr);
         } else {
           supabaseSaved = true;
@@ -283,9 +285,10 @@ window.DashboardStorage = (function () {
             uploaded_by: payload.uploadedBy,
             stats: stats
           }),
-          2000
+          4000
         );
       } catch (sbErr) {
+        if (!supabaseSaved) supabaseError = sbErr?.message || String(sbErr);
         console.warn('Supabase save error or timeout:', sbErr);
       }
     }
@@ -339,6 +342,7 @@ window.DashboardStorage = (function () {
     return {
       success: true,
       supabaseSaved: supabaseSaved,
+      supabaseError: supabaseError,
       serverSaved: serverSaved,
       id: uploadId,
       savedAt: nowMs
@@ -348,29 +352,18 @@ window.DashboardStorage = (function () {
   /**
    * Load the dataset to display.
    * Priority:
-   * 1. Supabase Cloud (with strict 2.5s timeout) for instant cross-device sync.
-   * 2. LAN Central server (data/latest_data.json) if running.
+   * 1. Supabase Cloud (authoritative source of truth with mobile-safe 8s timeout) for instant cross-device sync.
+   * 2. LAN Central server (data/latest_data.json) if Supabase unavailable.
    * 3. Local Cache (IndexedDB / localStorage) for offline fallback.
    */
   async function loadLatestData() {
-    let central = null;
-    let local = null;
-
-    try {
-      central = await fetchJson('data/latest_data.json');
-    } catch (e) {}
-
-    try {
-      local = await loadFromLocal();
-    } catch (e) {}
-
-    // 1. Check Supabase Cloud first
+    // 1. Check Supabase Cloud FIRST so mobile never blocks on local files or gets trapped by clock-skewed local cache
     const sb = getSupabase();
     if (sb) {
       try {
         const { data: row, error: sbErr } = await withTimeout(
           sb.from(getTableName()).select('*').eq('id', 'latest').maybeSingle(),
-          2500
+          8000
         );
 
         if (sbErr) {
@@ -383,20 +376,24 @@ window.DashboardStorage = (function () {
           cloudData.fileName = row.file_name || cloudData.fileName;
           cloudData.isCustomUpload = true;
 
-          const cloudTime = cloudData.savedAt || 0;
-          const centralTime = (central && central.savedAt) || 0;
-          const localTime = (local && local.savedAt) || 0;
-
-          // If cloud data is newer or equal to central and local, prioritize cloud data
-          if (cloudTime >= centralTime && cloudTime >= localTime) {
-            saveToLocal(cloudData).catch(() => {});
-            return cloudData;
-          }
+          saveToLocal(cloudData).catch(() => {});
+          return cloudData;
         }
       } catch (err) {
         console.warn('Supabase load failed or timed out:', err);
       }
     }
+
+    let central = null;
+    let local = null;
+
+    try {
+      central = await fetchJson('data/latest_data.json');
+    } catch (e) {}
+
+    try {
+      local = await loadFromLocal();
+    } catch (e) {}
 
     // 2. Fallback: Central file /data/latest_data.json
     if (isDataset(central)) {
@@ -423,22 +420,16 @@ window.DashboardStorage = (function () {
    * Get metadata to detect new uploads
    */
   async function checkServerStatus(currentSavedAt) {
-    // 1. Fast LAN Central Server check via metadata.json
-    const meta = await fetchJson('data/metadata.json');
-    if (meta && meta.savedAt && (!currentSavedAt || meta.savedAt > currentSavedAt + 500)) {
-      return { ...meta, hasCustomData: true, source: 'server' };
-    }
-
-    // 2. Supabase status with timeout (2000ms)
+    // 1. Supabase status first (mobile-safe 5000ms timeout)
     const sb = getSupabase();
     if (sb) {
       try {
         const { data: row } = await withTimeout(
           sb.from(getTableName()).select('saved_at, file_name, last_updated, uploaded_by').eq('id', 'latest').maybeSingle(),
-          2000
+          5000
         );
 
-        if (row && row.saved_at && (!currentSavedAt || row.saved_at > currentSavedAt + 500)) {
+        if (row && row.saved_at && (!currentSavedAt || Number(row.saved_at) !== Number(currentSavedAt))) {
           return {
             hasCustomData: true,
             savedAt: row.saved_at,
@@ -449,6 +440,12 @@ window.DashboardStorage = (function () {
           };
         }
       } catch (e) { /* ignore */ }
+    }
+
+    // 2. Fallback: Fast LAN Central Server check via metadata.json
+    const meta = await fetchJson('data/metadata.json');
+    if (meta && meta.savedAt && (!currentSavedAt || meta.savedAt > currentSavedAt + 500)) {
+      return { ...meta, hasCustomData: true, source: 'server' };
     }
 
     return null;

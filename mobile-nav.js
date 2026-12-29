@@ -165,11 +165,21 @@
             if (typeof window.renderPsctmDashboard === 'function') {
                 window.renderPsctmDashboard();
             }
+            if (typeof window.checkPctsLiveSyncNow === 'function') {
+                window.checkPctsLiveSyncNow(false);
+            }
         } else if (targetId === 'dashboard-view') {
+            if (typeof window.renderTables === 'function') {
+                window.renderTables();
+            }
             if (window.currentProjectViewMode === 'gis') {
                 window.switchProjectView('cards');
             } else if (typeof window.switchProjectView === 'function') {
                 window.switchProjectView(window.currentProjectViewMode || 'cards');
+            }
+        } else if (targetId === 'admin-view') {
+            if (typeof window.renderTables === 'function') {
+                window.renderTables();
             }
         } else if (targetId === 'clsd-closing-view') {
             if (window.CLSDClosing && typeof window.CLSDClosing.onActivate === 'function') {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pcts-pea-v8.44-cache';
+const CACHE_NAME = 'pcts-pea-v8.45-cache';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -55,7 +55,7 @@ const STATIC_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return Promise.allSettled(STATIC_ASSETS.map((asset) => cache.add(asset)));
+      return Promise.allSettled(STATIC_ASSETS.map((asset) => cache.add(new Request(asset, { cache: 'reload' }))));
     })
   );
   self.skipWaiting();
@@ -92,8 +92,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const networkReq = (event.request.mode === 'navigate')
+    ? new Request(event.request.url, { cache: 'no-cache' })
+    : event.request;
+
   event.respondWith(
-    fetch(event.request)
+    fetch(networkReq)
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const responseToCache = response.clone();

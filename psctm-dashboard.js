@@ -2024,11 +2024,19 @@
   async function fetchLivePctsProjectsDirect() {
     const sb = window.db || (window.DashboardStorage && window.DashboardStorage.getSupabase ? window.DashboardStorage.getSupabase() : null);
     if (!sb) return null;
+    const LIGHT_COLS = 'id,name,work_type,project_year,type,status,tasks,details,contractor,supervisor,committee,committee1,committee2,committee3,duration,start_date,end_date,updated_at';
+    const FALLBACK_COLS = 'id,name,status,tasks,details,contractor,duration,start_date,end_date';
     try {
-      const res = await Promise.race([
-        sb.from('projects').select('*').order('id', { ascending: true }),
-        new Promise(resolve => setTimeout(() => resolve({ data: null }), 2500))
+      let res = await Promise.race([
+        sb.from('projects').select(LIGHT_COLS).order('id', { ascending: true }),
+        new Promise(resolve => setTimeout(() => resolve({ data: null, _timeout: true }), 8000))
       ]);
+      if (res && res.error && !res._timeout) {
+        res = await Promise.race([
+          sb.from('projects').select(FALLBACK_COLS).order('id', { ascending: true }),
+          new Promise(resolve => setTimeout(() => resolve({ data: null, _timeout: true }), 8000))
+        ]);
+      }
       if (res && Array.isArray(res.data) && res.data.length > 0) {
         return res.data.map(row => {
           const det = String(row.details || '');
@@ -2059,6 +2067,21 @@
       }
     } catch (_) { /* ignore */ }
     return null;
+  }
+
+  function buildProjectsRemoteFingerprint(rows) {
+    if (!Array.isArray(rows)) return '';
+    return rows.map(r => {
+      const tasksArr = Array.isArray(r.tasks) ? r.tasks : [];
+      let tw = 0, ta = 0;
+      tasksArr.forEach(t => {
+        const w = parseFloat(t?.weight) || 0;
+        tw += w;
+        ta += ((parseFloat(t?.actual) || 0) * w) / 100;
+      });
+      const pctSig = tw > 0 ? ((ta / tw) * 100).toFixed(2) : `n${tasksArr.length}`;
+      return `${r.id}:${r.status || ''}:${pctSig}:${r.updated_at || r.updatedAt || ''}`;
+    }).join('|');
   }
 
   function findMatchingPctsProject(itemOrName, expectedCategory, projListOverride) {
@@ -2477,6 +2500,13 @@
         if (next._baseTotalProgress === undefined) next._baseTotalProgress = next.totalProgress;
         next.totalProgress = live.pctNum;
         next._liveProgressText = live.pctText;
+      } else {
+        // Project has no tasks and is no longer marked completed -> clear stale 100% from previous completed status
+        next._liveProgressText = null;
+        if (p.status && p.status !== 'แล้วเสร็จ' && Number(next.totalProgress) >= 100 && (next._autoFromProject || next._baseTotalProgress !== undefined)) {
+          const baseVal = Number(next._baseTotalProgress);
+          next.totalProgress = (!isNaN(baseVal) && baseVal < 100) ? baseVal : 0;
+        }
       }
       return next;
     }
@@ -2548,6 +2578,13 @@
         if (next._baseProgress === undefined) next._baseProgress = next.progress;
         next.progress = live.pctNum;
         next._liveProgressText = live.pctText;
+      } else {
+        // Project has no tasks and is no longer marked completed -> clear stale 100% from previous completed status
+        next._liveProgressText = null;
+        if (p.status && p.status !== 'แล้วเสร็จ' && Number(next.progress) >= 100 && (next._autoFromProject || next._baseProgress !== undefined)) {
+          const baseVal = Number(next._baseProgress);
+          next.progress = (!isNaN(baseVal) && baseVal < 100) ? baseVal : 0;
+        }
       }
       return next;
     }
@@ -3289,7 +3326,7 @@
     document.getElementById('kpiTransProgress').textContent = `ความก้าวหน้าเฉลี่ย ${avgTransProgress}% (${yrText})`;
 
     // KPI 2: Substations
-    const subCompleted = subList.filter(s => Number(s.displayProgress ?? s.progress) >= 100).length;
+    const subCompleted = subList.filter(s => getConstructionStatusMeta(Number(s.displayProgress ?? s.progress) || 0, s._liveStatus).isComplete).length;
     const subInProgress = Math.max(0, subCount - subCompleted);
     document.getElementById('kpiSubCount').textContent = `${subCount} แห่ง`;
     document.getElementById('kpiSubStatus').textContent = `แล้วเสร็จ ${subCompleted} แห่ง / อยู่ระหว่างก่อสร้าง ${subInProgress} แห่ง (${yrText})`;
@@ -6788,9 +6825,13 @@
     async function handleAutoSync(updateInfo, sourceLabel) {
       if (appState.viewingHistory || isSyncing) return;
       const currentSavedAt = appState.data ? (appState.data.savedAt || 0) : 0;
+      const currentSource = appState.data ? (appState.data._storageSource || '') : '';
       const incomingSavedAt = Number(updateInfo.savedAt || updateInfo.saved_at || 0);
 
-      if (!incomingSavedAt || incomingSavedAt <= currentSavedAt + 500) return;
+      if (!incomingSavedAt) return;
+      const isCloudSource = (sourceLabel === 'Supabase Cloud Realtime' || updateInfo.source === 'supabase');
+      if (currentSource === 'supabase' && isCloudSource && incomingSavedAt === currentSavedAt) return;
+      if (currentSource === 'supabase' && !isCloudSource && incomingSavedAt <= currentSavedAt + 500) return;
 
       console.log(`[AutoSync] Auto-syncing newer data from ${sourceLabel}:`, updateInfo);
       isSyncing = true;
@@ -6827,7 +6868,8 @@
           } else if (event.data.type === 'PCTS_PROJECTS_UPDATED') {
             if (typeof window.loadProjects === 'function') {
               await window.loadProjects();
-              if (typeof window.renderTables === 'function') window.renderTables();
+              if (typeof window.refreshActivePctsViews === 'function') window.refreshActivePctsViews(event.data.projectId ?? null);
+              else if (typeof window.renderTables === 'function') window.renderTables();
             } else {
               const liveProjs = await fetchLivePctsProjectsDirect();
               if (liveProjs) window.syncPsctmWithLiveProjects({ projects: liveProjs, render: true, force: true });
@@ -6848,7 +6890,8 @@
         try {
           if (typeof window.loadProjects === 'function') {
             await window.loadProjects();
-            if (typeof window.renderTables === 'function') window.renderTables();
+            if (typeof window.refreshActivePctsViews === 'function') window.refreshActivePctsViews();
+            else if (typeof window.renderTables === 'function') window.renderTables();
           } else {
             window.syncPsctmWithLiveProjects({ render: true, force: true });
           }
@@ -6856,25 +6899,40 @@
       }
     });
 
-    // 4. Periodic Polling fallback (Server / JSON & Supabase Projects updated_at check)
+    // 4. Periodic Polling & Mobile Wake-Up Catch-Up Sync (detects status, WBS task progress, and updated_at changes)
     let isCheckingProjects = false;
-    async function checkLiveProjectsRemoteStamp() {
+    async function checkLiveProjectsRemoteStamp(forceReload = false) {
       if (appState.viewingHistory || isCheckingProjects) return;
       const sb = window.db || (window.DashboardStorage && window.DashboardStorage.getSupabase ? window.DashboardStorage.getSupabase() : null);
       if (!sb) return;
       isCheckingProjects = true;
       try {
-        const { data: rows } = await sb.from('projects').select('id,updated_at').order('id', { ascending: true });
+        let queryRes = await sb.from('projects').select('id,status,tasks,updated_at').order('id', { ascending: true });
+        if (queryRes.error) {
+          queryRes = await sb.from('projects').select('id,status,tasks').order('id', { ascending: true });
+        }
+        const rows = queryRes.data;
         if (Array.isArray(rows)) {
-          const remoteStamp = rows.map(r => `${r.id}:${r.updated_at || ''}`).join('|');
-          if (appState._lastRemoteProjectsStamp && appState._lastRemoteProjectsStamp !== remoteStamp) {
+          const remoteStamp = buildProjectsRemoteFingerprint(rows);
+          const changed = forceReload || (appState._lastRemoteProjectsStamp && appState._lastRemoteProjectsStamp !== remoteStamp);
+          if (changed) {
             appState._lastRemoteProjectsStamp = remoteStamp;
             if (typeof window.loadProjects === 'function') {
               await window.loadProjects();
-              if (typeof window.renderTables === 'function') window.renderTables();
+              if (Array.isArray(window.projects) && window.projects.length > 0) {
+                appState._liveProjectsFallback = window.projects;
+              }
+              if (typeof window.refreshActivePctsViews === 'function') {
+                window.refreshActivePctsViews();
+              } else if (typeof window.renderTables === 'function') {
+                window.renderTables();
+              }
             } else {
               const liveProjs = await fetchLivePctsProjectsDirect();
-              if (liveProjs) window.syncPsctmWithLiveProjects({ projects: liveProjs, render: true, force: true });
+              if (liveProjs) {
+                appState._liveProjectsFallback = liveProjs;
+                window.syncPsctmWithLiveProjects({ projects: liveProjs, render: true, force: true });
+              }
             }
           } else if (!appState._lastRemoteProjectsStamp) {
             appState._lastRemoteProjectsStamp = remoteStamp;
@@ -6885,8 +6943,8 @@
       }
     }
 
-    async function checkUpdate() {
-      checkLiveProjectsRemoteStamp();
+    async function checkUpdate(forceProjects = false) {
+      checkLiveProjectsRemoteStamp(forceProjects);
       if (!window.DashboardStorage || appState.viewingHistory || isSyncing) return;
       const currentSavedAt = appState.data ? (appState.data.savedAt || 0) : 0;
       const update = await window.DashboardStorage.checkServerStatus(currentSavedAt);
@@ -6896,12 +6954,21 @@
       }
     }
 
+    window.checkPctsLiveSyncNow = function (forceProjects = false) {
+      checkUpdate(forceProjects);
+    };
+
     if (window.location.protocol.startsWith('http')) {
-      setInterval(checkUpdate, 10000);
+      setInterval(() => checkUpdate(false), 10000);
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') checkUpdate();
+        if (document.visibilityState === 'visible') checkUpdate(false);
       });
-      window.addEventListener('focus', checkUpdate);
+      window.addEventListener('focus', () => checkUpdate(false));
+      window.addEventListener('pageshow', (evt) => {
+        // Mobile Safari / PWA bfcache restore: force-check live cloud status immediately
+        checkUpdate(!!evt.persisted);
+      });
+      window.addEventListener('online', () => checkUpdate(true));
     }
 
     const btnReload = document.getElementById('btnReloadFromNetwork');
@@ -6998,7 +7065,7 @@
     }
     if (Array.isArray(directLiveProjects) && directLiveProjects.length > 0) {
       appState._liveProjectsFallback = directLiveProjects;
-      appState._lastRemoteProjectsStamp = directLiveProjects.map(r => `${r.id}:${r.updated_at || r.updatedAt || ''}`).join('|');
+      appState._lastRemoteProjectsStamp = buildProjectsRemoteFingerprint(directLiveProjects);
     }
 
     // 2. Fallback to lazy-loaded default dataset ONLY if Supabase & local storage have no data

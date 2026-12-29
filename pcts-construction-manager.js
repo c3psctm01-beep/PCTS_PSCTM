@@ -166,7 +166,7 @@
       try {
         const freshCloud = await Promise.race([
           window.DashboardStorage.loadLatestData(),
-          new Promise(resolve => setTimeout(() => resolve(null), 2200))
+          new Promise(resolve => setTimeout(() => resolve(null), 6000))
         ]);
         if (freshCloud && (Array.isArray(freshCloud.transmissionLines) || Array.isArray(freshCloud.substationsDetail))) {
           // Ensure permits / substationsSummary aren't lost if cloud lacked them
@@ -190,8 +190,9 @@
     delete workingData._lastLiveProjectSyncSig;
 
     const actor = getActorInfo();
+    let saveRes = null;
     if (window.DashboardStorage && typeof window.DashboardStorage.saveLatestData === 'function') {
-      await window.DashboardStorage.saveLatestData(workingData, null, actor.name);
+      saveRes = await window.DashboardStorage.saveLatestData(workingData, null, actor.name);
     }
 
     if (window.appState) {
@@ -208,7 +209,29 @@
     if (typeof window.refreshStationListModalIfOpen === 'function') {
       window.refreshStationListModalIfOpen();
     }
-    return resultInfo;
+    if (saveRes && saveRes.supabaseSaved === false && window.DashboardStorage?.isSupabaseConfigured?.()) {
+      console.warn('[ConstructionManager] Cloud dashboard sync warning:', saveRes.supabaseError || 'timeout/RLS');
+    }
+    return { resultInfo, saveRes };
+  }
+
+  // Bi-directional helper: push dashboard status changes back to linked live PCTS project so applyLiveProjects doesn't revert them
+  async function syncStatusBackToLiveProject(liveProjectId, pctsStatus) {
+    if (liveProjectId === undefined || liveProjectId === null || !pctsStatus) return false;
+    if (!Array.isArray(window.projects)) return false;
+    const matched = window.projects.find(p => p && String(p.id) === String(liveProjectId));
+    if (!matched || matched.status === pctsStatus) return false;
+    matched.status = pctsStatus;
+    if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(matched.id)) {
+      window.currentProjectViewData.status = pctsStatus;
+    }
+    if (typeof window.saveProjects === 'function') {
+      await window.saveProjects(matched.id);
+    }
+    if (typeof window.refreshActivePctsViews === 'function') {
+      window.refreshActivePctsViews(matched.id);
+    }
+    return true;
   }
 
   // ============================================================================
@@ -969,8 +992,14 @@
           if (editingTransMeta.workCategory) payload.workCategory = editingTransMeta.workCategory;
         }
 
+        if (editingTransMeta && editingTransMeta._liveProjectId !== undefined && !editingTransLiveSynced) {
+          const derivedStatus = payload.totalProgress >= 100 ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง';
+          payload._liveStatus = derivedStatus;
+          await syncStatusBackToLiveProject(editingTransMeta._liveProjectId, derivedStatus);
+        }
+
         let beforePct = '';
-        await saveWithRowMerge((fresh) => {
+        const transOut = await saveWithRowMerge((fresh) => {
           if (!Array.isArray(fresh.transmissionLines)) fresh.transmissionLines = [];
           let targetIdx = editingTransIndex;
           if (editingTransMeta && editingTransMeta._liveProjectId !== undefined) {
@@ -1020,7 +1049,11 @@
         });
 
         this.closeTransModal();
-        toast(editingTransIndex >= 0 ? 'บันทึกการแก้ไขงานสายส่ง 115 kV เรียบร้อยแล้ว' : 'เพิ่มงานก่อสร้างสายส่ง 115 kV เรียบร้อยแล้ว');
+        if (transOut?.saveRes?.supabaseSaved === false && window.DashboardStorage?.isSupabaseConfigured?.()) {
+          toast('บันทึกในเครื่องแล้ว แต่ซิงค์แดชบอร์ดขึ้น Cloud ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่', 'warning');
+        } else {
+          toast(editingTransIndex >= 0 ? 'บันทึกการแก้ไขงานสายส่ง 115 kV เรียบร้อยแล้ว' : 'เพิ่มงานก่อสร้างสายส่ง 115 kV เรียบร้อยแล้ว');
+        }
       } catch (err) {
         console.error('[ConstructionManager] Save trans error:', err);
         toast('บันทึกไม่สำเร็จ: ' + (err?.message || err), 'error');
@@ -1194,8 +1227,14 @@
           if (editingSubMeta._liveStatus) payload._liveStatus = editingSubMeta._liveStatus;
         }
 
+        if (editingSubMeta && editingSubMeta._liveProjectId !== undefined && !editingSubLiveSynced) {
+          const derivedStatus = payload.progress >= 100 ? 'แล้วเสร็จ' : 'อยู่ระหว่างก่อสร้าง';
+          payload._liveStatus = derivedStatus;
+          await syncStatusBackToLiveProject(editingSubMeta._liveProjectId, derivedStatus);
+        }
+
         let beforePct = '';
-        await saveWithRowMerge((fresh) => {
+        const subOut = await saveWithRowMerge((fresh) => {
           if (!Array.isArray(fresh.substationsDetail)) fresh.substationsDetail = [];
           let targetIdx = editingSubIndex;
           if (editingSubMeta && editingSubMeta._liveProjectId !== undefined) {
@@ -1231,7 +1270,11 @@
         });
 
         this.closeSubModal();
-        toast(editingSubIndex >= 0 ? 'บันทึกการแก้ไขสถานีไฟฟ้าและอัปเดตภาพรวม 30 สถานีแล้ว' : 'เพิ่มรายการสถานีไฟฟ้าใหม่เรียบร้อยแล้ว');
+        if (subOut?.saveRes?.supabaseSaved === false && window.DashboardStorage?.isSupabaseConfigured?.()) {
+          toast('บันทึกในเครื่องแล้ว แต่ซิงค์แดชบอร์ดขึ้น Cloud ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่', 'warning');
+        } else {
+          toast(editingSubIndex >= 0 ? 'บันทึกการแก้ไขสถานีไฟฟ้าและอัปเดตภาพรวม 30 สถานีแล้ว' : 'เพิ่มรายการสถานีไฟฟ้าใหม่เรียบร้อยแล้ว');
+        }
       } catch (err) {
         console.error('[ConstructionManager] Save sub error:', err);
         toast('บันทึกไม่สำเร็จ: ' + (err?.message || err), 'error');
@@ -1381,7 +1424,8 @@
         const promoteContractor = document.getElementById('msPromoteContractor')?.value.trim() || 'กฟภ. ดำเนินการเอง';
 
         let prevStatusLabel = '';
-        await saveWithRowMerge((fresh) => {
+        let linkedLiveProjectId = null;
+        const macroOut = await saveWithRowMerge((fresh) => {
           const progs = fresh.substationsSummary?.programs || [];
           const destProg = progs[targetProgIdx];
           if (!destProg) throw new Error('ไม่พบแผนงานเป้าหมาย');
@@ -1419,6 +1463,9 @@
           stObj.notes = nextNotes;
           stObj._webEditedAt = new Date().toISOString();
           stObj._webEditedBy = getActorInfo().name;
+          if (stObj._liveProjectId !== undefined && stObj._liveProjectId !== null) {
+            linkedLiveProjectId = stObj._liveProjectId;
+          }
 
           // Sync with substationsDetail
           if (!Array.isArray(fresh.substationsDetail)) fresh.substationsDetail = [];
@@ -1429,6 +1476,9 @@
           if (detailMatchIdx >= 0) {
             stObj.detailIndex = detailMatchIdx;
             const det = fresh.substationsDetail[detailMatchIdx];
+            if (det && det._liveProjectId !== undefined && det._liveProjectId !== null && linkedLiveProjectId === null) {
+              linkedLiveProjectId = det._liveProjectId;
+            }
             if (nextStatus === 'completed' && !det._liveProjectId) {
               det.progress = 100;
               det._webEditedAt = stObj._webEditedAt;
@@ -1463,8 +1513,25 @@
           afterVal: STATUS_LABELS[nextStatus] || nextStatus
         });
 
+        // Push Macro status update back to linked PCTS project so applyLiveProjects doesn't revert it
+        if (linkedLiveProjectId !== null) {
+          const macroToPcts = {
+            completed: 'แล้วเสร็จ',
+            inProgress: 'อยู่ระหว่างก่อสร้าง',
+            procuring: 'อยู่ระหว่างจัดจ้าง'
+          };
+          const targetPctsStatus = macroToPcts[nextStatus];
+          if (targetPctsStatus) {
+            await syncStatusBackToLiveProject(linkedLiveProjectId, targetPctsStatus);
+          }
+        }
+
         this.closeMacroModal();
-        toast('อัปเดตสถานะสถานีไฟฟ้าและยอดรวมแผนงานเรียบร้อยแล้ว');
+        if (macroOut?.saveRes?.supabaseSaved === false && window.DashboardStorage?.isSupabaseConfigured?.()) {
+          toast('บันทึกในเครื่องแล้ว แต่ซิงค์สถานะขึ้น Cloud ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่', 'warning');
+        } else {
+          toast('อัปเดตสถานะสถานีไฟฟ้าและยอดรวมแผนงานเรียบร้อยแล้ว');
+        }
       } catch (err) {
         console.error('[ConstructionManager] Save macro station error:', err);
         toast('บันทึกไม่สำเร็จ: ' + (err?.message || err), 'error');

@@ -9,6 +9,8 @@
     'use strict';
 
     let realtimeChannel = null;
+    let realtimeStatus = 'IDLE';
+    let wakeListenersBound = false;
     let toastDebounceTimer = null;
     let pendingToastNames = new Set();
     let renderDebounceTimer = null;
@@ -247,29 +249,36 @@
                         }
                     }
 
+                    if (Array.isArray(window.projects) && typeof window.saveProjectsLocalCache === 'function') {
+                        window.saveProjectsLocalCache(window.projects);
+                    }
+
                     // ดีบาวน์การรีเฟรชมุมมองเพื่อประสิทธิภาพ ไม่กระตุกหรือทำงานซ้ำซ้อน
                     clearTimeout(renderDebounceTimer);
                     renderDebounceTimer = setTimeout(() => {
-                        if (typeof window.renderTables === 'function') window.renderTables();
-                        if (typeof window.syncPsctmWithLiveProjects === 'function') {
-                            window.syncPsctmWithLiveProjects({ projects: window.projects, render: true, force: true });
-                        }
-                        if (typeof window.renderAdminProjects === 'function') window.renderAdminProjects();
-                        if (typeof window.renderGisMap === 'function' && window.currentProjectViewMode === 'gis') {
-                            window.renderGisMap();
-                        }
-                        if (window.currentProjectViewData && newRecord && String(window.currentProjectViewData.id) === String(newRecord.id)) {
-                            const currentTarget = updatedProject || window.projects.find(p => String(p.id) === String(newRecord.id)) || window.currentProjectViewData;
-                            const detailSection = document.getElementById('project-detail-view');
-                            if (detailSection && detailSection.classList.contains('active')) {
-                                // Preserve active tab inside project-detail-view while refreshing WBS, Gantt, S-Curve, badges & sub-tabs
-                                const activeTabPane = detailSection.querySelector('.tabcontent[style*="block"], .tabcontent.active');
-                                const activeTabId = activeTabPane ? activeTabPane.id : 'tabWBS';
-                                if (typeof window.viewProjectDetails === 'function') {
-                                    window.viewProjectDetails(currentTarget.id);
-                                    if (activeTabId && activeTabId !== 'tabWBS' && typeof window.openProjectTab === 'function') {
-                                        const tabBtn = detailSection.querySelector(`.project-tabs .tablinks[onclick*="${activeTabId}"]`);
-                                        window.openProjectTab({ currentTarget: tabBtn }, activeTabId);
+                        if (typeof window.refreshActivePctsViews === 'function') {
+                            window.refreshActivePctsViews(newRecord ? newRecord.id : null);
+                        } else {
+                            if (typeof window.renderTables === 'function') window.renderTables();
+                            if (typeof window.syncPsctmWithLiveProjects === 'function') {
+                                window.syncPsctmWithLiveProjects({ projects: window.projects, render: true, force: true });
+                            }
+                            if (typeof window.renderAdminProjects === 'function') window.renderAdminProjects();
+                            if (typeof window.renderGisMap === 'function' && window.currentProjectViewMode === 'gis') {
+                                window.renderGisMap();
+                            }
+                            if (window.currentProjectViewData && newRecord && String(window.currentProjectViewData.id) === String(newRecord.id)) {
+                                const currentTarget = updatedProject || window.projects.find(p => String(p.id) === String(newRecord.id)) || window.currentProjectViewData;
+                                const detailSection = document.getElementById('project-detail-view');
+                                if (detailSection && detailSection.classList.contains('active')) {
+                                    const activeTabPane = detailSection.querySelector('.tabcontent[style*="block"], .tabcontent.active');
+                                    const activeTabId = activeTabPane ? activeTabPane.id : 'tabWBS';
+                                    if (typeof window.viewProjectDetails === 'function') {
+                                        window.viewProjectDetails(currentTarget.id);
+                                        if (activeTabId && activeTabId !== 'tabWBS' && typeof window.openProjectTab === 'function') {
+                                            const tabBtn = detailSection.querySelector(`.project-tabs .tablinks[onclick*="${activeTabId}"]`);
+                                            window.openProjectTab({ currentTarget: tabBtn }, activeTabId);
+                                        }
                                     }
                                 }
                             }
@@ -278,8 +287,29 @@
                 }
             )
             .subscribe((status) => {
+                realtimeStatus = status;
                 console.log('[Realtime] สถานะการเชื่อมต่อ:', status);
             });
+
+        // Mobile wake-up / network recovery: iOS Safari & Android Chrome kill WebSockets in background
+        if (!wakeListenersBound) {
+            wakeListenersBound = true;
+            const handleMobileWake = (forceCheck = false) => {
+                if (realtimeStatus !== 'SUBSCRIBED') {
+                    try { window.initPctsRealtimeSync(); } catch (_) {}
+                }
+                if (typeof window.checkPctsLiveSyncNow === 'function') {
+                    window.checkPctsLiveSyncNow(forceCheck);
+                }
+            };
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') handleMobileWake(false);
+            });
+            window.addEventListener('pageshow', (evt) => {
+                if (evt && evt.persisted) handleMobileWake(true);
+            });
+            window.addEventListener('online', () => handleMobileWake(true));
+        }
     };
 
 })();

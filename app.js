@@ -851,6 +851,9 @@ window.loadProjects = async function () {
         projects.forEach(p => window.captureProjectSyncSnapshot(p));
         window.projects = projects;
         window._pctsProjectsLoaded = true;
+        if (typeof window.saveProjectsLocalCache === 'function') {
+            window.saveProjectsLocalCache(projects);
+        }
         if (window.currentProjectViewData && window.currentProjectViewData.id !== undefined) {
             const refreshedView = projects.find(p => String(p.id) === String(window.currentProjectViewData.id));
             if (refreshedView) {
@@ -861,7 +864,7 @@ window.loadProjects = async function () {
             window.renderDashboardYearOptions();
         }
         if (typeof window.syncPsctmWithLiveProjects === 'function') {
-            window.syncPsctmWithLiveProjects({ projects: projects, render: true });
+            window.syncPsctmWithLiveProjects({ projects: projects, render: true, force: true });
         }
     } catch (e) {
         try {
@@ -1000,20 +1003,7 @@ window.saveProjects = async function (projectId = null) {
                 }
             });
             localStorage.setItem('pcts_custom_coords', JSON.stringify(customCoords));
-            try {
-                localStorage.setItem('pcts_projects_cache', JSON.stringify(allProjects));
-            } catch (quotaErr) {
-                // If localStorage quota is exceeded (e.g., due to Base64 image data), cache a lightweight copy without Base64 data URLs
-                console.warn('localStorage quota exceeded for pcts_projects_cache, saving stripped cache:', quotaErr);
-                const stripB64 = (val) => (typeof val === 'string' && val.startsWith('data:image/') && val.length > 2048) ? '' : val;
-                const lightProjects = allProjects.map(p => ({
-                    ...p,
-                    gallery: Array.isArray(p.gallery) ? p.gallery.map(g => ({ ...g, url: stripB64(g.url) })).filter(g => g.url) : [],
-                    punchList: Array.isArray(p.punchList) ? p.punchList.map(pl => ({ ...pl, beforePhoto: stripB64(pl.beforePhoto), afterPhoto: stripB64(pl.afterPhoto) })) : [],
-                    beforeAfter: Array.isArray(p.beforeAfter) ? p.beforeAfter.map(ba => ({ ...ba, beforeUrl: stripB64(ba.beforeUrl), afterUrl: stripB64(ba.afterUrl) })) : []
-                }));
-                localStorage.setItem('pcts_projects_cache', JSON.stringify(lightProjects));
-            }
+            window.saveProjectsLocalCache(allProjects);
         } catch (e) {
             console.warn('Error saving pcts_custom_coords:', e);
         }
@@ -1105,7 +1095,8 @@ window.saveProjects = async function (projectId = null) {
                 punch_list: p.punchList || [],
                 before_after: p.beforeAfter || [],
                 towers: p.towers || [],
-                disbursement: p.disbursement || null
+                disbursement: p.disbursement || null,
+                updated_at: new Date().toISOString()
             };
             Object.defineProperty(row, '_legacyDetails', {
                 value: buildLegacyDetailsWithTags(p, scalarTagPrefix, cleanDetails),
@@ -1187,7 +1178,7 @@ window.saveProjects = async function (projectId = null) {
                     delete legacy.latitude; delete legacy.longitude;
                     delete legacy.end_latitude; delete legacy.end_longitude; delete legacy.line_route;
                     delete legacy.eot; delete legacy.punch_list; delete legacy.before_after;
-                    delete legacy.towers;
+                    delete legacy.towers; delete legacy.updated_at;
                     return legacy;
                 });
                 if (singleProjectId !== null && singleProjectId !== undefined && legacyRows.length === 1) {
@@ -1254,11 +1245,30 @@ window.saveProjects = async function (projectId = null) {
     }
 };
 
-// [Modularized] calcDisbursementPlanComparison extracted to disbursement.js
-function calcDisbursementPlanComparison(disb, targetMonth) { return window.calcDisbursementPlanComparison ? window.calcDisbursementPlanComparison(disb, targetMonth) : { hasPlan: false, percentStr: '-', accPlan: 0, actual: 0, status: 'no_plan', color: '#94a3b8' }; }
+// Quota-safe localStorage project cache helper (prevents mobile stale cache across reloads)
+window.saveProjectsLocalCache = function (list) {
+    if (!Array.isArray(list) || list.length === 0) return;
+    try {
+        localStorage.setItem('pcts_projects_cache', JSON.stringify(list));
+    } catch (quotaErr) {
+        try {
+            const stripB64 = (val) => (typeof val === 'string' && val.startsWith('data:image/') && val.length > 2048) ? '' : val;
+            const lightProjects = list.map(p => ({
+                ...p,
+                gallery: Array.isArray(p.gallery) ? p.gallery.map(g => ({ ...g, url: stripB64(g.url) })).filter(g => g.url) : [],
+                punchList: Array.isArray(p.punchList) ? p.punchList.map(pl => ({ ...pl, beforePhoto: stripB64(pl.beforePhoto), afterPhoto: stripB64(pl.afterPhoto) })) : [],
+                beforeAfter: Array.isArray(p.beforeAfter) ? p.beforeAfter.map(ba => ({ ...ba, beforeUrl: stripB64(ba.beforeUrl), afterUrl: stripB64(ba.afterUrl) })) : []
+            }));
+            localStorage.setItem('pcts_projects_cache', JSON.stringify(lightProjects));
+        } catch (_) { }
+    }
+};
 
-function calculateProjectProgress(p) {
-    if (!p.tasks || p.tasks.length === 0) return { plan: 0, actual: 0 };
+// Compute raw weighted task progress without status === 'แล้วเสร็จ' override
+window.computeRawTasksProgress = function (p) {
+    if (!p || !Array.isArray(p.tasks) || p.tasks.length === 0) {
+        return { hasTasks: false, totalWeight: 0, actual: 0, plan: 0 };
+    }
     let totalWeight = 0;
     let totalActualWeighted = 0;
     let totalPlanWeighted = 0;
@@ -1284,9 +1294,105 @@ function calculateProjectProgress(p) {
         totalPlanWeighted += (planPercent * w) / 100;
     });
 
-    if (totalWeight === 0) return { plan: 0, actual: 0 };
-    let actualProg = (totalActualWeighted / totalWeight) * 100;
-    let planProg = (totalPlanWeighted / totalWeight) * 100;
+    if (totalWeight <= 0) {
+        return { hasTasks: true, totalWeight: 0, actual: 0, plan: 0 };
+    }
+    const actual = Math.max(0, Math.min(100, (totalActualWeighted / totalWeight) * 100));
+    const plan = Math.max(0, Math.min(100, (totalPlanWeighted / totalWeight) * 100));
+    return { hasTasks: true, totalWeight, actual, plan };
+};
+
+// Synchronize project status deterministically whenever WBS sub-tasks are added, edited, deleted, or reported
+window.syncProjectStatusFromTasks = function (p, options = {}) {
+    if (!p || !Array.isArray(p.tasks) || p.tasks.length === 0) return false;
+    const raw = window.computeRawTasksProgress(p);
+    if (!raw.hasTasks || raw.totalWeight <= 0) return false;
+
+    const prevStatus = p.status || '';
+    const pct = parseFloat(raw.actual.toFixed(2));
+    const preConstructionStatuses = new Set([
+        '',
+        'อยู่ระหว่างจัดจ้าง',
+        'อยู่ระหว่างออกแบบประมาณการ',
+        'ออกแบบประมาณการ',
+        'อยู่ระหว่างรองบประมาณ',
+        'รองบประมาณ'
+    ]);
+
+    if (pct >= 100) {
+        p.status = 'แล้วเสร็จ';
+    } else if (prevStatus === 'แล้วเสร็จ') {
+        p.status = 'อยู่ระหว่างก่อสร้าง';
+    } else if (pct > 0 && options.promoteToActive !== false && preConstructionStatuses.has(prevStatus)) {
+        p.status = 'อยู่ระหว่างก่อสร้าง';
+    }
+
+    if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(p.id)) {
+        window.currentProjectViewData.status = p.status;
+        window.currentProjectViewData.tasks = p.tasks;
+    }
+    return p.status !== prevStatus;
+};
+
+// Unified view refresher for local saves, realtime updates, and mobile wake-up catch-up sync
+window.refreshActivePctsViews = function (changedProjectId = null) {
+    try {
+        if (typeof window.renderDashboardYearOptions === 'function') {
+            window.renderDashboardYearOptions();
+        }
+    } catch (_) { }
+    try {
+        if (typeof window.renderTables === 'function') {
+            window.renderTables();
+        }
+    } catch (_) { }
+    try {
+        if (typeof window.syncPsctmWithLiveProjects === 'function') {
+            window.syncPsctmWithLiveProjects({ projects: window.projects || projects, render: true, force: true });
+        }
+    } catch (_) { }
+    try {
+        if (typeof window.renderGisMap === 'function' && window.currentProjectViewMode === 'gis') {
+            window.renderGisMap();
+        }
+    } catch (_) { }
+    try {
+        const detailSection = document.getElementById('project-detail-view');
+        if (detailSection && detailSection.classList.contains('active') && window.currentProjectViewData) {
+            const curId = window.currentProjectViewData.id;
+            if (changedProjectId === null || changedProjectId === undefined || String(curId) === String(changedProjectId)) {
+                const list = (window.projects && window.projects.length) ? window.projects : projects;
+                const latestProj = list.find(proj => String(proj.id) === String(curId));
+                if (latestProj) {
+                    window.currentProjectViewData = latestProj;
+                    const activeTabPane = detailSection.querySelector('.tabcontent[style*="block"], .tabcontent.active');
+                    const activeTabId = activeTabPane ? activeTabPane.id : 'tabWBS';
+                    const prevScrollY = window.scrollY || 0;
+                    if (typeof window.viewProjectDetails === 'function') {
+                        window.viewProjectDetails(latestProj.id);
+                        if (activeTabId && activeTabId !== 'tabWBS' && typeof window.openProjectTab === 'function') {
+                            const tabBtn = detailSection.querySelector(`.project-tabs .tablinks[onclick*="${activeTabId}"]`);
+                            window.openProjectTab({ currentTarget: tabBtn }, activeTabId);
+                        }
+                        window.scrollTo({ top: prevScrollY, behavior: 'instant' });
+                    }
+                }
+            }
+        }
+    } catch (_) { }
+};
+
+// [Modularized] calcDisbursementPlanComparison extracted to disbursement.js
+function calcDisbursementPlanComparison(disb, targetMonth) { return window.calcDisbursementPlanComparison ? window.calcDisbursementPlanComparison(disb, targetMonth) : { hasPlan: false, percentStr: '-', accPlan: 0, actual: 0, status: 'no_plan', color: '#94a3b8' }; }
+
+function calculateProjectProgress(p) {
+    const raw = window.computeRawTasksProgress(p);
+    if (!raw.hasTasks || raw.totalWeight === 0) {
+        if (p && p.status === "แล้วเสร็จ") return { plan: '100.00', actual: '100.00' };
+        return { plan: 0, actual: 0 };
+    }
+    let actualProg = raw.actual;
+    let planProg = raw.plan;
     if (p.status === "แล้วเสร็จ") { planProg = 100; actualProg = 100; }
 
     return { plan: planProg.toFixed(2), actual: actualProg.toFixed(2) };
@@ -3616,6 +3722,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         const currentThaiYear = window.CURRENT_THAI_YEAR || (new Date().getFullYear() + 543);
         let activeYear = window.currentYearFilter || currentThaiYear.toString();
 
+        // Pre-compute progress cleanly BEFORE KPI counts and status filters so counters, cards, and tables always agree
+        projects.forEach(p => {
+            const raw = window.computeRawTasksProgress(p);
+            if (raw.hasTasks && raw.totalWeight > 0 && parseFloat(raw.actual.toFixed(2)) >= 100 && p.status === 'อยู่ระหว่างก่อสร้าง') {
+                p.status = 'แล้วเสร็จ';
+            }
+            const progress = calculateProjectProgress(p);
+            p.plan = progress.plan;
+            p.actual = progress.actual;
+        });
+
         // 1. กรองโครงการตามปี พ.ศ. (รองรับปีเก่า, ปีปัจจุบัน [Default], ปีถัดไป และทุกปี)
         let yearFilteredProjects = projects;
         if (activeYear !== 'all') {
@@ -3698,11 +3815,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             const progress = calculateProjectProgress(p);
             p.plan = progress.plan;
             p.actual = progress.actual;
-            if (parseFloat(p.actual) >= 100) {
-                p.status = 'แล้วเสร็จ';
-            } else if (p.status === 'แล้วเสร็จ' && Array.isArray(p.tasks) && p.tasks.length > 0) {
-                p.status = 'อยู่ระหว่างก่อสร้าง';
-            }
 
             let disbBudget = (p.disbursement && p.disbursement.budget) ? p.disbursement.budget : 0;
             let disbPaid = (p.disbursement && p.disbursement.totalPaid) ? p.disbursement.totalPaid : 0;
@@ -4593,7 +4705,9 @@ window.viewProjectDetails = function (projectId) {
     const statusColors = {
         'อยู่ระหว่างก่อสร้าง': { bg: 'rgba(39, 174, 96, 0.12)', color: '#27ae60' },
         'อยู่ระหว่างจัดจ้าง': { bg: 'rgba(212, 172, 13, 0.15)', color: '#d4ac0d' },
+        'อยู่ระหว่างออกแบบประมาณการ': { bg: 'rgba(142, 68, 173, 0.12)', color: '#8e44ad' },
         'ออกแบบประมาณการ': { bg: 'rgba(142, 68, 173, 0.12)', color: '#8e44ad' },
+        'อยู่ระหว่างรองบประมาณ': { bg: 'rgba(230, 126, 34, 0.12)', color: '#e67e22' },
         'รองบประมาณ': { bg: 'rgba(230, 126, 34, 0.12)', color: '#e67e22' },
         'แล้วเสร็จ': { bg: 'rgba(41, 128, 185, 0.12)', color: '#2980b9' }
     };
@@ -5885,11 +5999,21 @@ document.getElementById('copyTasksForm')?.addEventListener('submit', async funct
         targetProj.tasks = (targetProj.tasks || []).concat(clonedTasks);
     }
 
+    window.syncProjectStatusFromTasks(targetProj, { promoteToActive: !resetActual });
+
     if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(targetProj.id)) {
         window.currentProjectViewData.tasks = targetProj.tasks;
+        window.currentProjectViewData.status = targetProj.status;
     }
 
     const savedOk = await saveProjects(targetProj.id);
+    if (savedOk && window.PCTSConstructionManager && typeof window.PCTSConstructionManager.syncProjectToDashboard === 'function') {
+        try {
+            await window.PCTSConstructionManager.syncProjectToDashboard(targetProj, { isNew: false });
+        } catch (dashErr) {
+            console.warn('Copy tasks dashboard sync warning:', dashErr);
+        }
+    }
     closeCopyTasksModal();
     if (!savedOk) {
         alert(`คัดลอกแผนงานย่อยในเครื่องแล้ว แต่บันทึกขึ้นฐานข้อมูลไม่สำเร็จ: ${window._pctsLastSaveError || 'กรุณาตรวจสอบการเข้าสู่ระบบหรืออินเทอร์เน็ต'}`);
@@ -5897,11 +6021,7 @@ document.getElementById('copyTasksForm')?.addEventListener('submit', async funct
         alert(`คัดลอกแผนงานย่อย ${clonedTasks.length} รายการไปยังโครงการ "${targetProj.name}" เรียบร้อยแล้ว!`);
     }
 
-    window.renderTables();
-    if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(targetProj.id) &&
-        document.getElementById('project-detail-view')?.classList.contains('active')) {
-        window.viewProjectDetails(targetProj.id);
-    }
+    window.refreshActivePctsViews(targetProj.id);
     const adminSelect = document.getElementById('adminProjectSelect');
     if (adminSelect && String(adminSelect.value) === String(targetProj.id)) {
         adminSelect.dispatchEvent(new Event('change'));
@@ -5910,8 +6030,8 @@ document.getElementById('copyTasksForm')?.addEventListener('submit', async funct
 
 // Dynamic task loading for Editor (with mobile search and count badge support)
 document.getElementById('editorProjectSelect')?.addEventListener('change', function (e) {
-    const projectId = parseInt(this.value);
-    const p = projects.find(proj => proj.id === projectId);
+    const projectId = this.value;
+    const p = projects.find(proj => String(proj.id) === String(projectId));
     const taskSelect = document.getElementById('editorTaskSelect');
     const searchInput = document.getElementById('editorTaskSearch');
     const countBadge = document.getElementById('editorTaskCountBadge');
@@ -6195,11 +6315,20 @@ window.deleteWbsTask = async function (projectId, taskId) {
         const p = projects.find(proj => String(proj.id) === String(projectId));
         if (p) {
             p.tasks = (p.tasks || []).filter(t => String(t.id) !== String(taskId));
+            window.syncProjectStatusFromTasks(p, { promoteToActive: false });
             if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(p.id)) {
                 window.currentProjectViewData.tasks = p.tasks;
+                window.currentProjectViewData.status = p.status;
             }
             window._pctsLastLocalSave = { projectId: p.id, timestamp: Date.now() };
             const savedOk = await saveProjects(p.id);
+            if (savedOk && window.PCTSConstructionManager && typeof window.PCTSConstructionManager.syncProjectToDashboard === 'function') {
+                try {
+                    await window.PCTSConstructionManager.syncProjectToDashboard(p, { isNew: false });
+                } catch (dashErr) {
+                    console.warn('Delete task dashboard sync warning:', dashErr);
+                }
+            }
             if (!savedOk) {
                 alert(`ลบในหน้าจอแล้ว แต่บันทึกขึ้นฐานข้อมูลไม่สำเร็จ: ${window._pctsLastSaveError || ''}`);
             }
@@ -6214,12 +6343,7 @@ window.deleteWbsTask = async function (projectId, taskId) {
             if (adminFormEl && String(adminFormEl.dataset.editingTaskId || '') === String(taskId)) {
                 adminFormEl.dataset.editingTaskId = '';
             }
-            window.renderTables(); // Update dashboard
-            if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(p.id) &&
-                document.getElementById('project-detail-view')?.classList.contains('active') &&
-                typeof window.viewProjectDetails === 'function') {
-                window.viewProjectDetails(p.id);
-            }
+            window.refreshActivePctsViews(p.id);
         }
     }
 };
@@ -6404,6 +6528,7 @@ document.getElementById('adminForm')?.addEventListener('submit', async function 
         p.tasks[existingTaskIndex].endDate = endDate;
         p.tasks[existingTaskIndex].weight = weight;
         p.tasks[existingTaskIndex].actual = actual;
+        p.tasks[existingTaskIndex].updatedAt = new Date().toISOString();
     } else {
         // Add new task
         if (!Array.isArray(p.tasks)) p.tasks = [];
@@ -6415,13 +6540,18 @@ document.getElementById('adminForm')?.addEventListener('submit', async function 
             startDate: startDate,
             endDate: endDate,
             weight: weight,
-            actual: actual
+            actual: actual,
+            updatedAt: new Date().toISOString()
         });
     }
 
-    // Keep currentProjectViewData synchronized before saving so saveProjects never sees stale tasks
+    // Automatically synchronize project status from updated WBS sub-tasks BEFORE saving to Cloud
+    window.syncProjectStatusFromTasks(p, { promoteToActive: actual > 0 });
+
+    // Keep currentProjectViewData synchronized before saving so saveProjects never sees stale tasks or status
     if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(p.id)) {
         window.currentProjectViewData.tasks = p.tasks;
+        window.currentProjectViewData.status = p.status;
     }
 
     const submitBtn = this.querySelector('button[type="submit"]');
@@ -6433,6 +6563,15 @@ document.getElementById('adminForm')?.addEventListener('submit', async function 
 
     window._pctsLastLocalSave = { projectId: p.id, timestamp: Date.now() };
     const savedOk = await saveProjects(p.id);
+
+    // Persist updated WBS progress & project status to PSCTM Dashboard Cloud immediately (critical for mobile sync)
+    if (savedOk && window.PCTSConstructionManager && typeof window.PCTSConstructionManager.syncProjectToDashboard === 'function') {
+        try {
+            await window.PCTSConstructionManager.syncProjectToDashboard(p, { isNew: false });
+        } catch (dashErr) {
+            console.warn('Admin WBS dashboard sync warning:', dashErr);
+        }
+    }
 
     if (submitBtn) {
         submitBtn.disabled = false;
@@ -6455,8 +6594,8 @@ document.getElementById('adminForm')?.addEventListener('submit', async function 
         }
     } else {
         const okMsg = isEditingTask
-            ? `แก้ไขข้อมูลแผนงานย่อย "${taskName}" และบันทึกลงฐานข้อมูลเรียบร้อยแล้ว!`
-            : `เพิ่มแผนงานย่อย "${taskName}" ให้โครงการ "${p.name}" และบันทึกลงฐานข้อมูลเรียบร้อยแล้ว!`;
+            ? `แก้ไขข้อมูลแผนงานย่อย "${taskName}" (สถานะโครงการ: ${p.status}) เรียบร้อยแล้ว!`
+            : `เพิ่มแผนงานย่อย "${taskName}" ให้โครงการ "${p.name}" (สถานะโครงการ: ${p.status}) เรียบร้อยแล้ว!`;
         if (typeof Toastify === 'function') {
             Toastify({
                 text: okMsg,
@@ -6471,7 +6610,7 @@ document.getElementById('adminForm')?.addEventListener('submit', async function 
         }
     }
 
-    window.renderTables();
+    window.refreshActivePctsViews(p.id);
     // Preserve selected project while clearing task inputs so user can add more tasks seamlessly
     this.dataset.editingTaskId = '';
     this.reset();
@@ -6489,12 +6628,6 @@ document.getElementById('adminForm')?.addEventListener('submit', async function 
     if (badge) badge.style.display = 'none';
     const warn = document.getElementById('adminProgressWarn');
     if (warn) warn.style.display = 'none';
-
-    if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(p.id) &&
-        document.getElementById('project-detail-view')?.classList.contains('active') &&
-        typeof window.viewProjectDetails === 'function') {
-        window.viewProjectDetails(p.id);
-    }
 });
 
 document.getElementById('adminForm')?.addEventListener('reset', function () {
@@ -6571,27 +6704,12 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
         const processUpdate = async () => {
             p.gallery.sort((a, b) => new Date(b.date) - new Date(a.date));
 
-            // Sync project status automatically when task weighted progress hits 100% or drops below 100%
-            if (Array.isArray(p.tasks) && p.tasks.length > 0) {
-                let tw = 0, ta = 0;
-                p.tasks.forEach(tk => {
-                    const w = parseFloat(tk.weight) || 0;
-                    tw += w;
-                    ta += ((parseFloat(tk.actual) || 0) * w) / 100;
-                });
-                if (tw > 0) {
-                    const rawPct = (ta / tw) * 100;
-                    if (parseFloat(rawPct.toFixed(2)) >= 100) {
-                        p.status = 'แล้วเสร็จ';
-                    } else if (p.status === 'แล้วเสร็จ' || p.status === 'อยู่ระหว่างก่อสร้าง') {
-                        p.status = 'อยู่ระหว่างก่อสร้าง';
-                    }
-                }
-            }
+            // Sync project status automatically from WBS sub-tasks (100% -> แล้วเสร็จ, <100% -> อยู่ระหว่างก่อสร้าง, >0% promotes pre-construction status)
+            window.syncProjectStatusFromTasks(p, { promoteToActive: true });
 
             // Always cache locally to prevent data loss under any network condition
             try {
-                localStorage.setItem('pcts_projects_cache', JSON.stringify(projects));
+                window.saveProjectsLocalCache(projects);
                 localStorage.setItem('pcts_projects', JSON.stringify(projects));
             } catch (lsErr) {
                 console.warn('localStorage save warning:', lsErr);
@@ -6619,10 +6737,16 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                 console.warn('Cloud sync note in editor submit:', saveErr);
             }
 
-            window.renderTables();
-            if (typeof window.syncPsctmWithLiveProjects === 'function') {
-                window.syncPsctmWithLiveProjects({ projects: projects, render: true, force: true });
+            // Persist updated progress & status to PSCTM Dashboard Cloud so mobile & all devices see the same status immediately
+            if (cloudSavedOk && window.PCTSConstructionManager && typeof window.PCTSConstructionManager.syncProjectToDashboard === 'function') {
+                try {
+                    await window.PCTSConstructionManager.syncProjectToDashboard(p, { isNew: false });
+                } catch (dashErr) {
+                    console.warn('Editor progress dashboard sync warning:', dashErr);
+                }
             }
+
+            window.refreshActivePctsViews(p.id);
 
             // แจ้งเตือนความสำเร็จด้วย Toastify สวยงาม ไม่ขัดจังหวะหน้าจอ (หรือ fallback เป็น alert)
             const toastMsg = cloudSavedOk
