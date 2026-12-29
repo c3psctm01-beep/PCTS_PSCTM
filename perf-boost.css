@@ -1,0 +1,62 @@
+/**
+ * PCTS Performance Boost (v8.52)
+ * Loaded LAST. Removes GPU-heavy effects that caused scroll/hover jank,
+ * with near-zero visual difference (cards are already ~84-100% opaque).
+ */
+@media screen {
+    /* 1. Cards: backdrop-filter on dozens of cards is the #1 scroll/hover cost.
+          Background is already opaque glass, so the blur was practically invisible. */
+    .kpi-card,
+    #dashboard-view .stat-card,
+    .project-card,
+    .chart-card,
+    .empw-emp-card,
+    #clsd-closing-view .clsd-project-card {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+
+    /* 2. Sticky bars: keep the frosted look but use a much cheaper blur radius */
+    .top-header,
+    .app-sidebar,
+    .dashboard-nav-tabs,
+    .project-tabs,
+    .dashboard-controls-bar {
+        backdrop-filter: blur(8px) !important;
+        -webkit-backdrop-filter: blur(8px) !important;
+    }
+
+    /* 3. Progress-bar shimmer: only animate while hovering the card
+          (previously every bar on screen animated forever) */
+    .project-card .card-progress-actual::after,
+    .clsd-project-card .card-progress-actual::after,
+    .empw-emp-card .empw-cat-bar-fill::after {
+        animation-play-state: paused !important;
+    }
+    .project-card:hover .card-progress-actual::after,
+    .clsd-project-card:hover .card-progress-actual::after,
+    .empw-emp-card:hover .empw-cat-bar-fill::after {
+        animation-play-state: running !important;
+    }
+
+    /* 4. Lite mode for low-spec devices (auto-detected in index.html) */
+    html.pcts-lite *,
+    html.pcts-lite *::before,
+    html.pcts-lite *::after {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+    html.pcts-lite .card-progress-actual::after,
+    html.pcts-lite .progress-bar-fill::after,
+    html.pcts-lite #psctm-dashboard-view .app-header::before {
+        animation: none !important;
+    }
+    html.pcts-lite .top-header,
+    html.pcts-lite .mobile-bottom-nav {
+        background-color: rgba(255, 255, 255, 0.97) !important;
+    }
+    html.pcts-lite[data-theme="dark"] .top-header,
+    html.pcts-lite[data-theme="dark"] .mobile-bottom-nav {
+        background-color: rgba(15, 23, 42, 0.97) !important;
+    }
+}

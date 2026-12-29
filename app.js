@@ -9174,12 +9174,32 @@ window.getStatusBadgeClass = function (status) {
         setTimeout(sweepAll, 400);
         setTimeout(sweepAll, 1400);
         if (typeof MutationObserver !== 'undefined' && document.body) {
-            const mo = new MutationObserver((muts) => {
-                let touched = false;
-                for (const m of muts) {
-                    if (m.addedNodes && m.addedNodes.length) { touched = true; break; }
+            // PERF: batch added nodes and scan only new subtrees once per frame
+            // (previously re-scanned every input in the whole document on every DOM change)
+            let pending = [];
+            let scheduled = false;
+            const SEL = 'input[type="search"], input[type="text"]';
+            const flush = () => {
+                scheduled = false;
+                const nodes = pending;
+                pending = [];
+                for (const node of nodes) {
+                    if (!node.isConnected) continue;
+                    if (node.matches && node.matches(SEL)) protectEl(node);
+                    if (node.querySelectorAll && node.firstElementChild) node.querySelectorAll(SEL).forEach(protectEl);
                 }
-                if (touched) sweepAll();
+            };
+            const mo = new MutationObserver((muts) => {
+                for (const m of muts) {
+                    const added = m.addedNodes;
+                    for (let i = 0; i < added.length; i++) {
+                        if (added[i].nodeType === 1) pending.push(added[i]);
+                    }
+                }
+                if (pending.length && !scheduled) {
+                    scheduled = true;
+                    requestAnimationFrame(flush);
+                }
             });
             mo.observe(document.body, { childList: true, subtree: true });
         }

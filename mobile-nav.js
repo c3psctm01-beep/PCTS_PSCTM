@@ -494,9 +494,23 @@
     window.initMobileBottomNav = function () {
         // Observe view switches to keep bottom nav active tab in sync
         const mainContent = document.querySelector('.content-area') || document.body;
-        const observer = new MutationObserver(() => {
-            window.syncMobileNavActiveTab();
-            window.syncQuickModulesActiveState();
+        // PERF: only react to view-section class changes, coalesced to one sync per frame
+        // (previously fired on every class toggle in the app, e.g. hover tilt on cards)
+        let syncScheduled = false;
+        const observer = new MutationObserver((mutations) => {
+            if (syncScheduled) return;
+            let relevant = false;
+            for (const m of mutations) {
+                const t = m.target;
+                if (t && t.classList && t.classList.contains('view-section')) { relevant = true; break; }
+            }
+            if (!relevant) return;
+            syncScheduled = true;
+            requestAnimationFrame(() => {
+                syncScheduled = false;
+                window.syncMobileNavActiveTab();
+                window.syncQuickModulesActiveState();
+            });
         });
         observer.observe(mainContent, { attributes: true, subtree: true, attributeFilter: ['class'] });
 

@@ -17,6 +17,16 @@
             if (savedTheme === 'dark') {
                 document.documentElement.setAttribute('data-theme', 'dark');
             }
+            // PERF: auto-enable lite mode (no blur/infinite animations) on low-spec devices.
+            // Override: localStorage pcts_lite = '1' (force on) or '0' (force off)
+            try {
+                var liteFlag = localStorage.getItem('pcts_lite');
+                var mem = navigator.deviceMemory || 8;
+                var cores = navigator.hardwareConcurrency || 8;
+                if (liteFlag === '1' || (liteFlag !== '0' && (mem <= 4 || cores <= 4))) {
+                    document.documentElement.classList.add('pcts-lite');
+                }
+            } catch (e) { }
             if ('serviceWorker' in navigator) {
                 navigator.serviceWorker.getRegistrations().then(function(regs) {
                     regs.forEach(function(r) { r.update(); });
@@ -52,6 +62,8 @@
     <link rel="stylesheet" href="ui-futuristic.css?v=10">
     <!-- PCTS Pro Operational & Executive Features CSS (v8.49) -->
     <link rel="stylesheet" href="pcts-pro-features.css?v=4">
+    <!-- Performance Boost (v8.52): load LAST to override GPU-heavy effects -->
+    <link rel="stylesheet" href="perf-boost.css?v=1">
 </head>
 
 <body>
@@ -5714,7 +5726,7 @@
     <script src="lazy-libs.js?v=6"></script>
 
     <!-- Global Thai B.E. Date Formatter & Date Picker Enhancer (วัน/เดือน/ปี พ.ศ.) -->
-    <script src="thai-date.js?v=1"></script>
+    <script src="thai-date.js?v=2"></script>
     <!-- Field Form Auto-Save Draft Engine (#editorForm & #empwWorkForm) -->
     <script src="draft-autosave.js?v=1"></script>
     <!-- PEA LINE Broadcast & Group Notification Engine (ผจส.กรย.(ก3)) -->
@@ -5744,7 +5756,7 @@
     <script src="psctm-validator.js?v=3"></script>
     <script src="psctm-parser.js?v=5"></script>
     <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
-    <script src="psctm-dashboard.js?v=43"></script>
+    <script src="psctm-dashboard.js?v=44"></script>
     <!-- PCTS Pro Operational & Executive Features Engine (v8.37) -->
     <script src="pcts-pro-features.js?v=4"></script>
     <!-- PCTS Executive PowerPoint (.pptx) Presentation Builder (v8.49) -->
@@ -5753,7 +5765,7 @@
     <script src="pcts-construction-manager.js?v=4"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=66"></script>
+    <script src="app.js?v=67"></script>
     <script src="pdf-report.js?v=10"></script>
     <script src="admin-users.js?v=4"></script>
     <script src="disbursement.js?v=4"></script>
@@ -5761,8 +5773,8 @@
     <script src="work-report.js?v=9"></script>
     <script src="clsd-closing.js?v=15"></script>
     <script src="employee-work.js?v=12"></script>
-    <script src="mobile-nav.js?v=7"></script>
-    <script src="ui-futuristic.js?v=8"></script>
+    <script src="mobile-nav.js?v=8"></script>
+    <script src="ui-futuristic.js?v=9"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {
             window.addEventListener('load', () => {

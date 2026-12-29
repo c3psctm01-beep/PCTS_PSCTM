@@ -375,19 +375,36 @@
     function initThaiDateEnhancer() {
         enhanceAllDateInputs(document);
         if (typeof MutationObserver !== 'undefined' && document.body) {
+            // PERF: batch DOM additions and process once per animation frame
+            let pendingNodes = [];
+            let flushScheduled = false;
+            const flushPending = function () {
+                flushScheduled = false;
+                const nodes = pendingNodes;
+                pendingNodes = [];
+                for (let k = 0; k < nodes.length; k++) {
+                    const node = nodes[k];
+                    if (!node.isConnected) continue;
+                    if (node.matches && node.matches('input[type="date"]')) {
+                        enhanceDateInput(node);
+                    } else if (node.querySelectorAll && node.firstElementChild) {
+                        enhanceAllDateInputs(node);
+                    }
+                }
+            };
             const obs = new MutationObserver(function (mutations) {
                 for (let i = 0; i < mutations.length; i++) {
                     const added = mutations[i].addedNodes;
                     for (let j = 0; j < added.length; j++) {
                         const node = added[j];
-                        if (node && node.nodeType === 1) {
-                            if (node.matches && node.matches('input[type="date"]')) {
-                                enhanceDateInput(node);
-                            } else if (node.querySelectorAll) {
-                                enhanceAllDateInputs(node);
-                            }
+                        if (node && node.nodeType === 1 && !(node.classList && node.classList.contains('thai-date-wrap'))) {
+                            pendingNodes.push(node);
                         }
                     }
+                }
+                if (pendingNodes.length && !flushScheduled) {
+                    flushScheduled = true;
+                    requestAnimationFrame(flushPending);
                 }
             });
             obs.observe(document.body, { childList: true, subtree: true });

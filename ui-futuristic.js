@@ -168,9 +168,15 @@
             if (mainEl && mainEl.scrollTop > 0) mainEl.scrollTo({ top: 0, behavior: 'smooth' });
         });
 
-        window.addEventListener('scroll', updateScrollUI, { passive: true });
+        // PERF: throttle scroll work (layout reads) to one run per animation frame
+        let scrollRaf = null;
+        const onScroll = () => {
+            if (scrollRaf) return;
+            scrollRaf = requestAnimationFrame(() => { scrollRaf = null; updateScrollUI(); });
+        };
+        window.addEventListener('scroll', onScroll, { passive: true });
         const mainScrollEl = document.querySelector('.main-content');
-        if (mainScrollEl) mainScrollEl.addEventListener('scroll', updateScrollUI, { passive: true });
+        if (mainScrollEl) mainScrollEl.addEventListener('scroll', onScroll, { passive: true });
         updateScrollUI();
     }
 

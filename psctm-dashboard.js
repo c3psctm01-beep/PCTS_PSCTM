@@ -6982,7 +6982,8 @@
     };
 
     if (window.location.protocol.startsWith('http')) {
-      setInterval(() => checkUpdate(false), 10000);
+      // PERF: skip background polling while the tab is hidden (visibilitychange triggers a check on return)
+      setInterval(() => { if (document.visibilityState !== 'hidden') checkUpdate(false); }, 10000);
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') checkUpdate(false);
       });
