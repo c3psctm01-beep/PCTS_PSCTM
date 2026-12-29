@@ -2784,13 +2784,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         // ค่าเริ่มต้นของตำแหน่งตาม Role หากยังไม่มีการระบุ
         if (!position) {
             position = (currentRole === 'admin')
-                ? 'วิศวกร (Admin ผจส. กกส. ฝวบ. กฟก.3)'
+                ? 'วิศวกร (Admin ผจส.กรย.ฝวบ.กฟก.3)'
                 : (currentRole === 'editor' ? 'วิศวกรควบคุมงาน (Editor)' : 'ผู้ตรวจงาน กฟภ.');
         }
 
         // กรณีไม่มีการล็อกอินใด ๆ และไม่มีชื่อ (Viewer ทั่วไป)
         if (!name) {
-            name = (currentRole === 'admin') ? 'Admin ผจส. กกส. ฝวบ. กฟก.3' : (currentRole === 'editor' ? 'วิศวกรควบคุมงาน' : 'ผู้ตรวจงาน กฟภ.');
+            name = (currentRole === 'admin') ? 'Admin ผจส.กรย.ฝวบ.กฟก.3' : (currentRole === 'editor' ? 'วิศวกรควบคุมงาน' : 'ผู้ตรวจงาน กฟภ.');
         }
 
         return {

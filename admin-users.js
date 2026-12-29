@@ -528,7 +528,7 @@
                 position = parts[1].replace(')', '').trim();
             }
             if (!position) {
-                position = (role === 'admin') ? 'วิศวกร (Admin ผจส. กกส. ฝวบ. กฟก.3)' : (role === 'editor' ? 'วิศวกรควบคุมงาน (Editor)' : 'ผู้เข้าชม');
+                position = (role === 'admin') ? 'วิศวกร (Admin ผจส.กรย.ฝวบ.กฟก.3)' : (role === 'editor' ? 'วิศวกรควบคุมงาน (Editor)' : 'ผู้เข้าชม');
             }
 
             const payload = {

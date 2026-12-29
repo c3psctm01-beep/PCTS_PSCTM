@@ -1,0 +1,307 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- PEA Royal Aurora Background Gradient -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4A1259"/>
+      <stop offset="42%" stop-color="#742C81"/>
+      <stop offset="78%" stop-color="#43167F"/>
+      <stop offset="100%" stop-color="#190A30"/>
+    </linearGradient>
+
+    <!-- Top-Right Golden Energy Ambient Glow -->
+    <radialGradient id="goldAurora" cx="84%" cy="16%" r="62%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.40"/>
+      <stop offset="48%" stop-color="#C026D3" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#742C81" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Bottom-Left Violet Telemetry Glow -->
+    <radialGradient id="violetAurora" cx="16%" cy="88%" r="58%">
+      <stop offset="0%" stop-color="#A855F7" stop-opacity="0.36"/>
+      <stop offset="60%" stop-color="#6D28D9" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#190A30" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Top Gloss Highlight -->
+    <linearGradient id="topGloss" x1="50%" y1="0%" x2="50%" y2="55%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.19"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Specular Glass Rim -->
+    <linearGradient id="rimGrad" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.68"/>
+      <stop offset="35%" stop-color="#FDE68A" stop-opacity="0.46"/>
+      <stop offset="70%" stop-color="#C084FC" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+    </linearGradient>
+
+    <!-- Progress Tracking Ring Gradient: Lavender -> PEA Gold -> Emerald -->
+    <linearGradient id="arcGrad" gradientUnits="userSpaceOnUse" x1="115" y1="365" x2="405" y2="365">
+      <stop offset="0%" stop-color="#C084FC"/>
+      <stop offset="45%" stop-color="#FBBF24"/>
+      <stop offset="78%" stop-color="#FDE047"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+
+    <!-- 3D Cylindrical Pre-stressed Spun Concrete Pole Shading (horizontal cylinder shading!) -->
+    <linearGradient id="concretePole" gradientUnits="userSpaceOnUse" x1="234" y1="0" x2="278" y2="0">
+      <stop offset="0%" stop-color="#E2E8F0"/>
+      <stop offset="28%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#F1F5F9"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
+    </linearGradient>
+
+    <!-- Concrete Foundation Base Plinth Shading -->
+    <linearGradient id="concreteBase" gradientUnits="userSpaceOnUse" x1="200" y1="368" x2="312" y2="396">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#E2E8F0"/>
+      <stop offset="100%" stop-color="#94A3B8"/>
+    </linearGradient>
+
+    <!-- Galvanized Steel Clamp Band -->
+    <linearGradient id="clampSteel" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#CBD5E1"/>
+      <stop offset="35%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#94A3B8"/>
+    </linearGradient>
+
+    <!-- 115 kV Insulator Arm Gradient -->
+    <linearGradient id="armMetal" gradientUnits="userSpaceOnUse" x1="140" y1="140" x2="372" y2="260">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="50%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E2E8F0"/>
+    </linearGradient>
+
+    <!-- High-Voltage Golden Bolt Gradient -->
+    <linearGradient id="boltGold" gradientUnits="userSpaceOnUse" x1="256" y1="240" x2="256" y2="368">
+      <stop offset="0%" stop-color="#FEF9C3"/>
+      <stop offset="32%" stop-color="#FDE047"/>
+      <stop offset="72%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+
+    <!-- Emerald Completion Badge -->
+    <linearGradient id="emeraldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="55%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+
+    <clipPath id="tileClip">
+      <rect x="12" y="12" width="488" height="488" rx="112" ry="112"/>
+    </clipPath>
+
+    <filter id="tileShadow" x="-6%" y="-6%" width="112%" height="114%">
+      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#140524" flood-opacity="0.34"/>
+    </filter>
+
+    <filter id="emblemShadow" x="-18%" y="-18%" width="136%" height="140%">
+      <feDropShadow dx="0" dy="7" stdDeviation="8" flood-color="#120422" flood-opacity="0.46"/>
+    </filter>
+
+    <filter id="boltGlow" x="-35%" y="-35%" width="170%" height="170%">
+      <feDropShadow dx="0" dy="4" stdDeviation="7" flood-color="#F59E0B" flood-opacity="0.58"/>
+    </filter>
+  </defs>
+
+  <!-- Base Tile -->
+  <g filter="url(#tileShadow)">
+    <rect x="12" y="12" width="488" height="488" rx="112" ry="112" fill="url(#bgGrad)"/>
+  </g>
+
+  <!-- Clipped Interior Layers -->
+  <g clip-path="url(#tileClip)">
+    <rect x="0" y="0" width="512" height="512" fill="url(#goldAurora)"/>
+    <rect x="0" y="0" width="512" height="512" fill="url(#violetAurora)"/>
+
+    <!-- Subtle Smart-Grid Engineering Blueprint Mesh -->
+    <g stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="1.5" fill="none">
+      <circle cx="256" cy="256" r="224"/>
+      <circle cx="256" cy="256" r="134" stroke-dasharray="6 8"/>
+      <line x1="256" y1="0" x2="256" y2="512"/>
+      <line x1="0" y1="256" x2="512" y2="256"/>
+    </g>
+
+    <!-- Soft Top Specular Sheen -->
+    <ellipse cx="256" cy="46" rx="250" ry="122" fill="url(#topGloss)"/>
+
+    <!-- Scaled Central Emblem Group -->
+    <g transform="translate(256, 256) scale(0.98) translate(-256, -256)">
+
+      <!-- 1. Outer Construction Progress Gauge Track & Active Arc -->
+      <circle cx="256" cy="256" r="178" fill="none"
+              stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="17"/>
+
+      <path d="M 115.73 365.59 A 178 178 0 1 1 396.27 365.59" fill="none"
+            stroke="url(#arcGrad)" stroke-width="17.5"
+            stroke-linecap="round"
+            filter="url(#emblemShadow)"/>
+
+      <!-- Gauge Start Node Dot -->
+      <circle cx="115.73" cy="365.59" r="5" fill="#F3E8FF"/>
+
+      <!-- Calibration Tick Marks -->
+      <g stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="3" stroke-linecap="round">
+        <line x1="256" y1="54" x2="256" y2="63"/>
+        <line x1="458" y1="256" x2="449" y2="256"/>
+        <line x1="54" y1="256" x2="63" y2="256"/>
+        <line x1="113" y1="113" x2="120" y2="120"/>
+        <line x1="399" y1="113" x2="392" y2="120"/>
+      </g>
+
+      <!-- Sweeping 115 kV Overhead Power Conductors (3-Phase Catenary Curves Left & Right) -->
+      <g stroke="#FDE68A" stroke-opacity="0.55" stroke-width="3.4" fill="none" stroke-linecap="round">
+        <!-- Tier 1 Conductors -->
+        <path d="M 102 152 Q 130 167 158 143"/>
+        <path d="M 354 143 Q 382 167 410 152"/>
+        <!-- Tier 2 Conductors -->
+        <path d="M 88 205 Q 116 220 144 195"/>
+        <path d="M 368 195 Q 396 220 424 205"/>
+        <!-- Tier 3 Conductors -->
+        <path d="M 96 258 Q 125 273 154 247"/>
+        <path d="M 358 247 Q 387 273 416 258"/>
+      </g>
+
+      <!-- 2. Authentic PEA 115 kV Spun Concrete Pole (เสาคอนกรีตอัดแรง 22 ม. กฟภ.) -->
+      <g filter="url(#emblemShadow)">
+        <!-- Overhead Ground Wire (OHGW) Top Bayonet Finial -->
+        <line x1="256" y1="100" x2="256" y2="118" stroke="#E2E8F0" stroke-width="6.5" stroke-linecap="round"/>
+        <circle cx="256" cy="99" r="4.2" fill="#FDE047"/>
+
+        <!-- Solid Tapered Spun Concrete Pole Shaft (22px top -> 40px base) -->
+        <path d="M 245 116
+                 Q 256 112 267 116
+                 L 276 378
+                 L 236 378 Z"
+              fill="url(#concretePole)"/>
+
+        <!-- Subtle Spun-Concrete Section Joint Rings & Specular Edge Highlight -->
+        <line x1="248.5" y1="120" x2="242.5" y2="374"
+              stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="2.5" stroke-linecap="round"/>
+        <line x1="242" y1="298" x2="270" y2="298" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="2"/>
+        <line x1="239" y1="342" x2="273" y2="342" stroke="#94A3B8" stroke-opacity="0.45" stroke-width="2"/>
+
+        <!-- 3 Tiers of 115 kV Horizontal Line-Post Insulators + Steel Clamps -->
+        
+        <!-- Diagonal Steel Under-Braces -->
+        <line x1="243.9" y1="169.0" x2="198.8" y2="146.4"
+              stroke="#CBD5E1" stroke-width="5.5" stroke-linecap="round"/>
+        <line x1="268.1" y1="169.0" x2="313.2" y2="146.4"
+              stroke="#CBD5E1" stroke-width="5.5" stroke-linecap="round"/>
+
+        <!-- Horizontal/Cantilevered 115 kV Line-Post Insulator Arms -->
+        <line x1="242.9" y1="150.0" x2="158.0" y2="143.0"
+              stroke="url(#armMetal)" stroke-width="10.5" stroke-linecap="round"/>
+        <line x1="269.1" y1="150.0" x2="354.0" y2="143.0"
+              stroke="url(#armMetal)" stroke-width="10.5" stroke-linecap="round"/>
+
+        <!-- 115 kV Polymer/Porcelain Insulator Shed Discs -->
+        <line x1="195.4" y1="137.6" x2="195.4" y2="154.6" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="316.6" y1="137.6" x2="316.6" y2="154.6" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="181.8" y1="136.5" x2="181.8" y2="153.5" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="330.2" y1="136.5" x2="330.2" y2="153.5" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="168.2" y1="135.3" x2="168.2" y2="152.3" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="343.8" y1="135.3" x2="343.8" y2="152.3" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+
+        <!-- Galvanized Steel Pole Clamp Band -->
+        <rect x="239.4" y="143.5" width="33.2" height="13" rx="4.5"
+              fill="url(#clampSteel)" stroke="#94A3B8" stroke-width="1.2"/>
+
+        <!-- Golden 115 kV Conductor Clamp & Live Terminal -->
+        <circle cx="158.0" cy="143.0" r="6.2" fill="#FDE047" stroke="#F59E0B" stroke-width="2"/>
+        <circle cx="354.0" cy="143.0" r="6.2" fill="#FDE047" stroke="#F59E0B" stroke-width="2"/>
+    
+        
+        <!-- Diagonal Steel Under-Braces -->
+        <line x1="242.2" y1="221.0" x2="190.7" y2="198.4"
+              stroke="#CBD5E1" stroke-width="5.5" stroke-linecap="round"/>
+        <line x1="269.8" y1="221.0" x2="321.3" y2="198.4"
+              stroke="#CBD5E1" stroke-width="5.5" stroke-linecap="round"/>
+
+        <!-- Horizontal/Cantilevered 115 kV Line-Post Insulator Arms -->
+        <line x1="241.2" y1="202.0" x2="144.0" y2="195.0"
+              stroke="url(#armMetal)" stroke-width="10.5" stroke-linecap="round"/>
+        <line x1="270.8" y1="202.0" x2="368.0" y2="195.0"
+              stroke="url(#armMetal)" stroke-width="10.5" stroke-linecap="round"/>
+
+        <!-- 115 kV Polymer/Porcelain Insulator Shed Discs -->
+        <line x1="186.8" y1="189.6" x2="186.8" y2="206.6" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="325.2" y1="189.6" x2="325.2" y2="206.6" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="171.2" y1="188.5" x2="171.2" y2="205.5" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="340.8" y1="188.5" x2="340.8" y2="205.5" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="155.7" y1="187.3" x2="155.7" y2="204.3" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="356.3" y1="187.3" x2="356.3" y2="204.3" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+
+        <!-- Galvanized Steel Pole Clamp Band -->
+        <rect x="237.7" y="195.5" width="36.5" height="13" rx="4.5"
+              fill="url(#clampSteel)" stroke="#94A3B8" stroke-width="1.2"/>
+
+        <!-- Golden 115 kV Conductor Clamp & Live Terminal -->
+        <circle cx="144.0" cy="195.0" r="6.2" fill="#FDE047" stroke="#F59E0B" stroke-width="2"/>
+        <circle cx="368.0" cy="195.0" r="6.2" fill="#FDE047" stroke="#F59E0B" stroke-width="2"/>
+    
+        
+        <!-- Diagonal Steel Under-Braces -->
+        <line x1="240.6" y1="273.0" x2="195.1" y2="250.4"
+              stroke="#CBD5E1" stroke-width="5.5" stroke-linecap="round"/>
+        <line x1="271.4" y1="273.0" x2="316.9" y2="250.4"
+              stroke="#CBD5E1" stroke-width="5.5" stroke-linecap="round"/>
+
+        <!-- Horizontal/Cantilevered 115 kV Line-Post Insulator Arms -->
+        <line x1="239.6" y1="254.0" x2="154.0" y2="247.0"
+              stroke="url(#armMetal)" stroke-width="10.5" stroke-linecap="round"/>
+        <line x1="272.4" y1="254.0" x2="358.0" y2="247.0"
+              stroke="url(#armMetal)" stroke-width="10.5" stroke-linecap="round"/>
+
+        <!-- 115 kV Polymer/Porcelain Insulator Shed Discs -->
+        <line x1="191.7" y1="241.6" x2="191.7" y2="258.6" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="320.3" y1="241.6" x2="320.3" y2="258.6" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="178.0" y1="240.5" x2="178.0" y2="257.5" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="334.0" y1="240.5" x2="334.0" y2="257.5" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="164.3" y1="239.3" x2="164.3" y2="256.3" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+        <line x1="347.7" y1="239.3" x2="347.7" y2="256.3" stroke="#F8FAFC" stroke-width="5.2" stroke-linecap="round"/>
+
+        <!-- Galvanized Steel Pole Clamp Band -->
+        <rect x="236.1" y="247.5" width="39.9" height="13" rx="4.5"
+              fill="url(#clampSteel)" stroke="#94A3B8" stroke-width="1.2"/>
+
+        <!-- Golden 115 kV Conductor Clamp & Live Terminal -->
+        <circle cx="154.0" cy="247.0" r="6.2" fill="#FDE047" stroke="#F59E0B" stroke-width="2"/>
+        <circle cx="358.0" cy="247.0" r="6.2" fill="#FDE047" stroke="#F59E0B" stroke-width="2"/>
+    
+
+        <!-- Reinforced Concrete Foundation Collar & Plinth Footing -->
+        <rect x="222" y="368" width="68" height="14" rx="5" fill="url(#concreteBase)"/>
+        <rect x="198" y="380" width="116" height="15" rx="7" fill="url(#concreteBase)"/>
+      </g>
+
+      <!-- 3. Foreground PEA Golden Electric Bolt Badge on Lower Pole Shaft -->
+      <path d="M 267 234 L 222 302 L 253 302 L 242 358 L 295 286 L 262 286 Z"
+            fill="none" stroke="#2D0C4E" stroke-width="14" stroke-linejoin="round"/>
+      <g filter="url(#boltGlow)">
+        <path d="M 267 234 L 222 302 L 253 302 L 242 358 L 295 286 L 262 286 Z"
+              fill="url(#boltGold)"
+              stroke="#FEFCE8" stroke-width="3" stroke-linejoin="round"/>
+      </g>
+
+      <!-- 4. Project Completion & SAP CLSD Verification Check Badge -->
+      <g filter="url(#emblemShadow)" transform="translate(396.27, 365.59)">
+        <circle cx="0" cy="0" r="44" fill="#260944"/>
+        <circle cx="0" cy="0" r="37.5" fill="url(#emeraldGrad)" stroke="#FFFFFF" stroke-width="4.5"/>
+        <path d="M -15 1 L -4 12.5 L 17.5 -11.5"
+              fill="none" stroke="#FFFFFF" stroke-width="9.5"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+
+    </g>
+  </g>
+
+  <!-- Specular Rim Overlay -->
+  
+        <rect x="13.5" y="13.5" width="485" height="485" rx="110.5" ry="110.5"
+              fill="none" stroke="url(#rimGrad)" stroke-width="3"/>
+        <rect x="16" y="16" width="480" height="480" rx="108" ry="108"
+              fill="none" stroke="#000000" stroke-opacity="0.22" stroke-width="1.5"/>
+        
+</svg>
