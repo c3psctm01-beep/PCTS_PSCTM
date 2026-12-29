@@ -115,7 +115,48 @@ window.CLSDClosing = (function () {
     return role === 'admin' || role === 'editor';
   }
 
-  function updateUploadRoleUI() {
+  function isClsdViewActive() {
+    const sec = el('clsd-closing-view');
+    return !!(sec && sec.classList.contains('active'));
+  }
+
+  let clsdPendingUiRender = false;
+  let lastDispatchedClsdSig = '';
+
+  function buildClsdSummarySig() {
+    if (!Array.isArray(allProjects) || !allProjects.length) return `0|${selectedClsdYear}`;
+    let parts = `${allProjects.length}|${selectedClsdYear}`;
+    for (let i = 0; i < allProjects.length; i++) {
+      const p = allProjects[i];
+      if (!p) continue;
+      const st = p.custom_status || p.closing_status || '';
+      const def = p.budget_summary?.is_deficit ? '1' : '0';
+      const ret = p.materials_summary?.need_return_count || 0;
+      parts += `;${p.id}:${p.wbs || ''}:${st}:${def}:${ret}:${p.target_month || ''}`;
+    }
+    return parts;
+  }
+
+  function updateClsdBadgesAndDispatch() {
+    const sidebarBadge = el('badgeClsdCount');
+    if (sidebarBadge) sidebarBadge.textContent = allProjects.length;
+    const quickBadge = el('quickModBadgeClsd');
+    if (quickBadge) quickBadge.textContent = allProjects.length;
+
+    const sig = buildClsdSummarySig();
+    if (sig !== lastDispatchedClsdSig) {
+      lastDispatchedClsdSig = sig;
+      let c5 = 0;
+      for (let i = 0; i < allProjects.length; i++) {
+        if (allProjects[i] && getProjectStatusInfo(allProjects[i]).key === 'STATUS_5') c5++;
+      }
+      try {
+        window.dispatchEvent(new CustomEvent('clsd-projects-updated', { detail: { total: allProjects.length, closedCount: c5, year: selectedClsdYear } }));
+      } catch (_) { }
+    }
+  }
+
+  function updateUploadRoleUI(shouldRender = true) {
     const allowed = canUploadClsd();
     document.querySelectorAll('#clsd-closing-view .clsd-upload-only').forEach(btn => {
       btn.style.display = allowed ? '' : 'none';
@@ -124,15 +165,25 @@ window.CLSDClosing = (function () {
       el('clsdUploadModal')?.classList.remove('show');
       el('clsdUpdateZpsr018Modal')?.classList.remove('show');
     }
-    if (initialized) {
+    if (initialized && shouldRender && isClsdViewActive()) {
       renderProjectsCardsAndDirectory();
     }
   }
   window.clsdUpdateUploadRole = updateUploadRoleUI;
 
+  const CLSD_MONEY_FMT = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const CLSD_COMPACT_FMT = new Intl.NumberFormat('th-TH', { notation: 'compact', compactDisplay: 'short' });
+  let clsdDetailUiDirty = true;
+
+  function isClsdProjectsHubTabActive() {
+    const hub = el('clsd-tab-projects');
+    return !!(hub && hub.classList.contains('active'));
+  }
+
   function formatMoney(amount) {
-    if (isNaN(amount) || amount === null || amount === undefined) return '0.00';
-    return Number(amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const num = Number(amount);
+    if (!Number.isFinite(num)) return '0.00';
+    return CLSD_MONEY_FMT.format(num);
   }
 
   function escapeHtml(str) {
@@ -558,9 +609,15 @@ window.CLSDClosing = (function () {
         const deletedInit = getDeletedIds();
         if (Array.isArray(syncParsed) && syncParsed.length > 0) {
           allProjects = syncParsed.filter(p => p && !deletedInit.includes(p.id));
-          populateProjectSelect();
-          if (!currentProject && allProjects.length > 0) setCurrentProject(allProjects[0]);
-          renderProjectsCardsAndDirectory();
+          updateClsdBadgesAndDispatch();
+          if (isClsdViewActive()) {
+            populateProjectSelect();
+            if (!currentProject && allProjects.length > 0) setCurrentProject(allProjects[0]);
+            renderProjectsCardsAndDirectory();
+          } else {
+            if (!currentProject && allProjects.length > 0) currentProject = allProjects[0];
+            clsdPendingUiRender = true;
+          }
         }
       } catch (_) { }
     }
@@ -572,9 +629,15 @@ window.CLSDClosing = (function () {
       subscribeToClsdRealtime();
       allProjects = sbRes.projects;
       await saveProjectsToCache(allProjects);
-      populateProjectSelect();
-      if (!currentProject && allProjects.length > 0) setCurrentProject(allProjects[0]);
-      renderProjectsCardsAndDirectory();
+      updateClsdBadgesAndDispatch();
+      if (isClsdViewActive()) {
+        populateProjectSelect();
+        if (!currentProject && allProjects.length > 0) setCurrentProject(allProjects[0]);
+        renderProjectsCardsAndDirectory();
+      } else {
+        if (!currentProject && allProjects.length > 0) currentProject = allProjects[0];
+        clsdPendingUiRender = true;
+      }
       return;
     }
 
@@ -612,10 +675,16 @@ window.CLSDClosing = (function () {
 
     updateCloudSyncBadge(sbRes.status === 'table_missing' ? 'table_missing' : (sbRes.success ? 'connected' : 'offline'));
     await saveProjectsToCache(allProjects);
-    populateProjectSelect();
-    if (allProjects.length > 0) setCurrentProject(allProjects[0]);
-    else renderEmptyProjectState();
-    renderProjectsCardsAndDirectory();
+    updateClsdBadgesAndDispatch();
+    if (isClsdViewActive()) {
+      populateProjectSelect();
+      if (allProjects.length > 0) setCurrentProject(allProjects[0]);
+      else renderEmptyProjectState();
+      renderProjectsCardsAndDirectory();
+    } else {
+      if (allProjects.length > 0) currentProject = allProjects[0];
+      clsdPendingUiRender = true;
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -1328,8 +1397,12 @@ window.CLSDClosing = (function () {
     }
     if (tabId === 'clsd-tab-projects') {
       renderProjectsCardsAndDirectory();
-    } else if (tabId === 'clsd-tab-overview' && budgetChart) {
-      setTimeout(() => { try { budgetChart.resize(); } catch (_) { } }, 60);
+    } else {
+      if (clsdDetailUiDirty && currentProject) {
+        renderProjectUI();
+      } else if (tabId === 'clsd-tab-overview' && budgetChart) {
+        setTimeout(() => { try { budgetChart.resize(); } catch (_) { } }, 60);
+      }
     }
   }
 
@@ -1389,9 +1462,12 @@ window.CLSDClosing = (function () {
 
   function setCurrentProject(project) {
     currentProject = project;
+    clsdDetailUiDirty = true;
     const sel = el('clsdProjectSelect');
     if (sel && project) sel.value = project.id;
-    renderProjectUI();
+    if (!isClsdProjectsHubTabActive()) {
+      renderProjectUI();
+    }
   }
 
   function renderEmptyProjectState() {
@@ -1520,9 +1596,8 @@ window.CLSDClosing = (function () {
     if (el('clsdCountStatus5')) el('clsdCountStatus5').textContent = c5;
     if (el('clsdCountStatusReady')) el('clsdCountStatusReady').textContent = cReady;
 
-    try {
-      window.dispatchEvent(new CustomEvent('clsd-projects-updated', { detail: { total: allProjects.length, closedCount: c5, year: selectedClsdYear } }));
-    } catch (_) { }
+    // PERF: only emit clsd-projects-updated when underlying CLSD data signature actually changed
+    updateClsdBadgesAndDispatch();
 
     let filtered = yearScopedProjects.filter(p => {
       const k = getProjectStatusInfo(p).key;
@@ -1580,6 +1655,7 @@ window.CLSDClosing = (function () {
              </div>`;
         }
       } else {
+        const cardsFrag = document.createDocumentFragment();
         filtered.forEach(p => {
           const sInfo = getProjectStatusInfo(p);
           const isDef = p.budget_summary && p.budget_summary.is_deficit;
@@ -1658,7 +1734,7 @@ window.CLSDClosing = (function () {
               </button>
             </div>
           `;
-          cardsContainer.appendChild(card);
+          cardsFrag.appendChild(card);
         });
 
         if (allowUpload) {
@@ -1672,8 +1748,9 @@ window.CLSDClosing = (function () {
               <p>อัปโหลดรายงาน SAP ZPSR018 (.pdf)</p>
             </div>
           `;
-          cardsContainer.appendChild(addCard);
+          cardsFrag.appendChild(addCard);
         }
+        cardsContainer.appendChild(cardsFrag);
       }
     }
 
@@ -1682,6 +1759,7 @@ window.CLSDClosing = (function () {
       if (filtered.length === 0) {
         tbody.innerHTML = '<tr><td colspan="8" class="text-center">ไม่พบข้อมูลโครงการที่ตรงกับเงื่อนไขการค้นหา</td></tr>';
       } else {
+        const rowsFrag = document.createDocumentFragment();
         filtered.forEach(p => {
           const sInfo = getProjectStatusInfo(p);
           const isDef = p.budget_summary && p.budget_summary.is_deficit;
@@ -1710,8 +1788,9 @@ window.CLSDClosing = (function () {
               </div>
             </td>
           `;
-          tbody.appendChild(tr);
+          rowsFrag.appendChild(tr);
         });
+        tbody.appendChild(rowsFrag);
       }
     }
   }
@@ -1721,6 +1800,7 @@ window.CLSDClosing = (function () {
   // --------------------------------------------------------------------------
   function renderProjectUI() {
     if (!currentProject) return;
+    clsdDetailUiDirty = false;
     const p = currentProject;
     const b = p.budget_summary || {};
     const m = p.materials_summary || {};
@@ -1905,7 +1985,7 @@ window.CLSDClosing = (function () {
         scales: {
           x: {
             ticks: {
-              callback: (v) => new Intl.NumberFormat('th-TH', { notation: 'compact', compactDisplay: 'short' }).format(v)
+              callback: (v) => CLSD_COMPACT_FMT.format(v)
             }
           }
         },
@@ -3049,8 +3129,12 @@ ${lines || '    - ไม่มีรายการโอนงบประม�
       if (p) setCurrentProject(p);
     });
 
-    // Search & status filters
-    el('clsdHubSearchInput')?.addEventListener('input', renderProjectsCardsAndDirectory);
+    // Search & status filters (PERF: rAF-coalesced input filtering)
+    let clsdHubSearchRaf = null;
+    el('clsdHubSearchInput')?.addEventListener('input', () => {
+      if (clsdHubSearchRaf) cancelAnimationFrame(clsdHubSearchRaf);
+      clsdHubSearchRaf = requestAnimationFrame(() => { clsdHubSearchRaf = null; renderProjectsCardsAndDirectory(); });
+    });
     el('clsdHubStatusFilter')?.addEventListener('change', (e) => setStatusFilter(e.target.value));
 
     // Network filter buttons
@@ -3063,9 +3147,13 @@ ${lines || '    - ไม่มีรายการโอนงบประม�
       });
     });
 
-    // Materials search & filter
+    // Materials search & filter (PERF: rAF-coalesced input filtering)
     el('clsdMaterialFilterSelect')?.addEventListener('change', renderAllMaterialsTable);
-    el('clsdMaterialSearchInput')?.addEventListener('input', renderAllMaterialsTable);
+    let clsdMatSearchRaf = null;
+    el('clsdMaterialSearchInput')?.addEventListener('input', () => {
+      if (clsdMatSearchRaf) cancelAnimationFrame(clsdMatSearchRaf);
+      clsdMatSearchRaf = requestAnimationFrame(() => { clsdMatSearchRaf = null; renderAllMaterialsTable(); });
+    });
 
     // Dropzone for new PDF upload
     const dz = el('clsdPdfDropzone');
@@ -3100,13 +3188,21 @@ ${lines || '    - ไม่มีรายการโอนงบประม�
       });
     });
 
-    updateUploadRoleUI();
+    updateUploadRoleUI(false);
     loadProjectsData();
   }
 
   function onActivate() {
     init();
-    updateUploadRoleUI();
+    updateUploadRoleUI(false);
+    if (clsdPendingUiRender) {
+      clsdPendingUiRender = false;
+      populateProjectSelect();
+      if (!currentProject && allProjects.length > 0) currentProject = allProjects[0];
+      clsdDetailUiDirty = true;
+      if (currentProject && !isClsdProjectsHubTabActive()) renderProjectUI();
+      else if (allProjects.length === 0) renderEmptyProjectState();
+    }
     renderProjectsCardsAndDirectory();
     if (budgetChart) {
       setTimeout(() => { try { budgetChart.resize(); } catch (_) { } }, 80);
@@ -3176,34 +3272,42 @@ ${lines || '    - ไม่มีรายการโอนงบประม�
     syncAllToCloud,
     reload: loadProjectsData,
     getSummary: () => window.CLSDClosing.getProjectsSummary(),
-    getProjectsSummary: () => {
-      const list = Array.isArray(allProjects) ? allProjects : [];
-      const mapped = list.map(p => {
-        const info = getProjectStatusInfo(p);
-        return {
-          id: p.id,
-          wbs: p.wbs || p.id || '',
-          name: p.name || '',
-          officer: p.officer || '',
-          targetMonth: p.target_month || '',
-          yearBe: extractClsdProjectYear(p),
-          statusKey: info.key,
-          statusLabel: info.label,
-          shortLabel: info.shortLabel || info.label,
-          color: info.color || '#7c3aed',
-          isClosed: info.key === 'STATUS_5',
-          isDeficit: !!(p.budget_summary && p.budget_summary.is_deficit),
-          needReturnCount: p.materials_summary ? (p.materials_summary.need_return_count || 0) : 0
+    getProjectsSummary: (() => {
+      let cachedSig = '';
+      let cachedRes = null;
+      return () => {
+        const sig = buildClsdSummarySig();
+        if (cachedRes && cachedSig === sig) return cachedRes;
+        const list = Array.isArray(allProjects) ? allProjects : [];
+        const mapped = list.map(p => {
+          const info = getProjectStatusInfo(p);
+          return {
+            id: p.id,
+            wbs: p.wbs || p.id || '',
+            name: p.name || '',
+            officer: p.officer || '',
+            targetMonth: p.target_month || '',
+            yearBe: extractClsdProjectYear(p),
+            statusKey: info.key,
+            statusLabel: info.label,
+            shortLabel: info.shortLabel || info.label,
+            color: info.color || '#7c3aed',
+            isClosed: info.key === 'STATUS_5',
+            isDeficit: !!(p.budget_summary && p.budget_summary.is_deficit),
+            needReturnCount: p.materials_summary ? (p.materials_summary.need_return_count || 0) : 0
+          };
+        });
+        const closedCount = mapped.filter(x => x.isClosed).length;
+        cachedSig = sig;
+        cachedRes = {
+          total: mapped.length,
+          closedCount,
+          pendingCount: Math.max(0, mapped.length - closedCount),
+          projects: mapped
         };
-      });
-      const closedCount = mapped.filter(x => x.isClosed).length;
-      return {
-        total: mapped.length,
-        closedCount,
-        pendingCount: Math.max(0, mapped.length - closedCount),
-        projects: mapped
+        return cachedRes;
       };
-    },
+    })(),
     openProjectFromDashboard: (projectId) => {
       if (typeof window.switchToViewSection === 'function') {
         window.switchToViewSection('clsd-closing-view');

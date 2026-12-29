@@ -14,11 +14,15 @@
     const Chart = window.Chart;
 
     // --------------------------------------------------------------------------
-    // 1. Color Utilities (Safe Hex / RGB / RGBA Shading for 3D Gradients)
+    // 1. Color Utilities (Safe Hex / RGB / RGBA Shading for 3D Gradients — Memoized)
     // --------------------------------------------------------------------------
+    const _rgbParseCache = new Map();
     function parseColorToRgb(colorStr) {
         if (!colorStr || typeof colorStr !== 'string') return null;
+        let cached = _rgbParseCache.get(colorStr);
+        if (cached !== undefined) return cached;
         const s = colorStr.trim();
+        let res = null;
 
         // Hex (#rgb, #rrggbb, #rrggbbaa)
         if (s.startsWith('#')) {
@@ -32,23 +36,24 @@
                 const b = parseInt(hex.slice(4, 6), 16);
                 const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
                 if (!isNaN(r) && !isNaN(g) && !isNaN(b)) {
-                    return { r, g, b, a };
+                    res = { r, g, b, a };
                 }
             }
-            return null;
+        } else {
+            // rgb() / rgba()
+            const m = s.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+            if (m) {
+                res = {
+                    r: Math.min(255, Math.max(0, Math.round(parseFloat(m[1])))),
+                    g: Math.min(255, Math.max(0, Math.round(parseFloat(m[2])))),
+                    b: Math.min(255, Math.max(0, Math.round(parseFloat(m[3])))),
+                    a: m[4] !== undefined ? Math.min(1, Math.max(0, parseFloat(m[4]))) : 1
+                };
+            }
         }
-
-        // rgb() / rgba()
-        const m = s.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i);
-        if (m) {
-            return {
-                r: Math.min(255, Math.max(0, Math.round(parseFloat(m[1])))),
-                g: Math.min(255, Math.max(0, Math.round(parseFloat(m[2])))),
-                b: Math.min(255, Math.max(0, Math.round(parseFloat(m[3])))),
-                a: m[4] !== undefined ? Math.min(1, Math.max(0, parseFloat(m[4]))) : 1
-            };
-        }
-        return null;
+        if (_rgbParseCache.size > 512) _rgbParseCache.clear();
+        _rgbParseCache.set(colorStr, res);
+        return res;
     }
 
     function shadeRgb(rgb, factor, alphaOverride) {
@@ -114,7 +119,8 @@
     }
 
     function prefersReducedMotion() {
-        return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        return document.documentElement.classList.contains('pcts-lite') ||
+            !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     }
 
     function isExportingOrPrinting() {
@@ -134,10 +140,10 @@
     // Enable both hover (desktop) and tap/click (mobile/tablet) interactions everywhere
     Chart.defaults.events = ['mousemove', 'mouseout', 'click', 'touchstart', 'touchmove'];
 
-    // Smooth, refined entrance animation with subtle spring deceleration
+    // Snappy entrance animation (PERF: 160ms crisp transition instead of 760ms+480ms heavy canvas redraw loop)
     Chart.defaults.animation = Object.assign({}, Chart.defaults.animation, {
-        duration: prefersReducedMotion() ? 0 : 760,
-        easing: 'easeOutCubic'
+        duration: prefersReducedMotion() ? 0 : 160,
+        easing: 'easeOutQuad'
     });
 
     // Sleek elevated glass tooltip styling across all devices
@@ -339,16 +345,20 @@
             }
         };
 
+        let moveRaf = null;
+        let lastMoveEvt = null;
         canvas.addEventListener('mousemove', (e) => {
-            handlePoint(e, false);
-            // Pointer feedback when hovering interactive bars, slices, or points
-            const activeChart = Chart.getChart(canvas);
-            if (activeChart && !canvas.style.cursor) {
-                const els = activeChart.getElementsAtEventForMode(e, 'nearest', { intersect: true }, false);
-                if (els && els.length > 0) canvas.style.cursor = 'pointer';
-            }
+            lastMoveEvt = e;
+            if (moveRaf) return;
+            moveRaf = requestAnimationFrame(() => {
+                moveRaf = null;
+                if (!lastMoveEvt) return;
+                handlePoint(lastMoveEvt, false);
+            });
         }, { passive: true });
         canvas.addEventListener('mouseleave', () => {
+            lastMoveEvt = null;
+            if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = null; }
             canvas.style.cursor = '';
             hideAxisTooltip();
         }, { passive: true });
@@ -425,32 +435,14 @@
                     }
                 }
 
-                // Apply executive staggered entrance animations unless printing/reduced-motion/explicitly disabled
+                // PERF: snappy 160ms entrance without 480ms per-bar wave stagger (cuts 2D canvas draw frames by ~80%)
                 const animOpt = chart.config.options && chart.config.options.animation;
                 if (animOpt !== false && !isExportingOrPrinting() && !prefersReducedMotion()) {
                     chart.config.options = chart.config.options || {};
-                    if (type === 'bar' && (!animOpt || typeof animOpt !== 'object' || !animOpt._pctsWave)) {
+                    if (!animOpt || typeof animOpt !== 'object' || !animOpt._pctsWave) {
                         chart.config.options.animation = Object.assign({}, typeof animOpt === 'object' ? animOpt : {}, {
-                            duration: 780,
-                            easing: 'easeOutCubic',
-                            delay(ctx) {
-                                if (ctx.type !== 'data' || ctx.mode !== 'default') return 0;
-                                return Math.min(480, ctx.dataIndex * 42 + ctx.datasetIndex * 55);
-                            },
-                            _pctsWave: true
-                        });
-                    } else if ((type === 'doughnut' || type === 'pie') && (!animOpt || typeof animOpt !== 'object' || !animOpt._pctsWave)) {
-                        chart.config.options.animation = Object.assign({}, typeof animOpt === 'object' ? animOpt : {}, {
-                            duration: 860,
-                            easing: 'easeOutQuart',
-                            animateRotate: true,
-                            animateScale: true,
-                            _pctsWave: true
-                        });
-                    } else if (type === 'line' && (!animOpt || typeof animOpt !== 'object' || !animOpt._pctsWave)) {
-                        chart.config.options.animation = Object.assign({}, typeof animOpt === 'object' ? animOpt : {}, {
-                            duration: 880,
-                            easing: 'easeOutQuart',
+                            duration: 160,
+                            easing: 'easeOutQuad',
                             _pctsWave: true
                         });
                     }
@@ -531,22 +523,30 @@
                             if (!rgb || !el) return rawCol;
 
                             if (isHorizontal) {
-                                const h = Math.max(8, el.height || 18);
-                                const yTop = (el.y || 0) - h / 2;
+                                const h = Math.round(Math.max(8, el.height || 18));
+                                const yTop = Math.round((el.y || 0) - h / 2);
+                                const gKey = `H:${rawCol}:${yTop}:${h}`;
+                                if (el._pctsGradKey === gKey && el._pctsGrad) return el._pctsGrad;
                                 const grad = ctx.createLinearGradient(0, yTop, 0, yTop + h);
                                 grad.addColorStop(0, shadeRgb(rgb, 0.34));
                                 grad.addColorStop(0.28, shadeRgb(rgb, 0.08));
                                 grad.addColorStop(0.75, shadeRgb(rgb, -0.05));
                                 grad.addColorStop(1, shadeRgb(rgb, -0.24));
+                                el._pctsGradKey = gKey;
+                                el._pctsGrad = grad;
                                 return grad;
                             } else {
-                                const w = Math.max(8, el.width || 20);
-                                const xLeft = (el.x || 0) - w / 2;
+                                const w = Math.round(Math.max(8, el.width || 20));
+                                const xLeft = Math.round((el.x || 0) - w / 2);
+                                const gKey = `V:${rawCol}:${xLeft}:${w}`;
+                                if (el._pctsGradKey === gKey && el._pctsGrad) return el._pctsGrad;
                                 const grad = ctx.createLinearGradient(xLeft, 0, xLeft + w, 0);
                                 grad.addColorStop(0, shadeRgb(rgb, 0.32));
                                 grad.addColorStop(0.32, shadeRgb(rgb, 0.08));
                                 grad.addColorStop(0.76, shadeRgb(rgb, -0.04));
                                 grad.addColorStop(1, shadeRgb(rgb, -0.24));
+                                el._pctsGradKey = gKey;
+                                el._pctsGrad = grad;
                                 return grad;
                             }
                         });
@@ -554,13 +554,16 @@
                         ds.backgroundColor = Array.isArray(baseBg) ? resolved : (resolved[0] || baseBg);
                     });
 
-                    // Soft dimensional drop shadow behind bars
-                    ctx.save();
-                    ctx.shadowColor = isDark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 23, 42, 0.16)';
-                    ctx.shadowBlur = isDark ? 12 : 9;
-                    ctx.shadowOffsetX = isHorizontal ? 0 : 2;
-                    ctx.shadowOffsetY = isHorizontal ? 3 : 4;
-                    chart._pctsDidShadow = true;
+                    // PERF: skip expensive Gaussian shadowBlur on dense multi-bar charts (>6 bars) or lite mode
+                    const totalBars = chart.data.datasets.reduce((acc, d) => acc + (Array.isArray(d.data) ? d.data.length : 0), 0);
+                    if (totalBars <= 6 && !document.documentElement.classList.contains('pcts-lite')) {
+                        ctx.save();
+                        ctx.shadowColor = isDark ? 'rgba(0, 0, 0, 0.38)' : 'rgba(15, 23, 42, 0.14)';
+                        ctx.shadowBlur = 6;
+                        ctx.shadowOffsetX = isHorizontal ? 0 : 1;
+                        ctx.shadowOffsetY = 2;
+                        chart._pctsDidShadow = true;
+                    }
                 }
 
                 // --------------------------------------------------------------

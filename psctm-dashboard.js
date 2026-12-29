@@ -7,6 +7,28 @@
 (function () {
   'use strict';
 
+  // PERF: patch lucide.createIcons once so already-rendered <svg> icons are never
+  // redundantly re-parsed and replaceChild'd across the 9,400-node document
+  if (typeof window !== 'undefined' && window.lucide && typeof window.lucide.createIcons === 'function' && !window.lucide._pctsFastIcons) {
+    const _origCreateIcons = window.lucide.createIcons.bind(window.lucide);
+    window.lucide.createIcons = function (opts) {
+      const options = opts || {};
+      const root = options.root || document;
+      const nameAttr = options.nameAttr || 'data-lucide';
+      if (!root || typeof root.querySelectorAll !== 'function') return _origCreateIcons(opts);
+      const pending = root.querySelectorAll(`[${nameAttr}]`);
+      if (!pending.length) return;
+      _origCreateIcons(opts);
+      const renderedSvgs = root.querySelectorAll(`svg[${nameAttr}]`);
+      for (let i = 0; i < renderedSvgs.length; i++) {
+        const svg = renderedSvgs[i];
+        svg.setAttribute('data-lucide-rendered', svg.getAttribute(nameAttr) || '');
+        svg.removeAttribute(nameAttr);
+      }
+    };
+    window.lucide._pctsFastIcons = true;
+  }
+
   // Global Application State
   const savedPrefs = window.DashboardStorage ? window.DashboardStorage.loadPreferences() : null;
   let appState = {
@@ -81,10 +103,12 @@
     Chart.defaults.resizeDelay = 100;
   }
 
-  // Formatters
+  // Formatters (PERF: reuse single Intl.NumberFormat instead of re-instantiating ICU per call)
+  const TH_NUM_FMT_2 = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   function formatNumber(num) {
-    if (num === null || num === undefined || isNaN(num)) return '0.00';
-    return Number(num).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const n = Number(num);
+    if (num === null || num === undefined || !Number.isFinite(n)) return '0.00';
+    return TH_NUM_FMT_2.format(n);
   }
 
   function formatPercent(pct) {
@@ -151,7 +175,7 @@
     } else {
       iconContainer.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
       if (typeof lucide !== 'undefined' && lucide.createIcons) {
-        lucide.createIcons();
+        lucide.createIcons({ root: iconContainer.parentElement || document });
       }
     }
   }
@@ -194,18 +218,20 @@
     if (window.DashboardStorage) {
       window.DashboardStorage.savePreferences({ activeTab: targetTab });
     }
-    // Always re-render the target tab's table & counts on switch so data never appears blank
-    if (appState.data) {
+    if (!appState._renderedTabs) appState._renderedTabs = new Set();
+    // PERF: only render the target tab if it hasn't been rendered for the current data snapshot
+    // (Chart.js v4 native ResizeObserver automatically adapts if viewport size changed while hidden)
+    if (appState.data && !appState._renderedTabs.has(targetTab)) {
       try {
         if (targetTab === 'tab-overview') renderOverviewTab();
         else if (targetTab === 'tab-transmission') renderTransmissionTab();
         else if (targetTab === 'tab-substations') renderSubstationsTab();
         else if (targetTab === 'tab-permits') renderPermitsTab();
+        appState._renderedTabs.add(targetTab);
       } catch (tabErr) {
         console.warn('[PSCTM] Tab render warning:', targetTab, tabErr);
       }
     }
-    setTimeout(() => updateAllCharts(), 50);
   }
 
   function initTabs() {
@@ -1935,8 +1961,13 @@
   // ------------------------------------------------------------------
   // Live Construction Progress Sync Engine (PCTS Projects <-> PSCTM Dashboard)
   // ------------------------------------------------------------------
+  const _normFacilityCache = new Map();
   function normalizeFacilityKey(str) {
-    return String(str || '')
+    const key = String(str || '');
+    if (!key) return '';
+    let cached = _normFacilityCache.get(key);
+    if (cached !== undefined) return cached;
+    cached = key
       .toLowerCase()
       .replace(/งานก่อสร้างปรับปรุง|งานก่อสร้างระบบสายส่ง\s*115\s*(?:kv|เควี)|งานก่อสร้างสายส่ง\s*115\s*(?:kv|เควี)|งานก่อสร้างสถานีไฟฟ้า|งานก่อสร้าง/gi, '')
       .replace(/สถานีไฟฟ้าแรงสูง|สถานีไฟฟ้าย่อย|สถานีไฟฟ้า|สถานีไฟฟ้|สฟฟ\.?|สฟ\.?/gi, '')
@@ -1953,6 +1984,9 @@
       .replace(/[\s\-–—_.,/\\\[\]\(\)\{\}:]+/g, '')
       .replace(/__temp__/g, '(ช)')
       .trim();
+    if (_normFacilityCache.size > 4000) _normFacilityCache.clear();
+    _normFacilityCache.set(key, cached);
+    return cached;
   }
 
   function classifyPctsProjectCategory(p) {
@@ -2184,9 +2218,13 @@
     return { total: 0, closedCount: 0, pendingCount: 0, projects: [] };
   }
 
+  const _normClsdFacilityCache = new Map();
   function normalizeClsdFacilityKey(name) {
     if (!name) return '';
-    let s = String(name)
+    const key = String(name);
+    let cached = _normClsdFacilityCache.get(key);
+    if (cached !== undefined) return cached;
+    cached = key
       .replace(/\(\s*ชั่วคราว\s*\)|\(\s*ช\s*\)|ชั่วคราว/gi, '(ช)')
       .replace(/งานก่อสร้างระบบไฟฟ้าภายใน|งานติดตั้งอุปกรณ์|งานก่อสร้าง|สถานีไฟฟ้า|สฟฟ\.?|สฟ\.?/gi, '')
       .replace(/สค\.?/g, 'สมุทรสาคร')
@@ -2203,7 +2241,9 @@
       .replace(/\s+/g, '')
       .replace(/\(\(ช\)\)/g, '(ช)')
       .toLowerCase();
-    return s;
+    if (_normClsdFacilityCache.size > 4000) _normClsdFacilityCache.clear();
+    _normClsdFacilityCache.set(key, cached);
+    return cached;
   }
 
   function getWbsParentPrefix(wbs) {
@@ -2737,8 +2777,13 @@
 
   function applyLiveProjectsToDashboardData(d, projListOverride) {
     if (!d || appState.viewingHistory) return false;
+    // PERF: skip redundant back-to-back calls within the same JS turn (e.g. getActiveDataset called 5x during 1 render)
+    if (!projListOverride && d._lastSyncTickMs && (performance.now() - d._lastSyncTickMs) < 32) {
+      return false;
+    }
     const list = getLivePctsProjectsList(projListOverride);
     if (!list.length) return false;
+    d._lastSyncTickMs = performance.now();
 
     const sigParts = [];
     const syncedIds = new Set();
@@ -3075,6 +3120,7 @@
     if (Array.isArray(options.projects) && options.projects.length > 0) {
       appState._liveProjectsFallback = options.projects;
     }
+    appState.data._lastSyncTickMs = 0;
     const changed = applyLiveProjectsToDashboardData(appState.data, options.projects);
     if ((changed || options.force) && options.render !== false) {
       renderAll();
@@ -3220,21 +3266,24 @@
     };
   }
 
-  // Render Everything
+  // Render Everything (PERF: render KPIs + active tab immediately; lazy-render inactive tabs on first switch)
   function renderAll() {
     if (!appState.data) return;
     if (!appState.viewingHistory) {
+      appState.data._lastSyncTickMs = 0;
       applyLiveProjectsToDashboardData(appState.data);
     }
 
+    appState._renderedTabs = new Set();
     populatePsctmYearOptions();
     renderHeaderAndKPIs();
-    renderOverviewTab();
-    renderTransmissionTab();
-    renderSubstationsTab();
-    // renderDisbursementTab(); // Omitted per requirement
-    renderPermitsTab();
-    // renderGanttTab(); // Omitted per requirement
+
+    const activeTab = appState.activeTab || 'tab-overview';
+    if (activeTab === 'tab-transmission') renderTransmissionTab();
+    else if (activeTab === 'tab-substations') renderSubstationsTab();
+    else if (activeTab === 'tab-permits') renderPermitsTab();
+    else renderOverviewTab();
+    appState._renderedTabs.add(activeTab);
 
     lucide.createIcons();
   }
@@ -3899,7 +3948,11 @@
       }
       if (searchInput && !searchInput.hasAttribute('data-bound')) {
         searchInput.setAttribute('data-bound', 'true');
-        searchInput.addEventListener('input', () => appState._filterTransTable && appState._filterTransTable());
+        let transSearchRaf = null;
+        searchInput.addEventListener('input', () => {
+          if (transSearchRaf) cancelAnimationFrame(transSearchRaf);
+          transSearchRaf = requestAnimationFrame(() => { transSearchRaf = null; if (appState._filterTransTable) appState._filterTransTable(); });
+        });
       }
     }
 
@@ -4454,7 +4507,11 @@
       appState._filterSubTable = filterSubTable;
       if (searchInput && !searchInput.hasAttribute('data-bound')) {
         searchInput.setAttribute('data-bound', 'true');
-        searchInput.addEventListener('input', () => appState._filterSubTable && appState._filterSubTable());
+        let subSearchRaf = null;
+        searchInput.addEventListener('input', () => {
+          if (subSearchRaf) cancelAnimationFrame(subSearchRaf);
+          subSearchRaf = requestAnimationFrame(() => { subSearchRaf = null; if (appState._filterSubTable) appState._filterSubTable(); });
+        });
       }
       filterSubTable();
     }
@@ -5561,7 +5618,13 @@
         });
       });
 
-      if (searchInput) searchInput.addEventListener('input', () => appState._filterPermits && appState._filterPermits());
+      if (searchInput) {
+        let permSearchRaf = null;
+        searchInput.addEventListener('input', () => {
+          if (permSearchRaf) cancelAnimationFrame(permSearchRaf);
+          permSearchRaf = requestAnimationFrame(() => { permSearchRaf = null; if (appState._filterPermits) appState._filterPermits(); });
+        });
+      }
     }
 
     function renderPermitSlaAndDrillBars() {
@@ -7129,26 +7192,34 @@
   // Expose global controllers for PCTS integration immediately
   window.renderPsctmDashboard = function () {
     if (appState.data) {
+      let dataChanged = false;
       if (!appState.viewingHistory) {
-        applyLiveProjectsToDashboardData(appState.data);
+        appState.data._lastSyncTickMs = 0;
+        dataChanged = applyLiveProjectsToDashboardData(appState.data);
       }
       const currentYearStr = String(new Date().getFullYear() + 543);
       const syncedYear = window.currentYearFilter || appState.selectedYear || currentYearStr;
+      let yearChanged = false;
       if (syncedYear && syncedYear !== appState.selectedYear) {
         appState.selectedYear = syncedYear;
+        yearChanged = true;
       }
       populatePsctmYearOptions();
 
-      if (!appState._rendered) {
+      if (!appState._rendered || dataChanged || yearChanged) {
         renderAll();
         appState._rendered = true;
       } else {
         renderHeaderAndKPIs();
-        if (appState.activeTab === 'tab-overview') renderOverviewTab();
-        else if (appState.activeTab === 'tab-transmission') renderTransmissionTab();
-        else if (appState.activeTab === 'tab-substations') renderSubstationsTab();
-        else if (appState.activeTab === 'tab-permits') renderPermitsTab();
-        updateAllCharts();
+        const activeTab = appState.activeTab || 'tab-overview';
+        if (!appState._renderedTabs) appState._renderedTabs = new Set();
+        if (!appState._renderedTabs.has(activeTab)) {
+          if (activeTab === 'tab-overview') renderOverviewTab();
+          else if (activeTab === 'tab-transmission') renderTransmissionTab();
+          else if (activeTab === 'tab-substations') renderSubstationsTab();
+          else if (activeTab === 'tab-permits') renderPermitsTab();
+          appState._renderedTabs.add(activeTab);
+        }
       }
     }
   };
@@ -7345,13 +7416,26 @@
   });
 
   // Re-render Dashboard KPI & table CLSD badges when CLSD module finishes loading or updates
+  // PERF: update KPIs + only the active tab's table (charts do not display CLSD badges!)
   window.addEventListener('clsd-projects-updated', () => {
     if (!appState.data || !appState._rendered) return;
+    appState._renderedTabs = new Set();
     renderHeaderAndKPIs();
-    renderOverviewTab();
-    renderTransmissionTab();
-    renderSubstationsTab();
-    if (typeof lucide !== 'undefined') lucide.createIcons();
+    if (!isDashboardVisible()) return;
+    const activeTab = appState.activeTab || 'tab-overview';
+    if (activeTab === 'tab-overview') {
+      renderOverviewTableOnly();
+      // Keep tab-overview marked rendered if its charts already exist
+      if (appState.charts?.overviewProgress) appState._renderedTabs.add('tab-overview');
+    } else if (activeTab === 'tab-transmission' && typeof appState._filterTransTable === 'function') {
+      appState._filterTransTable();
+      if (appState.charts?.transKmProgress) appState._renderedTabs.add('tab-transmission');
+    } else if (activeTab === 'tab-substations' && typeof appState._filterSubTable === 'function') {
+      appState._filterSubTable();
+      if (appState.charts?.subSummaryDonut) appState._renderedTabs.add('tab-substations');
+    } else if (activeTab === 'tab-permits') {
+      if (appState.charts?.permitsStatusDonut) appState._renderedTabs.add('tab-permits');
+    }
   });
 
   window.psctmDashboard = {

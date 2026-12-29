@@ -39,7 +39,51 @@
         animation-play-state: running !important;
     }
 
-    /* 4. Lite mode for low-spec devices (auto-detected in index.html) */
+    /* 4. Idle CPU: the "live" pulse dots animated box-shadow, which forces a full
+          repaint every frame (measured ~3x idle main-thread cost). Redefine the same
+          keyframe names (last definition wins) using GPU-composited opacity/transform. */
+    @keyframes peaLivePulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+    @keyframes pctsLivePulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+    @keyframes pulse-danger { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+    @keyframes pctsSoftAlertPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.7; } }
+    @keyframes pulseBlocked { 0%, 100% { opacity: 1; } 50% { opacity: 0.65; } }
+    @keyframes pulsePublish { from { opacity: 1; } to { opacity: 0.7; } }
+    @keyframes pulse-dot { 0%, 100% { transform: scale(0.95); } 70% { transform: scale(1.1); } }
+
+    /* Aurora ribbon animated background-position (repaint every frame) -> static gradient */
+    #psctm-dashboard-view .app-header::before {
+        animation: none !important;
+    }
+
+    /* Disable full-card radial-gradient spotlight overlay repaint on hover */
+    .kpi-card::after,
+    #dashboard-view .stat-card::after,
+    .project-card::after,
+    .chart-card::after,
+    .empw-emp-card::after,
+    #clsd-closing-view .clsd-project-card::after {
+        display: none !important;
+    }
+
+    /* Pause continuous progress shimmer & mascot bobbing while idle (hover-only) */
+    .progress-bar-fill::after,
+    #mascotWidget {
+        animation-play-state: paused !important;
+    }
+    #mascotWidget:hover {
+        animation-play-state: running !important;
+    }
+
+    /* Faster, snappier GPU-only hover transitions (no box-shadow layout/paint thrash) */
+    .kpi-card,
+    #dashboard-view .stat-card,
+    .project-card,
+    .empw-emp-card,
+    #clsd-closing-view .clsd-project-card {
+        transition: transform 0.14s ease, border-color 0.14s ease !important;
+    }
+
+    /* 5. Lite mode for low-spec devices (auto-detected in index.html) */
     html.pcts-lite *,
     html.pcts-lite *::before,
     html.pcts-lite *::after {

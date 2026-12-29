@@ -28,64 +28,11 @@
     }
 
     // ==========================================================================
-    // 1. INTERACTIVE CURSOR SPOTLIGHT + SUBTLE 3D MAGNETIC TILT (Desktop GPU rAF)
+    // 1. INTERACTIVE CURSOR SPOTLIGHT (PERF: disabled continuous pointermove
+    //    getBoundingClientRect + full-card radial-gradient repaint to eliminate hover/chart jank)
     // ==========================================================================
     function initCursorSpotlight() {
-        if (!window.matchMedia || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
-            return;
-        }
-        const allowTilt = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        let rafId = null;
-        let lastEvent = null;
-        let activeTiltCard = null;
-
-        const resetTilt = (card) => {
-            if (!card) return;
-            card.style.removeProperty('--tilt-x');
-            card.style.removeProperty('--tilt-y');
-            card.classList.remove('pcts-tilting');
-        };
-
-        document.addEventListener('pointermove', (e) => {
-            lastEvent = e;
-            if (rafId) return;
-            rafId = requestAnimationFrame(() => {
-                rafId = null;
-                if (!lastEvent || !lastEvent.target || typeof lastEvent.target.closest !== 'function') return;
-                const card = lastEvent.target.closest(
-                    '.kpi-card, #dashboard-view .stat-card, .project-card, .chart-card, .empw-emp-card, .clsd-project-card'
-                );
-                if (activeTiltCard && activeTiltCard !== card) {
-                    resetTilt(activeTiltCard);
-                    activeTiltCard = null;
-                }
-                if (!card) return;
-                const rect = card.getBoundingClientRect();
-                const x = Math.round(lastEvent.clientX - rect.left);
-                const y = Math.round(lastEvent.clientY - rect.top);
-                card.style.setProperty('--spot-x', x + 'px');
-                card.style.setProperty('--spot-y', y + 'px');
-
-                // Subtle 3D magnetic tilt strictly on compact KPI / Stat cards
-                if (allowTilt && (card.classList.contains('kpi-card') || card.classList.contains('stat-card'))) {
-                    const nx = ((lastEvent.clientX - rect.left) / Math.max(rect.width, 1)) - 0.5;
-                    const ny = ((lastEvent.clientY - rect.top) / Math.max(rect.height, 1)) - 0.5;
-                    const rotY = (nx * 4.4).toFixed(2);
-                    const rotX = (-ny * 4.4).toFixed(2);
-                    card.style.setProperty('--tilt-x', rotX + 'deg');
-                    card.style.setProperty('--tilt-y', rotY + 'deg');
-                    card.classList.add('pcts-tilting');
-                    activeTiltCard = card;
-                }
-            });
-        }, { passive: true });
-
-        document.addEventListener('pointerout', (e) => {
-            if (activeTiltCard && (!e.relatedTarget || !activeTiltCard.contains(e.relatedTarget))) {
-                resetTilt(activeTiltCard);
-                activeTiltCard = null;
-            }
-        }, { passive: true });
+        return;
     }
 
     // ==========================================================================

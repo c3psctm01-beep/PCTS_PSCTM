@@ -549,9 +549,12 @@
         updateActualFromMonthly(p.disbursement);
     }
 
+    const THB_CURR_FMT = new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' });
+    const THB_COMPACT_FMT = new Intl.NumberFormat('th-TH', { notation: 'compact', compactDisplay: 'short' });
+
     window.renderDisbursementTab = function (p) {
         const d = p.disbursement;
-        const fmt = (num) => new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' }).format(num || 0);
+        const fmt = (num) => THB_CURR_FMT.format(num || 0);
 
         if (!d) {
             document.getElementById('disbBudget').textContent = '-';
@@ -672,14 +675,15 @@
 
         const tbody = document.getElementById('disbursementTableBody');
         if (d.items && d.items.length > 0) {
-            tbody.innerHTML = '';
             let sumBudget = 0, sumTotalPaid = 0, sumBudgetRemaining = 0, sumTotalCommitment = 0;
             let sumPr = 0, sumPo = 0, sumGr = 0, sumIr = 0, sumRemaining = 0;
+            const rowChunks = [];
 
             d.items.forEach((item, idx) => {
+                const stStr = String(item.status || '');
                 let statusClass = 'disb-status-open';
-                if (item.status.includes('CLSD')) statusClass = 'disb-status-clsd';
-                if (item.status.includes('PREL')) statusClass = 'disb-status-prel';
+                if (stStr.includes('CLSD')) statusClass = 'disb-status-clsd';
+                if (stStr.includes('PREL')) statusClass = 'disb-status-prel';
 
                 let pct = 0;
                 if (item.budget && item.budget > 0) {
@@ -699,7 +703,7 @@
                 sumIr += item.ir || 0;
                 sumRemaining += item.remaining || 0;
 
-                tbody.innerHTML += `
+                rowChunks.push(`
                     <tr>
                         <td style="text-align: center;">${idx + 1}</td>
                         <td>${item.name}</td>
@@ -716,11 +720,11 @@
                         <td style="text-align: right;">${pct}%</td>
                         <td style="text-align: center;"><span class="disb-status-tag ${statusClass}">${item.status || '-'}</span></td>
                     </tr>
-                `;
+                `);
             });
 
             let sumPct = sumBudget > 0 ? ((sumTotalPaid / sumBudget) * 100).toFixed(2) : 0;
-            tbody.innerHTML += `
+            rowChunks.push(`
                 <tr style="background-color: #f8f9fa; font-weight: bold;">
                     <td colspan="3" style="text-align: right;">รวมทั้งหมด:</td>
                     <td style="text-align: right;">${fmt(sumBudget)}</td>
@@ -735,7 +739,8 @@
                     <td style="text-align: right;">${sumPct}%</td>
                     <td></td>
                 </tr>
-            `;
+            `);
+            tbody.innerHTML = rowChunks.join('');
         } else {
             tbody.innerHTML = '<tr><td colspan="14" style="text-align:center; color: #999;">ยังไม่มีข้อมูลรายการเบิกจ่าย</td></tr>';
         }
@@ -831,7 +836,7 @@
                         beginAtZero: true,
                         ticks: {
                             callback: function (value) {
-                                return new Intl.NumberFormat('th-TH', { notation: "compact", compactDisplay: "short" }).format(value);
+                                return THB_COMPACT_FMT.format(value);
                             }
                         }
                     }
@@ -840,7 +845,7 @@
                     tooltip: {
                         callbacks: {
                             label: function (context) {
-                                return context.dataset.label + ': ' + new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' }).format(context.raw);
+                                return context.dataset.label + ': ' + THB_CURR_FMT.format(context.raw);
                             }
                         }
                     }

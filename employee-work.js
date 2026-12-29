@@ -355,23 +355,83 @@
     }
 
     // --------------------------------------------------------------------------
-    // Employee Directory Management
+    // Employee Directory Management (PERF: memoized normalization + O(1) indexed cache)
     // --------------------------------------------------------------------------
-    function getEmployeesDirectory() {
+    const _normPersonNameCache = new Map();
+    let _empDirCacheKey = '';
+    let _empDirCache = null;
+
+    function normalizePersonName(name) {
+        const key = String(name || '');
+        if (!key) return '';
+        let cached = _normPersonNameCache.get(key);
+        if (cached !== undefined) return cached;
+        cached = key
+            .replace(/\(.*?\)/g, '')
+            .replace(/^(นาย|นางสาว|นาง|น\.ส\.|ว่าที่\s*ร\.ต\.|ดร\.)\s*/g, '')
+            .replace(/\s+/g, '')
+            .toLowerCase();
+        if (_normPersonNameCache.size > 4000) _normPersonNameCache.clear();
+        _normPersonNameCache.set(key, cached);
+        return cached;
+    }
+
+    function _getEmployeesDirectoryBundle() {
+        const csLen = customStaff.length;
+        const repLen = allReports.length;
+        const cacheKey = `${csLen}|${csLen ? (customStaff[csLen - 1]?.id || '') : ''}|${repLen}|${repLen ? (allReports[0]?.id || '') : ''}|${repLen ? (allReports[repLen - 1]?.id || '') : ''}`;
+        if (_empDirCache && _empDirCacheKey === cacheKey) {
+            return _empDirCache;
+        }
+
         const list = CORE_EMPLOYEES.map(e => ({ ...e }));
-        customStaff.forEach(cs => {
-            if (!cs || !cs.id) return;
-            const exists = list.find(x =>
-                x.id === cs.id ||
-                (cs.empCode && x.empCode === cs.empCode) ||
-                normalizePersonName(x.name) === normalizePersonName(cs.name)
-            );
+        const byId = new Map();
+        const byCode = new Map();
+        const byEmail = new Map();
+        const byNormName = new Map();
+
+        const indexEntry = (e) => {
+            if (!e) return;
+            if (e.id) byId.set(String(e.id), e);
+            if (e.supabaseId) byId.set(String(e.supabaseId), e);
+            if (e.empCode) byCode.set(String(e.empCode), e);
+            if (Array.isArray(e.legacyIds)) {
+                for (let i = 0; i < e.legacyIds.length; i++) {
+                    if (e.legacyIds[i]) byId.set(String(e.legacyIds[i]), e);
+                }
+            }
+            if (Array.isArray(e.emails)) {
+                for (let i = 0; i < e.emails.length; i++) {
+                    const em = String(e.emails[i] || '').toLowerCase();
+                    if (em) {
+                        byEmail.set(em, e);
+                        if (!byId.has(em)) byId.set(em, e);
+                    }
+                }
+            }
+            const nn = normalizePersonName(e.name);
+            if (nn) {
+                e._normName = nn;
+                if (!byNormName.has(nn)) byNormName.set(nn, e);
+            }
+        };
+
+        for (let i = 0; i < list.length; i++) indexEntry(list[i]);
+
+        for (let i = 0; i < csLen; i++) {
+            const cs = customStaff[i];
+            if (!cs || !cs.id) continue;
+            const csNorm = normalizePersonName(cs.name);
+            const exists = byId.get(String(cs.id)) ||
+                (cs.empCode ? byCode.get(String(cs.empCode)) : null) ||
+                (csNorm ? byNormName.get(csNorm) : null);
             if (exists) {
                 if (cs.empCode && !exists.empCode) exists.empCode = cs.empCode;
                 if (cs.position) exists.position = cs.position;
                 if (cs.roleTitle) exists.roleTitle = cs.roleTitle;
+                indexEntry(exists);
             } else {
-                list.push({
+                const entry = {
                     id: cs.id,
                     supabaseId: cs.supabaseId || cs.id,
                     empCode: cs.empCode || '',
@@ -381,27 +441,31 @@
                     initials: cs.initials || makeInitials(cs.name),
                     emails: Array.isArray(cs.emails) ? cs.emails : (cs.email ? [cs.email] : []),
                     isCustom: true
-                });
+                };
+                list.push(entry);
+                indexEntry(entry);
             }
-        });
+        }
 
         // Auto-discover any reporter present in allReports so Admin always sees every employee's card
-        allReports.forEach(r => {
-            if (!r) return;
-            const mCode = String(r.notes || '').match(/\[EMP_CODE:([^\]]*)\]/);
-            const mName = String(r.notes || '').match(/\[EMP_NAME:([^\]]+)\]/);
+        for (let i = 0; i < repLen; i++) {
+            const r = allReports[i];
+            if (!r) continue;
+            const notesStr = String(r.notes || '');
+            if (!notesStr.includes('[EMP_')) continue;
+            const mCode = notesStr.match(/\[EMP_CODE:([^\]]*)\]/);
+            const mName = notesStr.match(/\[EMP_NAME:([^\]]+)\]/);
             const code = mCode && mCode[1] ? mCode[1].trim() : '';
             const name = mName && mName[1] ? mName[1].trim() : '';
             const rawEmpId = String(r.employee_id || '').trim();
-            if (!code && !name) return;
-            const found = list.find(x =>
-                (rawEmpId && (x.id === rawEmpId || x.supabaseId === rawEmpId)) ||
-                (code && x.empCode === code) ||
-                (name && normalizePersonName(x.name) === normalizePersonName(name))
-            );
+            if (!code && !name) continue;
+            const normN = name ? normalizePersonName(name) : '';
+            const found = (rawEmpId ? byId.get(rawEmpId) : null) ||
+                (code ? byCode.get(code) : null) ||
+                (normN ? byNormName.get(normN) : null);
             if (!found && name) {
-                const newId = rawEmpId || (code ? `emp_${code}` : `emp_${normalizePersonName(name)}`);
-                list.push({
+                const newId = rawEmpId || (code ? `emp_${code}` : `emp_${normN}`);
+                const entry = {
                     id: newId,
                     supabaseId: newId,
                     empCode: code,
@@ -411,19 +475,19 @@
                     initials: makeInitials(name),
                     emails: [],
                     isCustom: true
-                });
+                };
+                list.push(entry);
+                indexEntry(entry);
             }
-        });
+        }
 
-        return list;
+        _empDirCacheKey = cacheKey;
+        _empDirCache = { list, byId, byCode, byEmail, byNormName };
+        return _empDirCache;
     }
 
-    function normalizePersonName(name) {
-        return String(name || '')
-            .replace(/\(.*?\)/g, '')
-            .replace(/^(นาย|นางสาว|นาง|น\.ส\.|ว่าที่\s*ร\.ต\.|ดร\.)\s*/g, '')
-            .replace(/\s+/g, '')
-            .toLowerCase();
+    function getEmployeesDirectory() {
+        return _getEmployeesDirectoryBundle().list.map(e => ({ ...e }));
     }
 
     function makeInitials(name) {
@@ -435,32 +499,26 @@
     }
 
     function resolveEmployee(rawIdOrObj, notesHint = '') {
-        const dir = getEmployeesDirectory();
         if (!rawIdOrObj && !notesHint) return null;
+        const { list: dir, byId, byCode, byEmail, byNormName } = _getEmployeesDirectoryBundle();
 
         const rawId = typeof rawIdOrObj === 'string' ? rawIdOrObj.trim() : String(rawIdOrObj?.id || rawIdOrObj?.employee_id || '').trim();
         if (rawId) {
-            const direct = dir.find(e =>
-                e.id === rawId ||
-                e.supabaseId === rawId ||
-                e.empCode === rawId ||
-                (Array.isArray(e.legacyIds) && e.legacyIds.includes(rawId)) ||
-                (Array.isArray(e.emails) && e.emails.some(em => em.toLowerCase() === rawId.toLowerCase()))
-            );
+            const direct = byId.get(rawId) || byCode.get(rawId) || byEmail.get(rawId.toLowerCase());
             if (direct) return direct;
         }
 
-        if (notesHint) {
+        if (notesHint && String(notesHint).includes('[EMP_')) {
             const mCode = String(notesHint).match(/\[EMP_CODE:([^\]]+)\]/);
             if (mCode && mCode[1]) {
-                const byCode = dir.find(e => e.empCode === mCode[1].trim());
-                if (byCode) return byCode;
+                const byC = byCode.get(mCode[1].trim());
+                if (byC) return byC;
             }
             const mName = String(notesHint).match(/\[EMP_NAME:([^\]]+)\]/);
             if (mName && mName[1]) {
                 const normTarget = normalizePersonName(mName[1]);
-                const byName = dir.find(e => normalizePersonName(e.name) === normTarget);
-                if (byName) return byName;
+                const byN = byNormName.get(normTarget);
+                if (byN) return byN;
             }
         }
 
@@ -470,19 +528,20 @@
             const normName = normalizePersonName(rawIdOrObj.name || '');
 
             if (code) {
-                const byCode = dir.find(e => e.empCode === code);
-                if (byCode) return byCode;
+                const byC = byCode.get(code);
+                if (byC) return byC;
             }
             if (email) {
-                const byEmail = dir.find(e => Array.isArray(e.emails) && e.emails.some(em => em.toLowerCase() === email));
-                if (byEmail) return byEmail;
+                const byEm = byEmail.get(email);
+                if (byEm) return byEm;
             }
             if (normName && normName.length >= 3) {
-                const byName = dir.find(e => {
-                    const en = normalizePersonName(e.name);
-                    return en === normName || en.includes(normName) || normName.includes(en);
-                });
-                if (byName) return byName;
+                const exact = byNormName.get(normName);
+                if (exact) return exact;
+                for (let i = 0; i < dir.length; i++) {
+                    const en = dir[i]._normName || normalizePersonName(dir[i].name);
+                    if (en && (en.includes(normName) || normName.includes(en))) return dir[i];
+                }
             }
         }
 
@@ -831,41 +890,78 @@
     }
 
     // Non-destructively hydrate any field inspection reports from live window.projects gallery not yet present in allReports
+    let _lastHydrateSig = '';
     function hydrateDerivedReportsFromLiveProjects() {
         const projs = Array.isArray(window.projects) ? window.projects : [];
         if (!projs.length) return 0;
-        let added = 0;
+
+        // Fast signature skip when neither live galleries nor report list changed
+        let totalGal = 0;
+        for (let i = 0; i < projs.length; i++) {
+            const g = projs[i]?.gallery;
+            if (Array.isArray(g)) totalGal += g.length;
+        }
+        const sig = `${projs.length}:${totalGal}:${allReports.length}:${customStaff.length}:${deletedReportIds.size}`;
+        if (sig === _lastHydrateSig) return 0;
+
+        // Pre-index existing reports once in O(R) instead of scanning inside inner loop O(G * R^2)
+        const existingIds = new Set();
+        const existingSyncTags = new Set();
+        const manualByEmpDate = new Map();
+        for (let i = 0; i < allReports.length; i++) {
+            const r = allReports[i];
+            if (!r) continue;
+            if (r.id) existingIds.add(r.id);
+            const notesStr = String(r.notes || '');
+            const mSync = notesStr.match(/\[PCTS_SYNC:[^\]]+\]/);
+            if (mSync) existingSyncTags.add(mSync[0]);
+            const rEmp = resolveEmployee(r.employee_id, notesStr);
+            const rDate = String(r.work_date || '').slice(0, 10);
+            if (rEmp && rDate) {
+                const mdKey = `${rEmp.id}|${rDate}`;
+                let arr = manualByEmpDate.get(mdKey);
+                if (!arr) { arr = []; manualByEmpDate.set(mdKey, arr); }
+                arr.push(String((r.title || '') + ' ' + (r.location || '')));
+            }
+        }
+
+        const toAdd = [];
 
         for (const p of projs) {
             const gal = Array.isArray(p?.gallery) ? p.gallery : [];
             if (!gal.length) continue;
             const groups = new Map();
 
-            gal.forEach(g => {
-                if (!g || !g.date) return;
+            for (let gi = 0; gi < gal.length; gi++) {
+                const g = gal[gi];
+                if (!g || !g.date) continue;
                 let empId = g.uploaderEmpId || '';
                 let empName = g.uploaderName || '';
-                let cleanDesc = String(g.desc || '').trim();
-                const m = cleanDesc.match(/\[\s*ผู้ตรวจ:\s*([^|\]]*?)(?:\|\s*รหัส:\s*([^|\]]*?))?(?:\|\s*ตำแหน่ง:\s*([^\]]*?))?\]\s*$/);
-                if (m) {
-                    cleanDesc = cleanDesc.slice(0, m.index).trim();
-                    empName = empName || (m[1] || '').trim();
-                    empId = empId || (m[2] || '').trim();
+                const rawDesc = String(g.desc || '');
+                let cleanDesc = rawDesc.trim();
+                if (cleanDesc.includes('ผู้ตรวจ:')) {
+                    const m = cleanDesc.match(/\[\s*ผู้ตรวจ:\s*([^|\]]*?)(?:\|\s*รหัส:\s*([^|\]]*?))?(?:\|\s*ตำแหน่ง:\s*([^\]]*?))?\]\s*$/);
+                    if (m) {
+                        cleanDesc = cleanDesc.slice(0, m.index).trim();
+                        empName = empName || (m[1] || '').trim();
+                        empId = empId || (m[2] || '').trim();
+                    }
                 }
-                const emp = resolveEmployee({ empId, name: empName }, String(g.desc || ''));
-                if (!emp) return;
+                const emp = resolveEmployee({ empId, name: empName }, rawDesc);
+                if (!emp) continue;
 
                 const gKey = `${emp.id}|${g.date}|${p.id}|${g.taskId || g.taskName || 'general'}`;
-                if (!groups.has(gKey)) {
-                    groups.set(gKey, {
+                let bucket = groups.get(gKey);
+                if (!bucket) {
+                    bucket = {
                         emp,
                         date: String(g.date).slice(0, 10),
                         taskName: g.taskName || 'งานก่อสร้าง',
                         descs: new Set(),
                         atts: []
-                    });
+                    };
+                    groups.set(gKey, bucket);
                 }
-                const bucket = groups.get(gKey);
                 if (cleanDesc) bucket.descs.add(cleanDesc);
                 const rawUrl = String(g.url || '');
                 if (rawUrl && (rawUrl.startsWith('http') || rawUrl.startsWith('data:image/') || rawUrl.startsWith('assets/'))) {
@@ -877,23 +973,26 @@
                         fileCategory: 'image'
                     });
                 }
-            });
+            }
+
+            const normProj = String(p.name || '').replace(/สถานีไฟฟ้า|\(ชั่วคราว\)|\s+/g, '');
+            const normProjPrefix = normProj ? normProj.slice(0, 6) : '';
 
             for (const [gKey, b] of groups.entries()) {
                 const detId = makeDeterministicSyncId(gKey);
-                if (deletedReportIds.has(detId)) continue;
+                if (deletedReportIds.has(detId) || existingIds.has(detId)) continue;
                 const syncTag = `[PCTS_SYNC:${gKey}]`;
-                if (allReports.some(r => r && (r.id === detId || String(r.notes || '').includes(syncTag)))) continue;
+                if (existingSyncTags.has(syncTag)) continue;
 
-                const normProj = String(p.name || '').replace(/สถานีไฟฟ้า|\(ชั่วคราว\)|\s+/g, '');
-                const alreadyManual = allReports.some(r => {
-                    const rEmp = resolveEmployee(r.employee_id, r.notes);
-                    return rEmp && rEmp.id === b.emp.id && String(r.work_date || '').slice(0, 10) === b.date && normProj && String((r.title || '') + ' ' + (r.location || '')).includes(normProj.slice(0, 6));
-                });
-                if (alreadyManual) continue;
+                if (normProjPrefix) {
+                    const existingTexts = manualByEmpDate.get(`${b.emp.id}|${b.date}`);
+                    if (existingTexts && existingTexts.some(txt => txt.includes(normProjPrefix))) continue;
+                }
 
                 const isoStamp = `${b.date}T09:00:00.000Z`;
-                allReports.push({
+                existingIds.add(detId);
+                existingSyncTags.add(syncTag);
+                toAdd.push({
                     id: detId,
                     employee_id: b.emp.id,
                     assignment_id: null,
@@ -910,10 +1009,14 @@
                     created_at: isoStamp,
                     updated_at: isoStamp
                 });
-                added++;
             }
         }
-        return added;
+
+        if (toAdd.length > 0) {
+            allReports.push(...toAdd);
+        }
+        _lastHydrateSig = `${projs.length}:${totalGal}:${allReports.length}:${customStaff.length}:${deletedReportIds.size}`;
+        return toAdd.length;
     }
 
     function bindAuthSessionListener() {
@@ -1645,8 +1748,15 @@
         populateYearOptions();
         populateEmployeeDropdowns();
         renderKPIsAndBadges();
-        renderSummaryTab();
-        renderDirectoryTab();
+        if (state.activeTab === 'logs') {
+            renderDirectoryTab();
+            state._dirtyLogs = false;
+            state._dirtySummary = true;
+        } else {
+            renderSummaryTab();
+            state._dirtySummary = false;
+            state._dirtyLogs = true;
+        }
     }
 
     // --------------------------------------------------------------------------
@@ -2763,6 +2873,13 @@
         document.querySelectorAll('#employee-work-view .empw-panel').forEach(p => {
             p.classList.toggle('active', p.id === `empw-panel-${tabName}`);
         });
+        if (tabName === 'logs' && state._dirtyLogs) {
+            state._dirtyLogs = false;
+            renderDirectoryTab();
+        } else if (tabName === 'summary' && state._dirtySummary) {
+            state._dirtySummary = false;
+            renderSummaryTab();
+        }
     }
 
     function setQuarter(qVal) {
@@ -2953,9 +3070,11 @@
             e.target.value = '';
         });
 
+        let empwSearchRaf = null;
         el('empwSearchInput')?.addEventListener('input', (e) => {
             state.searchQuery = e.target.value || '';
-            renderDirectoryTab();
+            if (empwSearchRaf) cancelAnimationFrame(empwSearchRaf);
+            empwSearchRaf = requestAnimationFrame(() => { empwSearchRaf = null; renderDirectoryTab(); });
         });
         el('empwFilterEmployee')?.addEventListener('change', (e) => {
             state.filterEmp = e.target.value || 'all';
@@ -3009,8 +3128,12 @@
         hydrateDerivedReportsFromLiveProjects();
         renderAll();
         const needFresh = (lastAuthFetchKey !== getCurrentAuthSignature()) || allReports.length === 0;
-        await fetchCloudData(needFresh);
-        renderAll();
+        if (needFresh) {
+            await fetchCloudData(true);
+            renderAll();
+        } else {
+            fetchCloudData(false);
+        }
     }
 
     function init() {
@@ -3018,7 +3141,7 @@
         bindAuthSessionListener();
         loadFromLocalCache();
         hydrateDerivedReportsFromLiveProjects();
-        if (canAccessEmpWork()) {
+        if (canAccessEmpWork() && el('employee-work-view')?.classList.contains('active')) {
             renderAll();
         }
         updateSidebarBadge();

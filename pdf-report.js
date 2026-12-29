@@ -85,6 +85,9 @@ window.buildReportPayload = function (selected) {
         : new Date().toLocaleDateString('th-TH', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 
     // --- TEMPORARY RENDER TRICK FOR HIDDEN TABS ---
+    if (typeof window.ensureProjectDetailTabsForReport === 'function') {
+        window.ensureProjectDetailTabsForReport(p);
+    }
     const tabSCurve = document.getElementById('tabSCurve');
     const tabGantt = document.getElementById('tabGantt');
     const tabDisbursement = document.getElementById('tabDisbursement');
