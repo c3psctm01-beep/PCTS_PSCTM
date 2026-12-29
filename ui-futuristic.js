@@ -808,6 +808,21 @@
         // Group 1: Quick Navigation & System HUD Commands
         items.push({
             group: 'เมนูด่วน & การควบคุมระบบ',
+            icon: 'fa-solid fa-file-powerpoint',
+            tone: 'tone-amber',
+            title: 'สร้างสไลด์นำเสนอผู้บริหาร (Executive PowerPoint .pptx)',
+            sub: 'ส่งออกสไลด์ 16:9 Widescreen พร้อมกราฟความละเอียดสูง แยกรายไตรมาส (Q1–Q4) และรายปี',
+            badge: 'PPTX',
+            keywords: 'ppt pptx powerpoint slide presentation สไลด์ นำเสนอ ผู้บริหาร ไตรมาส q1 q2 q3 q4',
+            run: () => {
+                if (window.PCTSExecutivePPTX && typeof window.PCTSExecutivePPTX.openModal === 'function') {
+                    window.PCTSExecutivePPTX.openModal();
+                }
+            }
+        });
+
+        items.push({
+            group: 'เมนูด่วน & การควบคุมระบบ',
             icon: 'fa-solid fa-gauge-high',
             tone: 'tone-purple',
             title: 'ภาพรวมแดชบอร์ดผู้บริหาร (Executive Overview)',

@@ -1062,13 +1062,14 @@
         }
 
         #psctm-dashboard-view .header-actions #btnUploadExcel,
+        #psctm-dashboard-view .header-actions #btnOpenExecPptx,
         #psctm-dashboard-view .header-actions .export-dropdown-wrap {
             width: 100% !important;
             min-width: 0 !important;
             max-width: 100% !important;
         }
 
-        #psctm-dashboard-view .header-actions #btnUploadExcel[style*="display: none"] + #psctmExportDropdown {
+        #psctm-dashboard-view .header-actions:has(#btnUploadExcel:not([style*="none"])) #btnOpenExecPptx {
             grid-column: 1 / -1 !important;
         }
 
@@ -1484,6 +1485,7 @@
             text-overflow: ellipsis;
             white-space: nowrap;
         }
+        #psctm-dashboard-view #btnOpenExecPptx,
         #psctm-dashboard-view #btnUploadExcel,
         #psctm-dashboard-view #btnExportMenuToggle {
             flex: 0 0 auto;

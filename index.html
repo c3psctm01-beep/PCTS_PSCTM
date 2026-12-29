@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="PCTS PEA">
-    <title>PEA Construction Tracking System (PCTS v8.48)</title>
+    <title>PEA Construction Tracking System (PCTS v8.49)</title>
     <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
     <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png">
     <script>
@@ -43,15 +43,15 @@
     <!-- PSCTM Transmission & Substations Dashboard CSS -->
     <link rel="stylesheet" href="psctm-dashboard.css?v=9">
     <!-- PEA Aurora & Executive Bento Glass UI System -->
-    <link rel="stylesheet" href="ui-modern.css?v=18">
+    <link rel="stylesheet" href="ui-modern.css?v=19">
     <!-- SAP ZPSR018 Construction Closing Inspector CSS -->
     <link rel="stylesheet" href="clsd-closing.css?v=2">
     <!-- Employee Work Performance CSS (Admin & Editor Only) -->
     <link rel="stylesheet" href="employee-work.css?v=6">
     <!-- PEA Smart Grid Spatial Command Center UI (v8.6) -->
     <link rel="stylesheet" href="ui-futuristic.css?v=9">
-    <!-- PCTS Pro Operational & Executive Features CSS (v8.37) -->
-    <link rel="stylesheet" href="pcts-pro-features.css?v=3">
+    <!-- PCTS Pro Operational & Executive Features CSS (v8.49) -->
+    <link rel="stylesheet" href="pcts-pro-features.css?v=4">
 </head>
 
 <body>
@@ -199,7 +199,7 @@
                     </button>
                 </div>
                 <div class="sidebar-version-tag">
-                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.48</span>
+                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.49</span>
                 </div>
             </div>
         </aside>
@@ -215,7 +215,7 @@
                     <div class="top-header-title">
                         <span class="header-bolt-pill"><i class="fa-solid fa-bolt"></i></span>
                         <span>PEA Construction Tracking System</span>
-                        <span class="top-header-badge">v8.48</span>
+                        <span class="top-header-badge">v8.49</span>
                         <span class="header-live-pill" title="เชื่อมต่อฐานข้อมูลเรียลไทม์"><span class="live-dot"></span> Online</span>
                         <span class="pcts-telemetry-pill" title="สัญญาณเวลาซิงค์ระบบสด (Live Telemetry)"><i class="fa-solid fa-satellite-dish"></i> <span id="pctsTelemetryClock">--:--:-- น.</span></span>
                     </div>
@@ -233,6 +233,12 @@
                     <button id="btnAuditLogHeader" type="button" class="header-action-btn role-editor" style="display: none;" onclick="if(window.PCTSAuditLog) window.PCTSAuditLog.openModal()" title="ดูประวัติการแก้ไขข้อมูลระบบ (Audit Log)">
                         <i class="fa-solid fa-clock-rotate-left"></i>
                         <span class="header-btn-text">ประวัติแก้ไข</span>
+                    </button>
+
+                    <!-- Executive PowerPoint (.pptx) Presentation Studio -->
+                    <button id="headerExecPptxBtn" type="button" class="header-action-btn exec-ppt-top-btn" onclick="if(window.PCTSExecutivePPTX) window.PCTSExecutivePPTX.openModal()" title="สร้างสไลด์นำเสนอผู้บริหาร PowerPoint (.pptx) แยกรายไตรมาสและรายปี">
+                        <i class="fa-solid fa-file-powerpoint"></i>
+                        <span class="header-btn-text">สร้าง PPT</span>
                     </button>
 
                     <!-- War-Room / Executive TV Presentation Mode -->
@@ -275,7 +281,13 @@
             <div class="content-area">
                 <!-- Dashboard View -->
                 <section id="dashboard-view" class="view-section">
-                    <h1 class="page-title" id="dashboardMainTitle">โครงการก่อสร้างทั้งหมด <span class="title-year-badge" id="titleYearBadge">ปี 2569</span></h1>
+                    <div class="dashboard-title-row">
+                        <h1 class="page-title" id="dashboardMainTitle">โครงการก่อสร้างทั้งหมด <span class="title-year-badge" id="titleYearBadge">ปี 2569</span></h1>
+                        <button type="button" class="btn-exec-ppt" id="btnDashExecPptx" onclick="if(window.PCTSExecutivePPTX) window.PCTSExecutivePPTX.openModal()" title="สร้างสไลด์นำเสนอผู้บริหาร PowerPoint (.pptx) แยกรายไตรมาสและรายปี">
+                            <i class="fa-solid fa-file-powerpoint"></i>
+                            <span>สร้าง PPT ผู้บริหาร</span>
+                        </button>
+                    </div>
                     <div class="stats-cards">
                         <div class="card stat-card active" data-status-filter="all" onclick="filterByStatus('all')" style="cursor: pointer;" title="คลิกเพื่อดูทั้งหมด">
                             <div class="stat-icon" style="background: rgba(116, 44, 129, 0.1); color: var(--pea-purple);"><i class="fa-solid fa-building"></i></div>
@@ -495,6 +507,11 @@
           <span id="editorLiveSyncBadge" class="badge-source badge-source-live" style="display: none;" title="ซิงค์ % ความก้าวหน้าสดจากข้อมูลที่ Editor อัปเดตล่าสุด"></span>
         </div>
 
+        <button type="button" class="btn-exec-ppt" id="btnOpenExecPptx" onclick="if(window.PCTSExecutivePPTX) window.PCTSExecutivePPTX.openModal()" title="สร้างสไลด์นำเสนอผู้บริหาร PowerPoint (.pptx) แยกรายไตรมาสและรายปี">
+          <i class="fa-solid fa-file-powerpoint"></i>
+          <span>สร้าง PPT ผู้บริหาร</span>
+        </button>
+
         <input type="file" id="excelFileInput" class="file-input-hidden" accept=".xlsx, .xls">
         <button type="button" class="btn-primary role-editor" id="btnUploadExcel" title="อัปโหลดไฟล์ Excel เพื่ออัปเดตข้อมูล">
           <i data-lucide="upload-cloud" style="width: 15px; height: 15px;"></i>
@@ -502,12 +519,19 @@
         </button>
 
         <div class="export-dropdown-wrap" id="psctmExportDropdown">
-          <button type="button" class="btn-secondary export-dropdown-toggle" id="btnExportMenuToggle" onclick="if(window.togglePsctmExportMenu) window.togglePsctmExportMenu(event)" aria-haspopup="true" aria-expanded="false" title="พิมพ์รายงาน หรือ ส่งออก Excel">
+          <button type="button" class="btn-secondary export-dropdown-toggle" id="btnExportMenuToggle" onclick="if(window.togglePsctmExportMenu) window.togglePsctmExportMenu(event)" aria-haspopup="true" aria-expanded="false" title="พิมพ์รายงาน ส่งออกสไลด์ PPT หรือ Excel">
             <i data-lucide="printer" style="width: 15px; height: 15px;"></i>
             พิมพ์ / ส่งออก
             <i class="fa-solid fa-chevron-down" style="font-size: 10px; margin-left: 2px; opacity: 0.75;"></i>
           </button>
           <div class="export-dropdown-menu" id="psctmExportMenu" role="menu">
+            <button type="button" class="export-dropdown-item" id="btnExportMenuPptx" role="menuitem" onclick="if(window.closePsctmExportMenu) window.closePsctmExportMenu(); if(window.PCTSExecutivePPTX) window.PCTSExecutivePPTX.openModal()">
+              <i class="fa-solid fa-file-powerpoint" style="color: #d97706; font-size: 16px;"></i>
+              <span>
+                <strong>สร้างสไลด์นำเสนอผู้บริหาร (.pptx)</strong>
+                <small>กราฟคมชัด 16:9 แยกรายไตรมาส (Q1–Q4) และรายปี</small>
+              </span>
+            </button>
             <button type="button" class="export-dropdown-item" id="btnPrintReport" role="menuitem" onclick="if(window.closePsctmExportMenu) window.closePsctmExportMenu()">
               <i class="fa-solid fa-print" style="color: #742C81;"></i>
               <span>
@@ -5656,7 +5680,7 @@
     <!-- Supabase JS (Pinned) -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
     <!-- Non-Blocking On-Demand Loader for Heavy Libraries -->
-    <script src="lazy-libs.js?v=5"></script>
+    <script src="lazy-libs.js?v=6"></script>
 
     <!-- Global Thai B.E. Date Formatter & Date Picker Enhancer (วัน/เดือน/ปี พ.ศ.) -->
     <script src="thai-date.js?v=1"></script>
@@ -5670,7 +5694,7 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=7"></script>
     <script src="realtime-sync.js?v=10"></script>
-    <script src="pwa-setup.js?v=46"></script>
+    <script src="pwa-setup.js?v=47"></script>
     <script src="contract-eot.js?v=9"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
     <script src="tower-matrix.js?v=14"></script>
@@ -5693,6 +5717,8 @@
     <script src="psctm-dashboard.js?v=42"></script>
     <!-- PCTS Pro Operational & Executive Features Engine (v8.37) -->
     <script src="pcts-pro-features.js?v=4"></script>
+    <!-- PCTS Executive PowerPoint (.pptx) Presentation Builder (v8.49) -->
+    <script src="executive-pptx.js?v=1"></script>
     <!-- PCTS Direct Web Construction Manager: Transmission, Substations & Smart Merge (v8.38) -->
     <script src="pcts-construction-manager.js?v=4"></script>
 
@@ -5706,7 +5732,7 @@
     <script src="clsd-closing.js?v=13"></script>
     <script src="employee-work.js?v=11"></script>
     <script src="mobile-nav.js?v=6"></script>
-    <script src="ui-futuristic.js?v=7"></script>
+    <script src="ui-futuristic.js?v=8"></script>
     <script>
         if (window.location.search.includes('admin') || window.location.hash.includes('admin')) {
             window.addEventListener('load', () => {

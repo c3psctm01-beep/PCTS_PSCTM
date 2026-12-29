@@ -23,6 +23,8 @@
         ganttJs: 'https://cdnjs.cloudflare.com/ajax/libs/frappe-gantt/0.6.1/frappe-gantt.min.js',
         fullCalendarCss: 'https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.css',
         fullCalendarJs: 'https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.js',
+        pptxGenJs: 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js',
+        pptxGenJsFallback: 'https://unpkg.com/pptxgenjs@3.12.0/dist/pptxgen.bundle.js',
         PSCTM_DEFAULT_DATA: 'psctm-default-data.js?v=3'
     };
 
@@ -116,6 +118,15 @@
     window.ensureFullCalendar = async function () {
         await loadExternalStylesheet('fullCalendarCss', LIB_URLS.fullCalendarCss);
         return loadExternalScript('FullCalendar', () => typeof window.FullCalendar !== 'undefined', LIB_URLS.fullCalendarJs);
+    };
+
+    window.ensurePptxGen = async function () {
+        const isLoaded = () => typeof window.PptxGenJS !== 'undefined';
+        try {
+            return await loadExternalScript('PptxGenJS', isLoaded, LIB_URLS.pptxGenJs);
+        } catch (_) {
+            return await loadExternalScript('PptxGenJS_Fallback', isLoaded, LIB_URLS.pptxGenJsFallback);
+        }
     };
 
     window.ensurePdfJs = async function () {
