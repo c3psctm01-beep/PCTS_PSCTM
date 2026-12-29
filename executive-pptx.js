@@ -60,6 +60,8 @@
     };
 
     const Q_KEYS = ['Q1', 'Q2', 'Q3', 'Q4'];
+    const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const THAI_MONTHS_FULL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
     const FONT_THAI = 'Prompt';
 
     const state = {
@@ -177,6 +179,395 @@
         return Array.from(yearSet).sort((a, b) => b - a);
     }
 
+    function normFacilityMatchKey(str) {
+        return String(str || '')
+            .toLowerCase()
+            .replace(/งานก่อสร้างปรับปรุง|งานก่อสร้างระบบสายส่ง\s*115\s*(?:kv|เควี)|งานก่อสร้างสายส่ง\s*115\s*(?:kv|เควี)|งานก่อสร้างสถานีไฟฟ้า|งานก่อสร้าง/gi, '')
+            .replace(/สถานีไฟฟ้าแรงสูง|สถานีไฟฟ้าย่อย|สถานีไฟฟ้า|สฟฟ\.?|สฟ\.?/gi, '')
+            .replace(/\(\s*ชั่วคราว\s*\)|\(\s*ช\.?\s*\)|\[\s*ชั่วคราว\s*\]|ชั่วคราว/gi, '(ช)')
+            .replace(/\(\s*renovate\s*\)|renovate/gi, 'renovate')
+            .replace(/[\s\-–—_.,/\\\[\]\{\}:]+/g, '')
+            .trim();
+    }
+
+    function findMatchingGanttPlan(itemName, ganttPlans, category) {
+        if (!itemName || !ganttPlans || typeof ganttPlans !== 'object') return null;
+        const itemIsTrans = category === 'transmission' || /สายส่ง|tap\s*line|cut\s*&\s*turn|เชื่อมโยง|เพิ่มจุดจ่ายไฟ/i.test(itemName);
+        const targetKey = normFacilityMatchKey(itemName);
+        if (!targetKey) return null;
+        for (const [k, plan] of Object.entries(ganttPlans)) {
+            const keyIsTrans = /สายส่ง|tap\s*line|cut\s*&\s*turn|เชื่อมโยง|เพิ่มจุดจ่ายไฟ/i.test(k);
+            // Strictly never cross-match a Substation Gantt plan onto a Transmission Line or vice versa!
+            if (itemIsTrans !== keyIsTrans) continue;
+            const nk = normFacilityMatchKey(k);
+            if (nk && (nk === targetKey || (!itemIsTrans && (targetKey.includes(nk) || nk.includes(targetKey))))) {
+                if (plan && Array.isArray(plan.items) && plan.items.length > 0) return plan;
+            }
+        }
+        return null;
+    }
+
+    function parseGanttWeekToken(tok) {
+        // e.g. "ก.ค. 69 W3" or "ส.ค. 2569 W1"
+        const s = String(tok || '').trim();
+        for (let mi = 0; mi < 12; mi++) {
+            if (s.startsWith(THAI_MONTHS_SHORT[mi])) {
+                const rest = s.slice(THAI_MONTHS_SHORT[mi].length).trim();
+                const ym = rest.match(/^(\d{2,4})/);
+                let yrBe = ym ? parseInt(ym[1], 10) : (new Date().getFullYear() + 543);
+                if (yrBe < 100) yrBe += 2500;
+                else if (yrBe < 2400) yrBe += 543;
+                return { month1: mi + 1, yearBe: yrBe };
+            }
+        }
+        return null;
+    }
+
+    function parseContractDateRange(contractStr) {
+        const s = String(contractStr || '');
+        const matches = Array.from(s.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/g));
+        if (matches.length < 2) return null;
+        const toDate = (m) => {
+            const day = parseInt(m[1], 10);
+            const mo = parseInt(m[2], 10);
+            let yr = parseInt(m[3], 10);
+            if (yr < 100) yr += 2500;
+            const yrAd = yr > 2400 ? yr - 543 : yr;
+            return new Date(yrAd, Math.max(0, Math.min(11, mo - 1)), Math.max(1, Math.min(31, day)));
+        };
+        const d1 = toDate(matches[0]);
+        const d2 = toDate(matches[1]);
+        return (d2 >= d1) ? { start: d1, end: d2 } : null;
+    }
+
+    function extractMilestoneMonthInYear(text, yrInt) {
+        const s = String(text || '');
+        if (!s) return null;
+        const shortYr = String(yrInt % 100).padStart(2, '0');
+        let foundMonth = null;
+        for (let mi = 0; mi < 12; mi++) {
+            const fullM = THAI_MONTHS_FULL[mi];
+            const shortM = THAI_MONTHS_SHORT[mi].replace('.', '\\.');
+            const re = new RegExp(`(?:${fullM}|${shortM})\\s*(?:พ\\.ศ\\.\\s*)?(?:${yrInt}|${shortYr})\\b`);
+            if (re.test(s)) {
+                foundMonth = mi + 1;
+            }
+        }
+        return foundMonth;
+    }
+
+    function cosineSCurveAt(t) {
+        const clamped = Math.max(0, Math.min(1, t));
+        return 0.5 * (1 - Math.cos(Math.PI * clamped));
+    }
+
+    /**
+     * Builds a dedicated, self-contained 12-Month S-Curve profile (idx 0 = ยกมา, idx 1..12 = ม.ค..ธ.ค. of yrInt)
+     * for ONE individual project (either a 115 kV Transmission Line OR a Substation — NEVER mixed).
+     */
+    function buildIndividualProjectSCurve(rawItem, summaryObj, category, ctx) {
+        const { yrInt, isAllYears, quarterKey, qDef, rawDash, liveProjects } = ctx;
+        const now = new Date();
+        const nowBe = now.getFullYear() + 543;
+        const nowM = now.getMonth() + 1;
+        const shortYr = String(yrInt % 100).padStart(2, '0');
+
+        // 1. Resolve linked live WBS project & Gantt plan for THIS specific project only
+        let lp = null;
+        if (rawItem && rawItem._liveProjectId !== undefined && rawItem._liveProjectId !== null) {
+            lp = liveProjects.find(p => String(p.id) === String(rawItem._liveProjectId)) || null;
+        }
+        if (!lp && typeof window.findMatchingPctsProject === 'function') {
+            try { lp = window.findMatchingPctsProject(rawItem, category, liveProjects); } catch (_) { lp = null; }
+        }
+        const gp = findMatchingGanttPlan(summaryObj.name, rawDash?.ganttPlans, category);
+
+        const latestActualPct = Math.min(100, Math.max(0, Number(
+            category === 'transmission' ? summaryObj.periodProgress : summaryObj.progress
+        ) || 0));
+        const isDone = latestActualPct >= 100 || summaryObj.liveStatus === 'แล้วเสร็จ';
+
+        // Cutoff month for plotting Actual S-Curve in yrInt
+        let baseCutoff = yrInt < nowBe ? 12 : (yrInt === nowBe ? nowM : 0);
+        if (quarterKey !== 'all') {
+            baseCutoff = Math.min(baseCutoff > 0 ? baseCutoff : qDef.endMonthNum, qDef.endMonthNum);
+        }
+
+        const labels = ['ยกมา', ...THAI_MONTHS_SHORT.map(m => `${m} ${shortYr}`)];
+        const planCum = new Array(13).fill(0);
+        const actualCum = new Array(13).fill(null);
+        const monthlyGains = new Array(13).fill(0);
+        let planSourceLabel = 'กรอบแผนเป้าหมาย (S-Curve)';
+        let actualSourceLabel = 'ผลงานจริงสะสม';
+
+        const textHints = `${rawItem?.remarks || ''} ${rawItem?.statusText || ''} ${rawItem?.contract || ''}`;
+        const milestoneM = extractMilestoneMonthInYear(textHints, yrInt);
+        const contractRange = parseContractDateRange(rawItem?.contract);
+
+        // ------------------------------------------------------------------
+        // A. Compute Monthly Actual S-Curve (actualCum[0..12]) & Gains
+        // ------------------------------------------------------------------
+        const mObj = (!isAllYears && rawItem && rawItem[`monthly${yrInt}`])
+            ? rawItem[`monthly${yrInt}`]
+            : (rawItem && yrInt === 2569 ? rawItem.monthly2569 : null);
+        const hasMonthlyGrid = Boolean(mObj && typeof mObj === 'object' && Object.values(mObj).some(v => Number(v) > 0));
+
+        if (hasMonthlyGrid) {
+            actualSourceLabel = 'ผลงานจริงรายเดือน';
+            const carry = Math.min(100, Math.max(0, Number(summaryObj.baseCarry) || 0));
+            actualCum[0] = Math.round(carry * 100) / 100;
+            monthlyGains[0] = actualCum[0];
+            let running = carry;
+            let lastGainM = 0;
+            for (let m = 1; m <= 12; m++) {
+                const g = Math.max(0, Number(mObj[THAI_MONTHS_SHORT[m - 1]]) || 0);
+                monthlyGains[m] = Math.round(g * 100) / 100;
+                if (g > 0) lastGainM = m;
+            }
+            const plotUntil = quarterKey !== 'all'
+                ? qDef.endMonthNum
+                : Math.max(baseCutoff, lastGainM, isDone ? (lastGainM || 12) : 0);
+            for (let m = 1; m <= 12; m++) {
+                running = Math.min(100, running + monthlyGains[m]);
+                if (m <= plotUntil) {
+                    actualCum[m] = Math.round(running * 100) / 100;
+                } else {
+                    monthlyGains[m] = 0;
+                }
+            }
+        } else if (gp && gp.items.some(it => Array.isArray(it.actualWeeks) && it.actualWeeks.length > 0)) {
+            actualSourceLabel = 'ผลงานจริงสะสม (ตารางแผน/ผล)';
+            let carryRaw = 0;
+            const mRaw = new Array(13).fill(0);
+            let lastActM = 0;
+            gp.items.forEach(it => {
+                const earned = Number(it.calcPct) || ((Number(it.weight) || 0) * (Number(it.actualPerf) || 0));
+                const weeks = Array.isArray(it.actualWeeks) ? it.actualWeeks : [];
+                if (earned <= 0 || !weeks.length) return;
+                const perW = earned / weeks.length;
+                weeks.forEach(wk => {
+                    const pw = parseGanttWeekToken(wk);
+                    if (!pw) return;
+                    if (pw.yearBe < yrInt) carryRaw += perW;
+                    else if (pw.yearBe === yrInt) {
+                        mRaw[pw.month1] += perW;
+                        if (pw.month1 > lastActM) lastActM = pw.month1;
+                    }
+                });
+            });
+            const sumRaw = carryRaw + mRaw.slice(1).reduce((a, b) => a + b, 0);
+            const scale = (sumRaw > 0 && latestActualPct > 0) ? (latestActualPct / sumRaw) : 1;
+            let running = Math.min(100, carryRaw * scale);
+            actualCum[0] = Math.round(running * 100) / 100;
+            monthlyGains[0] = actualCum[0];
+            const plotUntil = quarterKey !== 'all' ? qDef.endMonthNum : Math.max(baseCutoff, lastActM, 1);
+            for (let m = 1; m <= 12; m++) {
+                if (m <= plotUntil) {
+                    const g = mRaw[m] * scale;
+                    monthlyGains[m] = Math.round(g * 100) / 100;
+                    running = Math.min(100, running + g);
+                    actualCum[m] = Math.round(running * 100) / 100;
+                }
+            }
+        } else if (lp && Array.isArray(lp.tasks) && lp.tasks.some(t => t.startDate && t.endDate)) {
+            actualSourceLabel = 'ผลงานจริงสะสม (WBS)';
+            const totW = lp.tasks.reduce((s, t) => s + (Number(t.weight) || 0), 0) || 100;
+            const planAtMonthEnd = (yrAd, mo1) => {
+                const eom = new Date(yrAd, mo1, 0, 23, 59, 59);
+                let mp = 0;
+                lp.tasks.forEach(t => {
+                    if (!t.startDate || !t.endDate) return;
+                    const sd = new Date(t.startDate);
+                    const ed = new Date(t.endDate);
+                    const w = Number(t.weight) || 0;
+                    if (eom >= ed) mp += w;
+                    else if (eom > sd && ed > sd) mp += ((eom - sd) / (ed - sd)) * w;
+                });
+                return Math.min(100, (mp / totW) * 100);
+            };
+            const plotUntil = Math.max(1, baseCutoff || (isDone ? (milestoneM || 12) : 12));
+            const refPlanAtEnd = planAtMonthEnd(yrInt - 543, plotUntil);
+            const ratio = refPlanAtEnd > 0 ? (latestActualPct / refPlanAtEnd) : 0;
+            const carryEst = Math.min(latestActualPct, planAtMonthEnd(yrInt - 543 - 1, 12) * ratio);
+            actualCum[0] = Math.round(carryEst * 100) / 100;
+            monthlyGains[0] = actualCum[0];
+            let prev = actualCum[0];
+            for (let m = 1; m <= plotUntil; m++) {
+                const val = (m === plotUntil)
+                    ? latestActualPct
+                    : Math.min(latestActualPct, Math.min(100, planAtMonthEnd(yrInt - 543, m) * ratio));
+                const rounded = Math.round(val * 100) / 100;
+                actualCum[m] = rounded;
+                monthlyGains[m] = Math.max(0, Math.round((rounded - prev) * 100) / 100);
+                prev = rounded;
+            }
+        } else {
+            // Contract / Milestone / Carry-over trajectory for projects without task-level monthly breakdown
+            let carryStart = 0;
+            if (contractRange) {
+                const prevYrEnd = new Date(yrInt - 543 - 1, 11, 31, 23, 59, 59);
+                if (prevYrEnd > contractRange.start && contractRange.end > contractRange.start) {
+                    const t0 = (prevYrEnd - contractRange.start) / (contractRange.end - contractRange.start);
+                    carryStart = Math.min(latestActualPct, Math.round(cosineSCurveAt(t0) * 1000) / 10);
+                }
+            } else if (category === 'transmission' && Number(summaryObj.baseCarry) > 0 && Number(summaryObj.baseCarry) < latestActualPct) {
+                carryStart = Number(summaryObj.baseCarry) || 0;
+            } else if (isDone && milestoneM && milestoneM <= 4) {
+                // Early-year completion (e.g. Feb/Mar): project carried ~75-85% from prior year
+                carryStart = Math.max(0, 100 - milestoneM * 12);
+            } else if (String(summaryObj.project || '').includes(String(yrInt - 1)) || String(summaryObj.wbs || '').includes(`-${String((yrInt - 1) % 100)}-`)) {
+                carryStart = Math.min(latestActualPct * 0.65, 65);
+            }
+
+            const finishM = isDone
+                ? (milestoneM || (contractRange && (contractRange.end.getFullYear() + 543 === yrInt) ? (contractRange.end.getMonth() + 1) : (baseCutoff || 12)))
+                : Math.max(1, baseCutoff || 12);
+            const plotUntil = quarterKey !== 'all' ? qDef.endMonthNum : Math.max(finishM, baseCutoff);
+
+            actualCum[0] = Math.round(carryStart * 100) / 100;
+            monthlyGains[0] = actualCum[0];
+            let prev = actualCum[0];
+            const spanMonths = Math.max(1, finishM);
+            for (let m = 1; m <= plotUntil; m++) {
+                let val;
+                if (m >= finishM) {
+                    val = latestActualPct;
+                } else {
+                    val = carryStart + (latestActualPct - carryStart) * cosineSCurveAt(m / spanMonths);
+                }
+                const rounded = Math.round(Math.min(100, Math.max(prev, val)) * 100) / 100;
+                actualCum[m] = rounded;
+                monthlyGains[m] = Math.max(0, Math.round((rounded - prev) * 100) / 100);
+                prev = rounded;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // B. Compute Monthly Planned S-Curve (planCum[0..12])
+        // ------------------------------------------------------------------
+        if (lp && Array.isArray(lp.tasks) && lp.tasks.some(t => t.startDate && t.endDate)) {
+            planSourceLabel = 'แผนงานสะสม (WBS)';
+            const totW = lp.tasks.reduce((s, t) => s + (Number(t.weight) || 0), 0) || 100;
+            const evalPlan = (eomDate) => {
+                let mp = 0;
+                lp.tasks.forEach(t => {
+                    if (!t.startDate || !t.endDate) return;
+                    const sd = new Date(t.startDate);
+                    const ed = new Date(t.endDate);
+                    const w = Number(t.weight) || 0;
+                    if (eomDate >= ed) mp += w;
+                    else if (eomDate > sd && ed > sd) mp += ((eomDate - sd) / (ed - sd)) * w;
+                });
+                return Math.round(Math.min(100, Math.max(0, (mp / totW) * 100)) * 100) / 100;
+            };
+            planCum[0] = evalPlan(new Date(yrInt - 543 - 1, 11, 31, 23, 59, 59));
+            for (let m = 1; m <= 12; m++) {
+                planCum[m] = evalPlan(new Date(yrInt - 543, m, 0, 23, 59, 59));
+            }
+        } else if (gp && gp.items.some(it => Array.isArray(it.planWeeks) && it.planWeeks.length > 0)) {
+            planSourceLabel = 'แผนงานสะสม (Gantt)';
+            let carryP = 0;
+            const mPlan = new Array(13).fill(0);
+            const rawTotW = gp.items.reduce((s, it) => s + (Number(it.planCalcPct) || ((Number(it.weight) || 0) * 100) || 0), 0) || 100;
+            gp.items.forEach(it => {
+                const itemPct = ((Number(it.planCalcPct) || ((Number(it.weight) || 0) * 100) || 0) / rawTotW) * 100;
+                const weeks = Array.isArray(it.planWeeks) ? it.planWeeks : [];
+                if (itemPct <= 0 || !weeks.length) return;
+                const perW = itemPct / weeks.length;
+                weeks.forEach(wk => {
+                    const pw = parseGanttWeekToken(wk);
+                    if (!pw) return;
+                    if (pw.yearBe < yrInt) carryP += perW;
+                    else if (pw.yearBe === yrInt) mPlan[pw.month1] += perW;
+                });
+            });
+            let runP = Math.min(100, carryP);
+            planCum[0] = Math.round(runP * 100) / 100;
+            for (let m = 1; m <= 12; m++) {
+                runP = Math.min(100, runP + mPlan[m]);
+                planCum[m] = Math.round(runP * 100) / 100;
+            }
+        } else if (contractRange) {
+            planSourceLabel = 'แผนตามกรอบสัญญา';
+            const evalContract = (dt) => {
+                if (dt <= contractRange.start) return 0;
+                if (dt >= contractRange.end) return 100;
+                const t = (dt - contractRange.start) / Math.max(1, contractRange.end - contractRange.start);
+                return Math.round(cosineSCurveAt(t) * 10000) / 100;
+            };
+            planCum[0] = evalContract(new Date(yrInt - 543 - 1, 11, 31, 23, 59, 59));
+            for (let m = 1; m <= 12; m++) {
+                planCum[m] = evalContract(new Date(yrInt - 543, m, 0, 23, 59, 59));
+            }
+        } else {
+            planSourceLabel = 'กรอบแผนเป้าหมาย (S-Curve)';
+            const startCarry = actualCum[0] !== null ? actualCum[0] : 0;
+            let firstActM = 1;
+            const nonZeroGainIdx = monthlyGains.findIndex((g, idx) => idx >= 1 && g > 0);
+            if (nonZeroGainIdx > 1 && startCarry === 0) {
+                firstActM = Math.max(1, nonZeroGainIdx - 1);
+            }
+            let lastActM = 12;
+            for (let m = 12; m >= 1; m--) {
+                if (monthlyGains[m] > 0) { lastActM = m; break; }
+            }
+            const targetEndM = milestoneM || (isDone ? Math.max(firstActM + 1, lastActM) : 12);
+            planCum[0] = Math.round(startCarry * 100) / 100;
+            for (let m = 1; m <= 12; m++) {
+                if (m < firstActM) {
+                    planCum[m] = planCum[0];
+                } else if (m >= targetEndM) {
+                    planCum[m] = 100;
+                } else {
+                    const span = Math.max(1, targetEndM - firstActM + 1);
+                    const t = (m - firstActM + 1) / span;
+                    planCum[m] = Math.round((startCarry + (100 - startCarry) * cosineSCurveAt(t)) * 100) / 100;
+                }
+            }
+        }
+
+        // Latest plotted actual index
+        let latestIdx = 0;
+        for (let m = 12; m >= 0; m--) {
+            if (actualCum[m] !== null && isFinite(actualCum[m])) {
+                latestIdx = m;
+                break;
+            }
+        }
+        const curActualVal = actualCum[latestIdx] ?? latestActualPct;
+        const curPlanVal = planCum[latestIdx] ?? 0;
+        const varianceVal = Math.round((curActualVal - curPlanVal) * 100) / 100;
+
+        // Per-project Q1..Q4 cumulative & quarterly gain breakdown
+        const qEndIdx = { Q1: 3, Q2: 6, Q3: 9, Q4: 12 };
+        const qBreakdown = Q_KEYS.map((qk) => {
+            const eIdx = qEndIdx[qk];
+            const sIdx = eIdx - 2;
+            const qGain = Math.round((monthlyGains[sIdx] + monthlyGains[sIdx + 1] + monthlyGains[eIdx]) * 100) / 100;
+            return {
+                key: qk,
+                planEnd: planCum[eIdx],
+                actualEnd: actualCum[eIdx],
+                qGain
+            };
+        });
+
+        return {
+            labels,
+            planCum,
+            actualCum,
+            monthlyGains,
+            planSourceLabel,
+            actualSourceLabel,
+            latestIdx,
+            curActualVal,
+            curPlanVal,
+            varianceVal,
+            isDone,
+            qBreakdown
+        };
+    }
+
     // ==========================================================================
     // 1. MULTI-DIMENSIONAL YEAR & QUARTER ANALYTICS ENGINE
     // ==========================================================================
@@ -272,7 +663,7 @@
 
             const selectedGain = quarterKey === 'all' ? sumYearGain : qGains[quarterKey];
 
-            return {
+            const transSummary = {
                 no: idx + 1,
                 name: item.name || `สายส่งรายการที่ ${idx + 1}`,
                 project: item.project || '-',
@@ -288,6 +679,10 @@
                 liveStatus: item._liveProjectStatus || '',
                 remarks: item.remarks || ''
             };
+            transSummary.scurve = buildIndividualProjectSCurve(item, transSummary, 'transmission', {
+                yrInt, isAllYears, quarterKey, qDef, rawDash, liveProjects
+            });
+            return transSummary;
         });
 
         // If a specific quarter Q1..Q4 is chosen, keep all projects active in that year,
@@ -351,7 +746,7 @@
                     if (tw > 0) qPlannedPct = Math.round((tp / tw) * 1000) / 10;
                 }
             }
-            return {
+            const subSummary = {
                 no: idx + 1,
                 name: s.name || `สถานีไฟฟ้า #${idx + 1}`,
                 project: s.project || '-',
@@ -364,6 +759,10 @@
                 statusText: s.statusText || '-',
                 supervisor: s.supervisor || '-'
             };
+            subSummary.scurve = buildIndividualProjectSCurve(s, subSummary, 'substation', {
+                yrInt, isAllYears, quarterKey, qDef, rawDash, liveProjects
+            });
+            return subSummary;
         });
 
         const subsCompleted = filteredSubs.filter(s => s.progress >= 100 || s.liveStatus === 'แล้วเสร็จ').length;
@@ -1467,7 +1866,7 @@
 
         // Footer Bar
         slide.addShape(pptx.ShapeType.rect, { x: 0.45, y: 7.12, w: 12.43, h: 0.01, fill: { color: 'E2E8F0' }, line: { color: 'E2E8F0', width: 0 } });
-        slide.addText('การไฟฟ้าส่วนภูมิภาค เขต 3 (ภาคกลาง) จ.นครปฐม • แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ผจส.กรย.(ก3))', {
+        slide.addText('การไฟฟ้าส่วนภูมิภาค เขต 3 (ภาคกลาง) จ.นครปฐม • แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ผจส.กรย.ฝวบ.กฟก.3)', {
             x: 0.45, y: 7.16, w: 8.6, h: 0.26,
             fontFace: FONT_THAI, fontSize: 8.5, color: '64748B', valign: 'middle'
         });
@@ -1475,6 +1874,483 @@
             x: 9.1, y: 7.16, w: 3.78, h: 0.26,
             fontFace: FONT_THAI, fontSize: 8.5, bold: true, color: '742C81',
             align: 'right', valign: 'middle'
+        });
+    }
+
+    // Individual Per-Project High-DPI S-Curve Chart Renderer (Strictly separated: Transmission vs Substation)
+    function renderSingleProjectSCurvePng(projItem, category, ds) {
+        const sc = projItem.scurve;
+        const isTrans = category === 'transmission';
+        const { canvas, ctx, w, h } = createHiDpiCanvas(855, 560, 2.6);
+        fillRoundRect(ctx, 2, 2, w - 4, h - 4, 18, '#FFFFFF', '#E2E8F0', 1.5);
+
+        const themePrimary = isTrans ? '#742C81' : '#0284C7';
+        const themeSecondary = isTrans ? '#A855F7' : '#38BDF8';
+        const themeSoftBg = isTrans ? '#FAF5FF' : '#F0F9FF';
+        const themeSoftBorder = isTrans ? '#D8B4FE' : '#BAE6FD';
+        const themeDarkTxt = isTrans ? '#581C87' : '#075985';
+        const catBadgeTxt = isTrans ? '⚡ สายส่ง 115 kV (แยกเฉพาะโครงการ)' : '🏭 สถานีไฟฟ้า (แยกเฉพาะโครงการ)';
+
+        // Category Pill inside Chart Card
+        ctx.font = `700 11px "${FONT_THAI}", sans-serif`;
+        const badgeW = ctx.measureText(catBadgeTxt).width + 22;
+        fillRoundRect(ctx, 22, 16, badgeW, 24, 12, themeSoftBg, themeSoftBorder, 1.2);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = themeDarkTxt;
+        ctx.fillText(catBadgeTxt, 33, 32);
+
+        // Chart Title & Project Name
+        ctx.fillStyle = '#0F172A';
+        ctx.font = `700 15px "${FONT_THAI}", sans-serif`;
+        ctx.fillText(truncCanvasText(ctx, `S-Curve แผนงานเทียบผลงานสะสมรายเดือน (${ds.yearLabel})`, w - badgeW - 55), 22 + badgeW + 12, 33);
+
+        // Legend Row
+        const legY = 58;
+        // 1) Actual solid line
+        ctx.strokeStyle = sc.isDone ? '#059669' : themePrimary;
+        ctx.lineWidth = 3.4;
+        ctx.beginPath(); ctx.moveTo(24, legY - 4); ctx.lineTo(50, legY - 4); ctx.stroke();
+        ctx.beginPath(); ctx.arc(37, legY - 4, 4.2, 0, Math.PI * 2);
+        ctx.fillStyle = sc.isDone ? '#059669' : themePrimary; ctx.fill();
+        ctx.fillStyle = '#334155';
+        ctx.font = `600 11px "${FONT_THAI}", sans-serif`;
+        ctx.fillText(`${sc.actualSourceLabel} (%)`, 57, legY);
+
+        // 2) Planned dashed line
+        const leg2X = 255;
+        ctx.save();
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = '#D97706';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(leg2X, legY - 4); ctx.lineTo(leg2X + 26, legY - 4); ctx.stroke();
+        ctx.restore();
+        ctx.beginPath(); ctx.arc(leg2X + 13, legY - 4, 3.8, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFFFFF'; ctx.fill();
+        ctx.strokeStyle = '#D97706'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = '#334155';
+        ctx.fillText(`${sc.planSourceLabel} (%)`, leg2X + 33, legY);
+
+        // 3) Monthly gain bars
+        const leg3X = 515;
+        fillRoundRect(ctx, leg3X, legY - 10, 14, 11, 3, themeSecondary);
+        ctx.fillStyle = '#334155';
+        ctx.fillText('แท่งกราฟ: % ผลงานทำเพิ่มรายเดือน (และยอดยกมา)', leg3X + 20, legY);
+
+        // Plot Dimensions
+        const padL = 58, padR = 28, padT = 104, padB = 58;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+        const nCols = sc.labels.length; // 13: ยกมา + 12 months
+        const colW = plotW / nCols;
+
+        // Quarter Background Bands (Q1: cols 1..3, Q2: cols 4..6, Q3: cols 7..9, Q4: cols 10..12)
+        const qBands = [
+            { key: 'Q1', sCol: 1, eCol: 3, title: 'Q1 (ม.ค.–มี.ค.)' },
+            { key: 'Q2', sCol: 4, eCol: 6, title: 'Q2 (เม.ย.–มิ.ย.)' },
+            { key: 'Q3', sCol: 7, eCol: 9, title: 'Q3 (ก.ค.–ก.ย.)' },
+            { key: 'Q4', sCol: 10, eCol: 12, title: 'Q4 (ต.ค.–ธ.ค.)' }
+        ];
+        qBands.forEach((qb, qi) => {
+            const bx = padL + qb.sCol * colW;
+            const bw = (qb.eCol - qb.sCol + 1) * colW;
+            const isSelQ = ds.quarterKey !== 'all' && ds.quarterKey === qb.key;
+            if (isSelQ) {
+                fillRoundRect(ctx, bx + 1, padT - 26, bw - 2, plotH + 26, 8, 'rgba(245, 158, 11, 0.10)', 'rgba(245, 158, 11, 0.45)', 1.3);
+            } else if (qi % 2 === 0) {
+                ctx.fillStyle = isTrans ? 'rgba(116, 44, 129, 0.025)' : 'rgba(2, 132, 199, 0.028)';
+                ctx.fillRect(bx, padT - 24, bw, plotH + 24);
+            }
+            // Quarter Header Pill Label
+            ctx.textAlign = 'center';
+            ctx.fillStyle = isSelQ ? '#B45309' : '#64748B';
+            ctx.font = `700 10.5px "${FONT_THAI}", sans-serif`;
+            ctx.fillText(isSelQ ? `★ ${qb.title}` : qb.title, bx + bw / 2, padT - 9);
+        });
+
+        // Carry-over header label above col 0
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#64748B';
+        ctx.font = `600 10px "${FONT_THAI}", sans-serif`;
+        ctx.fillText('ปีก่อน', padL + colW / 2, padT - 9);
+
+        // Horizontal Y-Axis Gridlines (0%..100%)
+        ctx.textAlign = 'right';
+        for (let pct = 0; pct <= 100; pct += 20) {
+            const gy = padT + plotH - (pct / 100) * plotH;
+            ctx.strokeStyle = pct === 0 ? '#CBD5E1' : '#E2E8F0';
+            ctx.lineWidth = pct === 0 ? 1.5 : 1;
+            ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(padL + plotW, gy); ctx.stroke();
+            ctx.fillStyle = '#64748B';
+            ctx.font = `600 10.5px "${FONT_THAI}", sans-serif`;
+            ctx.fillText(`${pct}%`, padL - 9, gy + 4);
+        }
+
+        // Vertical Quarter Divider Hairlines
+        [1, 4, 7, 10].forEach(cIdx => {
+            const vx = padL + cIdx * colW;
+            ctx.strokeStyle = '#E2E8F0';
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(vx, padT - 22); ctx.lineTo(vx, padT + plotH); ctx.stroke();
+        });
+
+        const ptsPlan = [];
+        const ptsActual = [];
+
+        // Draw Monthly Gain Bars & Collect S-Curve Coordinates
+        for (let i = 0; i < nCols; i++) {
+            const cx = padL + i * colW + colW / 2;
+            const isBase = i === 0;
+            const gain = Math.min(100, Math.max(0, Number(sc.monthlyGains[i]) || 0));
+
+            if (gain > 0.05) {
+                const barH = Math.max(4, (gain / 100) * plotH);
+                const barW = Math.min(28, colW * 0.52);
+                const bx = cx - barW / 2;
+                const by = padT + plotH - barH;
+                const bGrad = ctx.createLinearGradient(0, by, 0, padT + plotH);
+                if (isBase) {
+                    bGrad.addColorStop(0, '#94A3B8');
+                    bGrad.addColorStop(1, '#CBD5E1');
+                } else {
+                    bGrad.addColorStop(0, themePrimary);
+                    bGrad.addColorStop(1, themeSecondary);
+                }
+                ctx.save();
+                ctx.globalAlpha = isBase ? 0.45 : 0.34;
+                fillRoundRect(ctx, bx, by, barW, barH, 5, bGrad);
+                ctx.restore();
+
+                // Bar +Gain Label (smart placement so it never collides with cumulative line pill)
+                const cumValHere = (sc.actualCum[i] !== null && isFinite(sc.actualCum[i])) ? Number(sc.actualCum[i]) : null;
+                const sameAsCum = !isBase && cumValHere !== null && Math.abs(cumValHere - gain) < 0.5;
+                if (!sameAsCum) {
+                    ctx.textAlign = 'center';
+                    const gTxt = isBase ? fmtPct(gain, 0) : `+${fmtPct(gain, gain % 1 === 0 ? 0 : 1)}`;
+                    const closeToCumLine = cumValHere !== null && Math.abs(cumValHere - gain) < 9;
+                    if (closeToCumLine && barH >= 18) {
+                        ctx.fillStyle = '#FFFFFF';
+                        ctx.font = `700 9px "${FONT_THAI}", sans-serif`;
+                        ctx.fillText(gTxt, cx, by + 13);
+                    } else if (!closeToCumLine) {
+                        ctx.fillStyle = isBase ? '#475569' : themeDarkTxt;
+                        ctx.font = `700 9.5px "${FONT_THAI}", sans-serif`;
+                        ctx.fillText(gTxt, cx, Math.min(padT + plotH - 5, by - 5));
+                    }
+                }
+            }
+
+            // X-Axis Month Labels
+            ctx.textAlign = 'center';
+            ctx.fillStyle = i === sc.latestIdx ? themeDarkTxt : '#334155';
+            ctx.font = `${i === sc.latestIdx ? '700' : '600'} 10.5px "${FONT_THAI}", sans-serif`;
+            const parts = String(sc.labels[i]).split(' ');
+            ctx.fillText(parts[0], cx, padT + plotH + 19);
+            if (parts[1]) {
+                ctx.fillStyle = '#94A3B8';
+                ctx.font = `500 9.5px "${FONT_THAI}", sans-serif`;
+                ctx.fillText(parts[1], cx, padT + plotH + 33);
+            }
+
+            const pVal = Math.min(100, Math.max(0, Number(sc.planCum[i]) || 0));
+            ptsPlan.push({ x: cx, y: padT + plotH - (pVal / 100) * plotH, val: pVal, idx: i });
+
+            if (sc.actualCum[i] !== null && isFinite(sc.actualCum[i])) {
+                const aVal = Math.min(100, Math.max(0, Number(sc.actualCum[i])));
+                ptsActual.push({ x: cx, y: padT + plotH - (aVal / 100) * plotH, val: aVal, idx: i, gain });
+            }
+        }
+
+        // 1. Draw Planned S-Curve (Soft Gold Area + Dashed Gold Line)
+        if (ptsPlan.length >= 2) {
+            ctx.save();
+            const areaGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+            areaGrad.addColorStop(0, 'rgba(245, 158, 11, 0.10)');
+            areaGrad.addColorStop(1, 'rgba(245, 158, 11, 0.01)');
+            ctx.beginPath();
+            ctx.moveTo(ptsPlan[0].x, padT + plotH);
+            ptsPlan.forEach(pt => ctx.lineTo(pt.x, pt.y));
+            ctx.lineTo(ptsPlan[ptsPlan.length - 1].x, padT + plotH);
+            ctx.closePath();
+            ctx.fillStyle = areaGrad;
+            ctx.fill();
+
+            ctx.setLineDash([7, 5]);
+            ctx.strokeStyle = '#D97706';
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ptsPlan.forEach((pt, idx) => {
+                if (idx === 0) ctx.moveTo(pt.x, pt.y);
+                else ctx.lineTo(pt.x, pt.y);
+            });
+            ctx.stroke();
+            ctx.restore();
+
+            ptsPlan.forEach(pt => {
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, 3.6, 0, Math.PI * 2);
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fill();
+                ctx.strokeStyle = '#D97706';
+                ctx.lineWidth = 1.8;
+                ctx.stroke();
+            });
+        }
+
+        // 2. Draw Actual Cumulative S-Curve (Solid Category Color / Emerald when 100%)
+        const actLineCol = sc.isDone ? '#059669' : themePrimary;
+        if (ptsActual.length >= 1) {
+            if (ptsActual.length >= 2) {
+                ctx.save();
+                const actArea = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+                actArea.addColorStop(0, sc.isDone ? 'rgba(16, 185, 129, 0.16)' : (isTrans ? 'rgba(116, 44, 129, 0.15)' : 'rgba(2, 132, 199, 0.15)'));
+                actArea.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+                ctx.beginPath();
+                ctx.moveTo(ptsActual[0].x, padT + plotH);
+                ptsActual.forEach(pt => ctx.lineTo(pt.x, pt.y));
+                ctx.lineTo(ptsActual[ptsActual.length - 1].x, padT + plotH);
+                ctx.closePath();
+                ctx.fillStyle = actArea;
+                ctx.fill();
+
+                ctx.strokeStyle = actLineCol;
+                ctx.lineWidth = 3.6;
+                ctx.lineJoin = 'round';
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ptsActual.forEach((pt, idx) => {
+                    if (idx === 0) ctx.moveTo(pt.x, pt.y);
+                    else ctx.lineTo(pt.x, pt.y);
+                });
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // Draw nodes & smart non-overlapping callout pills on key milestones (base, quarter-ends, months with gain, latest)
+            let lastPillX = -999;
+            ptsActual.forEach((pt, pIdx) => {
+                const isLast = pIdx === ptsActual.length - 1;
+                const isFirst = pIdx === 0;
+                const prevVal = pIdx > 0 ? ptsActual[pIdx - 1].val : -1;
+                const changedFromPrev = Math.abs(pt.val - prevVal) >= 0.1;
+                const rNode = isLast ? 6.5 : (pt.gain > 0 ? 5 : 3.8);
+
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, rNode, 0, Math.PI * 2);
+                ctx.fillStyle = isLast && sc.isDone ? '#059669' : actLineCol;
+                ctx.fill();
+                ctx.strokeStyle = '#FFFFFF';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                const nearLast = !isLast && (ptsActual[ptsActual.length - 1].x - pt.x < 46) && Math.abs(ptsActual[ptsActual.length - 1].val - pt.val) < 0.1;
+                const wantLabel = isLast ||
+                    (isFirst && pt.val > 0) ||
+                    (!nearLast && pt.val > 0 && changedFromPrev && (pt.x - lastPillX >= 44));
+                if (wantLabel) {
+                    const txt = fmtPct(pt.val, pt.val % 1 === 0 ? 0 : 1);
+                    ctx.font = `700 ${isLast ? '11' : '9.8'}px "${FONT_THAI}", sans-serif`;
+                    const tw = ctx.measureText(txt).width + 11;
+                    const px = Math.min(w - padR - tw / 2 + 6, Math.max(padL + tw / 2 - 6, pt.x));
+                    const py = Math.max(padT + 2, pt.y - 23);
+                    const pillBg = isLast
+                        ? (sc.isDone ? '#DCFCE7' : themeSoftBg)
+                        : '#FFFFFF';
+                    const pillBorder = isLast
+                        ? (sc.isDone ? '#10B981' : themePrimary)
+                        : '#CBD5E1';
+                    fillRoundRect(ctx, px - tw / 2, py, tw, 17, 8, pillBg, pillBorder, isLast ? 1.4 : 1);
+                    ctx.textAlign = 'center';
+                    ctx.fillStyle = isLast ? (sc.isDone ? '#065F46' : themeDarkTxt) : '#1E293B';
+                    ctx.fillText(txt, px, py + 12);
+                    lastPillX = px;
+                }
+            });
+        }
+
+        return canvas.toDataURL('image/png');
+    }
+
+    /**
+     * Appends 1 dedicated 16:9 Widescreen S-Curve slide per individual project in `items`
+     * strictly for ONE category ('transmission' OR 'substation' — never mixed).
+     */
+    function addIndividualProjectSCurveSlides(pptx, items, category, ds, nextSlideNoFn, totalContentSlides, periodPillText) {
+        const isTrans = category === 'transmission';
+        const catHex = isTrans ? '742C81' : '0284C7';
+        const catBgHex = isTrans ? 'FAF5FF' : 'F0F9FF';
+        const catBorderHex = isTrans ? 'D8B4FE' : 'BAE6FD';
+        const catTagPrefix = isTrans ? 'S-CURVE สายส่ง 115 kV' : 'S-CURVE สถานีไฟฟ้า';
+        const catTitleNoun = isTrans ? 'งานก่อสร้างสายส่ง 115 kV' : 'งานก่อสร้างสถานีไฟฟ้า';
+
+        if (!items || items.length === 0) {
+            const pageNo = nextSlideNoFn();
+            const emptySlide = pptx.addSlide();
+            addExecutiveSlideChrome(pptx, emptySlide, {
+                tag: catTagPrefix,
+                title: `กราฟ S-Curve แยกรายโครงการ — ${catTitleNoun} (${ds.yearLabel})`,
+                subtitle: `ไม่มีรายการโครงการในหมวด${catTitleNoun} สำหรับขอบเขต ${ds.periodTitle}`,
+                periodText: periodPillText,
+                lastUpdated: ds.lastUpdatedText
+            }, pageNo, totalContentSlides);
+            emptySlide.addShape(pptx.ShapeType.roundRect, {
+                x: 1.5, y: 2.4, w: 10.33, h: 2.6,
+                rectRadius: 0.16,
+                fill: { color: 'FFFFFF' },
+                line: { color: 'CBD5E1', width: 1 }
+            });
+            emptySlide.addText(`ไม่มีข้อมูลโครงการ${catTitleNoun} ในช่วง ${ds.yearLabel}`, {
+                x: 1.5, y: 2.4, w: 10.33, h: 2.6,
+                fontFace: FONT_THAI, fontSize: 16, bold: true, color: '64748B',
+                align: 'center', valign: 'middle'
+            });
+            return;
+        }
+
+        items.forEach((proj, idx) => {
+            const pageNo = nextSlideNoFn();
+            const slide = pptx.addSlide();
+            const sc = proj.scurve;
+            const totalInCat = items.length;
+
+            addExecutiveSlideChrome(pptx, slide, {
+                tag: `${catTagPrefix} (${idx + 1}/${totalInCat})`,
+                title: cleanOneLine(proj.name, 78),
+                subtitle: isTrans
+                    ? `[หมวดสายส่ง 115 kV — โครงการที่ ${idx + 1} จาก ${totalInCat}] แผนงาน: ${proj.project}  •  ระยะทาง: ${fmtNum(proj.circuitKm)} วงจร-กม.  •  ผู้ดำเนินการ: ${proj.builder}`
+                    : `[หมวดสถานีไฟฟ้า — โครงการที่ ${idx + 1} จาก ${totalInCat}] แผนงาน: ${proj.project}  •  WBS: ${proj.wbs}  •  ผู้รับจ้าง: ${cleanOneLine(proj.contractor, 45)}`,
+                periodText: periodPillText,
+                lastUpdated: ds.lastUpdatedText
+            }, pageNo, totalContentSlides);
+
+            // Left Main Chart: 100% Dedicated Single-Project S-Curve
+            slide.addImage({
+                data: renderSingleProjectSCurvePng(proj, category, ds),
+                x: 0.45, y: 0.92, w: 8.58, h: 6.04
+            });
+
+            // Right Panel (x: 9.18, w: 3.70): Project KPIs, Quarterly Breakdown & Editable Details
+            const rx = 9.18, rw = 3.70;
+
+            // 1. Top Status & Variance Summary Card
+            const diff = sc.varianceVal;
+            let statusTxt = 'ตามแผนงาน';
+            let statusBg = 'E0F2FE', statusCol = '0369A1';
+            if (sc.isDone) {
+                statusTxt = 'ก่อสร้างแล้วเสร็จ 100%';
+                statusBg = 'DCFCE7'; statusCol = '166534';
+            } else if (diff >= 1) {
+                statusTxt = `เร็วกว่าแผน +${fmtPct(diff, 1)}`;
+                statusBg = 'DCFCE7'; statusCol = '166534';
+            } else if (diff <= -2) {
+                statusTxt = `ช้ากว่าแผน ${fmtPct(diff, 1)}`;
+                statusBg = 'FEE2E2'; statusCol = '991B1B';
+            } else if (sc.curActualVal <= 0) {
+                statusTxt = proj.liveStatus || 'เตรียมการ / รอดำเนินการ';
+                statusBg = 'FEF3C7'; statusCol = '92400E';
+            }
+
+            slide.addShape(pptx.ShapeType.roundRect, {
+                x: rx, y: 0.92, w: rw, h: 1.62,
+                rectRadius: 0.12,
+                fill: { color: 'FFFFFF' },
+                line: { color: 'CBD5E1', width: 1 }
+            });
+            slide.addShape(pptx.ShapeType.roundRect, {
+                x: rx + 0.12, y: 1.03, w: rw - 0.24, h: 0.32,
+                rectRadius: 0.08,
+                fill: { color: statusBg },
+                line: { color: statusCol, width: 0.6 }
+            });
+            slide.addText(statusTxt, {
+                x: rx + 0.12, y: 1.03, w: rw - 0.24, h: 0.32,
+                fontFace: FONT_THAI, fontSize: 10, bold: true, color: statusCol,
+                align: 'center', valign: 'middle'
+            });
+
+            // 3 Mini KPI Metrics (แผนสะสม | ผลจริงสะสม | ผลต่าง)
+            const miniKpis = [
+                { lbl: 'แผนสะสม', val: fmtPct(sc.curPlanVal, 1), col: 'B45309', bg: 'FFFBEB' },
+                { lbl: 'ผลจริงสะสม', val: fmtPct(sc.curActualVal, 1), col: sc.isDone ? '047857' : catHex, bg: sc.isDone ? 'ECFDF5' : catBgHex },
+                { lbl: 'เทียบแผน', val: `${diff >= 0 ? '+' : ''}${fmtPct(diff, 1)}`, col: diff >= 0 ? '047857' : 'B91C1C', bg: diff >= 0 ? 'ECFDF5' : 'FEF2F2' }
+            ];
+            miniKpis.forEach((mk, mi) => {
+                const mx = rx + 0.12 + mi * 1.18;
+                slide.addShape(pptx.ShapeType.roundRect, {
+                    x: mx, y: 1.44, w: 1.10, h: 0.98,
+                    rectRadius: 0.08,
+                    fill: { color: mk.bg },
+                    line: { color: 'E2E8F0', width: 0.75 }
+                });
+                slide.addText(mk.lbl, {
+                    x: mx, y: 1.50, w: 1.10, h: 0.24,
+                    fontFace: FONT_THAI, fontSize: 8.5, bold: true, color: '475569', align: 'center'
+                });
+                slide.addText(mk.val, {
+                    x: mx, y: 1.78, w: 1.10, h: 0.52,
+                    fontFace: FONT_THAI, fontSize: 13.5, bold: true, color: mk.col, align: 'center', valign: 'middle'
+                });
+            });
+
+            // 2. Per-Project Quarterly Breakdown Table (Q1..Q4 of THIS project only)
+            const qRows = [[
+                { text: 'ไตรมาส', options: { bold: true, color: 'FFFFFF', fill: { color: catHex }, align: 'center' } },
+                { text: 'แผนสะสม', options: { bold: true, color: 'FFFFFF', fill: { color: catHex }, align: 'right' } },
+                { text: 'เพิ่มใน Q', options: { bold: true, color: 'FFFFFF', fill: { color: catHex }, align: 'right' } },
+                { text: 'ผลจริงสะสม', options: { bold: true, color: 'FFFFFF', fill: { color: catHex }, align: 'right' } }
+            ]];
+            sc.qBreakdown.forEach((qb, qi) => {
+                const isSelQ = ds.quarterKey === qb.key;
+                const rBg = isSelQ ? 'FFFBEB' : (qi % 2 === 0 ? 'FFFFFF' : 'F8FAFC');
+                const hasAct = qb.actualEnd !== null && isFinite(qb.actualEnd);
+                qRows.push([
+                    { text: isSelQ ? `${qb.key} ★` : qb.key, options: { bold: true, align: 'center', fill: { color: rBg }, color: isSelQ ? 'B45309' : '1E293B' } },
+                    { text: fmtPct(qb.planEnd, 1), options: { align: 'right', fill: { color: rBg }, color: '64748B' } },
+                    { text: qb.qGain > 0 ? `+${fmtPct(qb.qGain, 1)}` : '-', options: { align: 'right', fill: { color: rBg }, color: qb.qGain > 0 ? 'B45309' : '94A3B8', bold: qb.qGain > 0 } },
+                    { text: hasAct ? fmtPct(qb.actualEnd, 1) : '-', options: { align: 'right', fill: { color: rBg }, color: hasAct ? (qb.actualEnd >= 100 ? '047857' : catHex) : '94A3B8', bold: hasAct } }
+                ]);
+            });
+            slide.addTable(qRows, {
+                x: rx, y: 2.66, w: rw,
+                colW: [0.78, 0.96, 0.94, 1.02],
+                fontFace: FONT_THAI,
+                fontSize: 8.4,
+                valign: 'middle',
+                border: { type: 'solid', pt: 0.5, color: 'E2E8F0' },
+                margin: [3, 4, 3, 4]
+            });
+
+            // 3. Editable Project Metadata & Latest Progress Notes Card
+            slide.addShape(pptx.ShapeType.roundRect, {
+                x: rx, y: 4.38, w: rw, h: 2.58,
+                rectRadius: 0.12,
+                fill: { color: 'FFFFFF' },
+                line: { color: catBorderHex, width: 1 }
+            });
+            slide.addShape(pptx.ShapeType.roundRect, {
+                x: rx, y: 4.38, w: rw, h: 0.36,
+                rectRadius: 0.08,
+                fill: { color: catHex },
+                line: { color: catHex, width: 0 }
+            });
+            slide.addText(isTrans ? '📋 ข้อมูลโครงการสายส่ง 115 kV & ผลล่าสุด' : '📋 ข้อมูลโครงการสถานีไฟฟ้า & ผลล่าสุด', {
+                x: rx + 0.12, y: 4.38, w: rw - 0.24, h: 0.36,
+                fontFace: FONT_THAI, fontSize: 9.5, bold: true, color: 'FFFFFF', valign: 'middle'
+            });
+
+            const metaLines = isTrans
+                ? `• แผนงาน: ${proj.project}  |  ระยะทาง: ${fmtNum(proj.circuitKm)} วงจร-กม.\n` +
+                  `• ผู้ดำเนินการ: ${proj.builder}  |  ยอดยกมา: ${fmtPct(proj.baseCarry, 1)}\n` +
+                  `• ความก้าวหน้าล่าสุด:\n  ${cleanOneLine(proj.remarks || 'ดำเนินการตามแผนงานก่อสร้างระบบสายส่ง 115 kV', 210)}`
+                : `• แผนงาน: ${proj.project}  |  WBS: ${proj.wbs}\n` +
+                  `• ผู้รับจ้าง: ${cleanOneLine(proj.contractor, 36)}\n` +
+                  `• สัญญา: ${proj.contract}  |  ผู้ควบคุมงาน: ${cleanOneLine(proj.supervisor, 28)}\n` +
+                  `• ความก้าวหน้าล่าสุด:\n  ${cleanOneLine(proj.statusText || 'ดำเนินการตามแผนงานก่อสร้างสถานีไฟฟ้า', 195)}`;
+
+            slide.addText(metaLines, {
+                x: rx + 0.12, y: 4.80, w: rw - 0.24, h: 2.08,
+                fontFace: FONT_THAI, fontSize: 8.6, color: '1E293B',
+                valign: 'top', lineSpacingMultiple: 1.18
+            });
         });
     }
 
@@ -1492,15 +2368,21 @@
         const yearVal = options.year || state.selectedYear || String(new Date().getFullYear() + 543);
         const quarterKey = options.quarter || state.selectedQuarter || 'all';
         const deckTitle = (options.deckTitle || '').trim() || 'รายงานสรุปความก้าวหน้างานก่อสร้างระบบสายส่ง 115 kV และสถานีไฟฟ้า';
-        const presenterText = (options.presenter || '').trim() || 'แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ผจส.กรย.(ก3)) • กองก่อสร้างระบบไฟฟ้าและงานโยธา กฟก.3';
-        const sections = options.sections || {
+        const presenterText = (options.presenter || '').trim() || 'แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ผจส.กรย.ฝวบ.กฟก.3)';
+        const rawSec = options.sections || {
             cover: true,
             execSummary: true,
-            quarterly: true,
+            scurveTrans: true,
             transmission: true,
+            scurveSubs: true,
             substations: true,
             permits: true,
             clsdAction: true
+        };
+        const sections = {
+            ...rawSec,
+            scurveTrans: rawSec.scurveTrans !== undefined ? Boolean(rawSec.scurveTrans) : Boolean(rawSec.quarterly ?? true),
+            scurveSubs: rawSec.scurveSubs !== undefined ? Boolean(rawSec.scurveSubs) : Boolean(rawSec.quarterly ?? true)
         };
 
         const ds = buildExecutiveDataset(yearVal, quarterKey);
@@ -1524,16 +2406,21 @@
             }
         }
 
+        const transSCurveSlideCount = sections.scurveTrans ? Math.max(1, ds.trans.items.length) : 0;
+        const subsSCurveSlideCount = sections.scurveSubs ? Math.max(1, ds.subs.items.length) : 0;
+
         const totalContentSlides =
             (sections.cover ? 1 : 0) +
             (sections.execSummary ? 1 : 0) +
-            (sections.quarterly ? 1 : 0) +
+            transSCurveSlideCount +
             transPages.length +
+            subsSCurveSlideCount +
             (sections.substations ? 1 : 0) +
             (sections.permits ? 1 : 0) +
             (sections.clsdAction ? 1 : 0);
 
         let slideNo = 0;
+        const nextSlideNo = () => (++slideNo);
         const periodPillText = `${ds.yearLabel} • ${ds.quarterDef.shortLabel}`;
 
         // ======================================================================
@@ -1805,78 +2692,15 @@
         }
 
         // ======================================================================
-        // SLIDE 3: QUARTERLY (Q1–Q4) MOMENTUM & S-CURVE COMPARISON
+        // SECTION 3A: INDIVIDUAL PROJECT S-CURVE SLIDES — 115 kV TRANSMISSION LINES ONLY
+        // (1 dedicated slide per Transmission project in selected year; NEVER mixed with Substations)
         // ======================================================================
-        if (sections.quarterly) {
-            slideNo++;
-            const s3 = pptx.addSlide();
-            addExecutiveSlideChrome(pptx, s3, {
-                tag: '02 • QUARTERLY ANALYTICS',
-                title: `วิเคราะห์ผลงานรายไตรมาส (Q1 – Q4) และแนวโน้มความก้าวหน้าสะสม (${ds.yearLabel})`,
-                subtitle: 'เปรียบเทียบอัตราความก้าวหน้าที่เพิ่มขึ้นในแต่ละไตรมาส เทียบกับเส้นสะสม S-Curve และปริมาณงานส่งมอบหน้างาน',
-                periodText: periodPillText,
-                lastUpdated: ds.lastUpdatedText
-            }, slideNo, totalContentSlides);
-
-            // Left Main Combo Chart (Q1..Q4 Bars + Cumulative S-Curve)
-            s3.addImage({
-                data: renderQuarterlyMomentumChartPng(ds),
-                x: 0.45, y: 0.94, w: 8.18, h: 4.16
-            });
-
-            // Right Deliverables Chart (Circuit-Km & Field Activity by Quarter)
-            s3.addImage({
-                data: renderQuarterlyDeliverablesChartPng(ds),
-                x: 8.78, y: 0.94, w: 4.10, h: 4.16
-            });
-
-            // Bottom 4 Editable Quarter Summary Cards (Q1, Q2, Q3, Q4)
-            ds.quarterlyStats.forEach((q, idx) => {
-                const qx = 0.45 + idx * 3.14;
-                const qy = 5.24;
-                const isSel = ds.quarterKey === q.key;
-
-                s3.addShape(pptx.ShapeType.roundRect, {
-                    x: qx, y: qy, w: 2.98, h: 1.74,
-                    rectRadius: 0.12,
-                    fill: { color: isSel ? 'FFFBEB' : 'FFFFFF' },
-                    line: { color: isSel ? 'F59E0B' : 'CBD5E1', width: isSel ? 2 : 1 }
-                });
-                s3.addShape(pptx.ShapeType.roundRect, {
-                    x: qx + 0.14, y: qy + 0.12, w: 2.70, h: 0.32,
-                    rectRadius: 0.08,
-                    fill: { color: isSel ? 'D97706' : '742C81' },
-                    line: { color: isSel ? 'D97706' : '742C81', width: 0 }
-                });
-                s3.addText(`${q.fullLabel}${isSel ? ' ★' : ''}`, {
-                    x: qx + 0.16, y: qy + 0.12, w: 2.66, h: 0.32,
-                    fontFace: FONT_THAI, fontSize: 9.5, bold: true, color: 'FFFFFF',
-                    align: 'center', valign: 'middle'
-                });
-
-                const planCompare = q.plannedCumPct !== null ? ` (แผน WBS ${fmtPct(q.plannedCumPct, 1)})` : '';
-                s3.addText(`+${fmtPct(q.gainPct, 1)}`, {
-                    x: qx + 0.16, y: qy + 0.50, w: 1.25, h: 0.42,
-                    fontFace: FONT_THAI, fontSize: 16, bold: true, color: isSel ? 'B45309' : '0284C7'
-                });
-                s3.addText(`สะสม ${fmtPct(q.cumPct, 1)}`, {
-                    x: qx + 1.40, y: qy + 0.54, w: 1.44, h: 0.36,
-                    fontFace: FONT_THAI, fontSize: 11, bold: true, color: '581C87', align: 'right'
-                });
-                s3.addText(
-                    `• ส่งมอบสายส่งเทียบเท่า: ${fmtNum(q.kmDelivered)} วงจร-กม.\n` +
-                    `• สายส่งที่มีผลงาน: ${q.activeLinesInQ} โครงการ${planCompare}\n` +
-                    `• บันทึกตรวจหน้างาน/ผลงาน: ${q.activityCount} รายการ`,
-                    {
-                        x: qx + 0.16, y: qy + 0.96, w: 2.68, h: 0.72,
-                        fontFace: FONT_THAI, fontSize: 8.6, color: '334155', lineSpacingMultiple: 1.15
-                    }
-                );
-            });
+        if (sections.scurveTrans) {
+            addIndividualProjectSCurveSlides(pptx, ds.trans.items, 'transmission', ds, nextSlideNo, totalContentSlides, periodPillText);
         }
 
         // ======================================================================
-        // SLIDE 4+: 115 kV TRANSMISSION LINES PORTFOLIO (PAGINATED CLEANLY)
+        // SECTION 3B: 115 kV TRANSMISSION LINES SUMMARY & TABLE (PAGINATED CLEANLY)
         // ======================================================================
         transPages.forEach((pageItems, pIdx) => {
             slideNo++;
@@ -1955,7 +2779,15 @@
         });
 
         // ======================================================================
-        // SLIDE 5: 30-STATION MACRO PORTFOLIO & ACTIVE SUBSTATIONS
+        // SECTION 4A: INDIVIDUAL PROJECT S-CURVE SLIDES — SUBSTATIONS ONLY
+        // (1 dedicated slide per Substation project in selected year; NEVER mixed with Transmission)
+        // ======================================================================
+        if (sections.scurveSubs) {
+            addIndividualProjectSCurveSlides(pptx, ds.subs.items, 'substation', ds, nextSlideNo, totalContentSlides, periodPillText);
+        }
+
+        // ======================================================================
+        // SECTION 4B: 30-STATION MACRO PORTFOLIO & ACTIVE SUBSTATIONS
         // ======================================================================
         if (sections.substations) {
             slideNo++;
@@ -2263,24 +3095,25 @@
                         </div>
                         <div class="pcts-pro-field" style="margin-bottom:0;">
                             <label for="execPptxPresenter">หน่วยงาน / ผู้นำเสนอ</label>
-                            <input type="text" id="execPptxPresenter" value="แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ผจส.กรย.(ก3)) กฟก.3">
+                            <input type="text" id="execPptxPresenter" value="แผนกจัดการงานก่อสร้างระบบส่งและสถานีไฟฟ้า (ผจส.กรย.ฝวบ.กฟก.3)">
                         </div>
                     </div>
 
                     <!-- Step 3: Slide Deck Composition Checkboxes -->
                     <div class="exec-pptx-slides-box">
                         <div class="exec-pptx-slides-hdr">
-                            <span><i class="fa-solid fa-layer-group" style="color:#742C81;"></i> โครงสร้างชุดสไลด์มาตรฐานผู้บริหาร (16:9 Widescreen)</span>
-                            <small id="execPptxSlideCountHint">รวม 7 สไลด์</small>
+                            <span><i class="fa-solid fa-layer-group" style="color:#742C81;"></i> โครงสร้างชุดสไลด์มาตรฐานผู้บริหาร (16:9 Widescreen — แยก S-Curve รายโครงการ)</span>
+                            <small id="execPptxSlideCountHint">รวมสไลด์อัตโนมัติ</small>
                         </div>
                         <div class="exec-pptx-slides-grid">
                             <label class="exec-slide-chk"><input type="checkbox" id="chkPptCover" checked> <span><strong>1. ปกผู้บริหาร (Executive Cover)</strong><small>สรุป 4 KPI หลักบนหน้าปกโทนม่วง-ทอง กฟภ.</small></span></label>
                             <label class="exec-slide-chk"><input type="checkbox" id="chkPptSummary" checked> <span><strong>2. บทสรุปผู้บริหาร &amp; ดัชนี 4 มิติ</strong><small>กราฟสุขภาพพอร์ตงาน + บทสรุปอัจฉริยะ 5 ประเด็น</small></span></label>
-                            <label class="exec-slide-chk"><input type="checkbox" id="chkPptQuarterly" checked> <span><strong>3. วิเคราะห์รายไตรมาส (Q1–Q4 &amp; S-Curve)</strong><small>กราฟแท่งผลงานรายไตรมาสเทียบเส้นสะสม &amp; วงจร-กม.</small></span></label>
-                            <label class="exec-slide-chk"><input type="checkbox" id="chkPptTrans" checked> <span><strong>4. งานก่อสร้างสายส่ง 115 kV เชิงลึก</strong><small>กราฟความก้าวหน้ารายสายส่ง + ตารางสรุปแก้ไขได้</small></span></label>
-                            <label class="exec-slide-chk"><input type="checkbox" id="chkPptSubs" checked> <span><strong>5. แผนงาน 30 สถานี &amp; สถานีกำลังก่อสร้าง</strong><small>กราฟแยกตามแผนงานลงทุน + ตารางสถานีกำลังทำ</small></span></label>
-                            <label class="exec-slide-chk"><input type="checkbox" id="chkPptPermits" checked> <span><strong>6. งานขออนุญาตก่อสร้าง &amp; SLA หน่วยงาน</strong><small>กราฟแยกตามหน่วยงานอนุญาต + ตารางงานเร่งรัด</small></span></label>
-                            <label class="exec-slide-chk"><input type="checkbox" id="chkPptClsd" checked> <span><strong>7. ปิดงานบัญชี SAP (CLSD) &amp; ข้อเสนอพิจารณา</strong><small>กราฟไปป์ไลน์ปิดงาน 5 ขั้นตอน + แผนเร่งรัด 3 ด้าน</small></span></label>
+                            <label class="exec-slide-chk"><input type="checkbox" id="chkPptSCurveTrans" checked> <span><strong>3. กราฟ S-Curve แยกรายโครงการ: สายส่ง 115 kV</strong><small id="hintSCurveTrans">แยกกราฟ 1 สไลด์ต่อ 1 โครงการสายส่งของปีที่เลือก (ไม่รวมปนสถานี)</small></span></label>
+                            <label class="exec-slide-chk"><input type="checkbox" id="chkPptTrans" checked> <span><strong>4. สรุปภาพรวมงานสายส่ง 115 kV เชิงลึก</strong><small>กราฟเปรียบเทียบความก้าวหน้ารายสายส่ง + ตารางแก้ไขได้</small></span></label>
+                            <label class="exec-slide-chk"><input type="checkbox" id="chkPptSCurveSubs" checked> <span><strong>5. กราฟ S-Curve แยกรายโครงการ: สถานีไฟฟ้า</strong><small id="hintSCurveSubs">แยกกราฟ 1 สไลด์ต่อ 1 โครงการสถานีไฟฟ้าของปีที่เลือก (ไม่รวมปนสายส่ง)</small></span></label>
+                            <label class="exec-slide-chk"><input type="checkbox" id="chkPptSubs" checked> <span><strong>6. แผนงาน 30 สถานี &amp; ตารางสถานีกำลังก่อสร้าง</strong><small>กราฟแยกตามแผนงานลงทุน + ตารางสถานีกำลังดำเนินการ</small></span></label>
+                            <label class="exec-slide-chk"><input type="checkbox" id="chkPptPermits" checked> <span><strong>7. งานขออนุญาตก่อสร้าง &amp; SLA หน่วยงาน</strong><small>กราฟแยกตามหน่วยงานอนุญาต + ตารางงานเร่งรัด</small></span></label>
+                            <label class="exec-slide-chk"><input type="checkbox" id="chkPptClsd" checked> <span><strong>8. ปิดงานบัญชี SAP (CLSD) &amp; ข้อเสนอพิจารณา</strong><small>กราฟไปป์ไลน์ปิดงาน 5 ขั้นตอน + แผนเร่งรัด 3 ด้าน</small></span></label>
                         </div>
                     </div>
                 </div>
@@ -2328,8 +3161,9 @@
         return {
             cover: g('chkPptCover'),
             execSummary: g('chkPptSummary'),
-            quarterly: g('chkPptQuarterly'),
+            scurveTrans: g('chkPptSCurveTrans'),
             transmission: g('chkPptTrans'),
+            scurveSubs: g('chkPptSCurveSubs'),
             substations: g('chkPptSubs'),
             permits: g('chkPptPermits'),
             clsdAction: g('chkPptClsd')
@@ -2341,9 +3175,29 @@
         if (!hint) return;
         const sec = readCheckedSections();
         const ds = buildExecutiveDataset(state.selectedYear, state.selectedQuarter);
+        const scTransSlides = sec.scurveTrans ? Math.max(1, ds.trans.items.length) : 0;
+        const scSubsSlides = sec.scurveSubs ? Math.max(1, ds.subs.items.length) : 0;
         const transSlides = sec.transmission ? Math.max(1, Math.ceil(ds.trans.items.length / 8)) : 0;
-        const cnt = (sec.cover ? 1 : 0) + (sec.execSummary ? 1 : 0) + (sec.quarterly ? 1 : 0) + transSlides + (sec.substations ? 1 : 0) + (sec.permits ? 1 : 0) + (sec.clsdAction ? 1 : 0);
-        hint.textContent = `รวม ${cnt} สไลด์`;
+
+        const hintTransEl = document.getElementById('hintSCurveTrans');
+        if (hintTransEl) {
+            hintTransEl.textContent = `แยกกราฟทีละโครงการ เฉพาะสายส่งปีนี้ (${ds.trans.items.length} โครงการ = ${Math.max(1, ds.trans.items.length)} สไลด์)`;
+        }
+        const hintSubsEl = document.getElementById('hintSCurveSubs');
+        if (hintSubsEl) {
+            hintSubsEl.textContent = `แยกกราฟทีละโครงการ เฉพาะสถานีไฟฟ้าปีนี้ (${ds.subs.items.length} แห่ง = ${Math.max(1, ds.subs.items.length)} สไลด์)`;
+        }
+
+        const cnt =
+            (sec.cover ? 1 : 0) +
+            (sec.execSummary ? 1 : 0) +
+            scTransSlides +
+            transSlides +
+            scSubsSlides +
+            (sec.substations ? 1 : 0) +
+            (sec.permits ? 1 : 0) +
+            (sec.clsdAction ? 1 : 0);
+        hint.textContent = `รวม ${cnt} สไลด์ (S-Curve สายส่ง ${scTransSlides} + สถานี ${scSubsSlides})`;
     }
 
     function refreshModalPreview() {
@@ -2445,6 +3299,7 @@
         openModal,
         closeModal,
         generate: generateExecutivePptx,
-        previewDataset: buildExecutiveDataset
+        previewDataset: buildExecutiveDataset,
+        renderProjectSCurvePng: renderSingleProjectSCurvePng
     };
 })();
