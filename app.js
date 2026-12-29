@@ -1015,6 +1015,25 @@ window.loadProjects = async function () {
             10000,
             'โหลดข้อมูลโครงการ'
         );
+        const fetchProjectsAnonFallback = async () => {
+            const url = `${SUPABASE_URL.replace(/\/$/, '')}/rest/v1/projects?select=*&order=id.asc`;
+            const resp = await window.withPctsTimeout(
+                fetch(url, {
+                    cache: 'no-store',
+                    headers: {
+                        apikey: SUPABASE_KEY,
+                        Authorization: `Bearer ${SUPABASE_KEY}`
+                    }
+                }),
+                10000,
+                'โหลดข้อมูลโครงการสำรอง'
+            );
+            if (!resp || !resp.ok) {
+                throw new Error(`HTTP ${resp ? resp.status : 'error'}`);
+            }
+            const rows = await resp.json();
+            return { data: Array.isArray(rows) ? rows : [], error: null };
+        };
         let queryRes = null;
         try {
             queryRes = await fetchProjectsOnce();
@@ -1022,12 +1041,22 @@ window.loadProjects = async function () {
                 await new Promise(r => setTimeout(r, 800));
                 queryRes = await fetchProjectsOnce();
             }
+            if (queryRes?.error) {
+                // If localStorage held an expired/corrupt JWT causing 401/PGRST301, load public projects cleanly via anonKey
+                try {
+                    queryRes = await fetchProjectsAnonFallback();
+                } catch (_) { }
+            }
         } catch (firstErr) {
             if (window.isTransientNetworkError(firstErr)) {
                 await new Promise(r => setTimeout(r, 800));
-                queryRes = await fetchProjectsOnce();
+                try {
+                    queryRes = await fetchProjectsOnce();
+                } catch (_) {
+                    queryRes = await fetchProjectsAnonFallback();
+                }
             } else {
-                throw firstErr;
+                queryRes = await fetchProjectsAnonFallback();
             }
         }
         const { data, error } = queryRes || {};
@@ -1477,6 +1506,9 @@ window.loadProjects = async function () {
         if (typeof window.syncPsctmWithLiveProjects === 'function') {
             window.syncPsctmWithLiveProjects({ projects: projects, render: true, force: true });
         }
+        try {
+            window.dispatchEvent(new CustomEvent('pcts-projects-loaded', { detail: { count: projects.length } }));
+        } catch (_) { }
     } catch (e) {
         try {
             const cached = JSON.parse(localStorage.getItem('pcts_projects_cache') || '[]');
@@ -1504,7 +1536,20 @@ window.loadProjects = async function () {
                 style: { background: 'linear-gradient(135deg, #f59e0b, #d97706)', borderRadius: '10px', fontSize: '13px' }
             }).showToast();
         }
-        renderAdminProjects();
+        if (typeof window.renderDashboardYearOptions === 'function') {
+            window.renderDashboardYearOptions();
+        }
+        if (typeof window.renderTables === 'function') {
+            window.renderTables();
+        } else {
+            renderAdminProjects();
+        }
+        if (typeof window.syncPsctmWithLiveProjects === 'function') {
+            window.syncPsctmWithLiveProjects({ projects: projects, render: true, force: true });
+        }
+        try {
+            window.dispatchEvent(new CustomEvent('pcts-projects-loaded', { detail: { count: projects.length } }));
+        } catch (_) { }
     }
 };
 
@@ -2342,6 +2387,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (window.innerWidth <= 992 && typeof toggleSidebar === 'function') {
             toggleSidebar(false);
         }
+        if (typeof window.syncQuickModulesActiveState === 'function') {
+            window.syncQuickModulesActiveState();
+        }
     };
 
     window.handlePsctmSubtabClick = function (subtabId, e) {
@@ -2381,6 +2429,36 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (window.innerWidth <= 992 && typeof toggleSidebar === 'function') {
             toggleSidebar(false);
         }
+        if (typeof window.syncQuickModulesActiveState === 'function') {
+            window.syncQuickModulesActiveState();
+        }
+    };
+
+    window.promptLoginForProtectedModule = function (targetViewId, moduleLabel = 'บันทึกผลงานพนักงาน') {
+        window._pctsPostLoginTargetView = targetViewId || 'employee-work-view';
+        if (typeof window.switchAuthTab === 'function') {
+            try { window.switchAuthTab('login'); } catch (_) { }
+        }
+        const loginModal = document.getElementById('loginModal');
+        if (loginModal) {
+            loginModal.style.display = 'flex';
+        }
+        if (typeof window.Toastify === 'function') {
+            window.Toastify({
+                text: `🔐 กรุณาเข้าสู่ระบบ (Admin / Editor) เพื่อดูและใช้งานเมนู${moduleLabel}`,
+                duration: 4200,
+                close: true,
+                gravity: 'top',
+                position: 'right',
+                style: {
+                    background: 'linear-gradient(135deg, #581c87, #742C81)',
+                    borderRadius: '10px',
+                    fontFamily: "'Prompt', 'Sarabun', sans-serif",
+                    fontSize: '13px',
+                    fontWeight: '600'
+                }
+            }).showToast();
+        }
     };
 
     navItems.forEach(item => {
@@ -2395,6 +2473,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (item.classList.contains('role-admin') || targetId === 'admin-view') {
                 if (window.authenticatedRole !== 'admin') {
                     alert('เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถเข้าถึงส่วนนี้ได้');
+                    return;
+                }
+            }
+
+            // Security & UX check: Employee Work Performance requires Admin or Editor login
+            if (targetId === 'employee-work-view') {
+                const effRole = String(window.currentRole || window.authenticatedRole || 'viewer').toLowerCase();
+                if (effRole !== 'admin' && effRole !== 'editor') {
+                    window.promptLoginForProtectedModule('employee-work-view', 'บันทึกผลงานพนักงาน');
                     return;
                 }
             }
@@ -2510,6 +2597,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (targetId === 'calendar-view' && calendar) {
                 calendar.refetchEvents();
                 calendar.render();
+            }
+            if (typeof window.syncQuickModulesActiveState === 'function') {
+                window.syncQuickModulesActiveState();
             }
         });
     });
@@ -3101,6 +3191,21 @@ document.addEventListener('DOMContentLoaded', async () => {
                     const psctmGroup = document.getElementById('sidebarGroupPsctm');
                     if (psctmGroup) psctmGroup.classList.remove('active');
                     window.CLSDClosing.onActivate();
+                }
+                if (targetView === 'employee-work-view') {
+                    const effRole = String(window.currentRole || window.authenticatedRole || 'viewer').toLowerCase();
+                    if (effRole === 'admin' || effRole === 'editor') {
+                        if (window.EmployeeWork && typeof window.EmployeeWork.onActivate === 'function') {
+                            window.EmployeeWork.onActivate();
+                        }
+                    } else {
+                        document.querySelectorAll('.view-section').forEach(s => s.classList.remove('active'));
+                        document.getElementById('psctm-dashboard-view')?.classList.add('active');
+                        window.promptLoginForProtectedModule('employee-work-view', 'บันทึกผลงานพนักงาน');
+                    }
+                }
+                if (typeof window.syncQuickModulesActiveState === 'function') {
+                    window.syncQuickModulesActiveState();
                 }
             }
         }, 300);
@@ -4069,6 +4174,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (window.PCTSOfflineOutbox && window.PCTSOfflineOutbox.getPendingCount() > 0) {
                     setTimeout(() => window.PCTSOfflineOutbox.flushAll(false), 900);
                 }
+                if (window._pctsPostLoginTargetView && (userRole === 'admin' || userRole === 'editor')) {
+                    const nextTarget = window._pctsPostLoginTargetView;
+                    window._pctsPostLoginTargetView = null;
+                    if (typeof window.switchToViewSection === 'function') {
+                        setTimeout(() => window.switchToViewSection(nextTarget), 120);
+                    }
+                }
             } catch (err) {
                 console.warn('Role fetch note:', err);
                 const fallbackRole = window.resolveEffectiveUserRole(session.user, email);
@@ -4086,7 +4198,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     window.updateRole('admin', true);
                 }
                 window.loadAdminUsers();
-            } else if (!isLocalEnv && localStorage.getItem('pcts_local_user')) {
+            } else if (!isLocalEnv && navigator.onLine !== false && localStorage.getItem('pcts_local_user')) {
                 // On HTTPS production, never trap mobile users in a stale zombie pcts_local_user without a valid Supabase JWT
                 const recheck = (typeof window.ensureCloudAuthSession === 'function')
                     ? await window.ensureCloudAuthSession()
@@ -4353,7 +4465,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
         const target = parseInt(targetYear, 10);
         if (isNaN(target)) return false;
-        return pYears.includes(target);
+        if (pYears.includes(target)) return true;
+        // Carry forward active/uncompleted projects into current & upcoming operational years ("หรือจนกว่างานโครงการจะแล้วเสร็จ")
+        const curYr = window.CURRENT_THAI_YEAR || (new Date().getFullYear() + 543);
+        const maxYr = pYears.length > 0 ? Math.max(...pYears) : curYr;
+        if (p && p.status !== 'แล้วเสร็จ' && target > maxYr && target >= curYr) {
+            return true;
+        }
+        return false;
     };
 
     /**
@@ -4599,6 +4718,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         const elCompleted = document.getElementById('statCompletedProjects');
 
         if (elTotal) elTotal.innerText = `${total} โครงการ`;
+        const elSideProjCount = document.getElementById('badgeProjectsCount');
+        if (elSideProjCount) elSideProjCount.innerText = String(projects.length || total);
+        const elQuickProjCount = document.getElementById('quickModBadgeProjects');
+        if (elQuickProjCount) elQuickProjCount.innerText = String(projects.length || total);
         if (elActive) elActive.innerText = `${active} โครงการ`;
         if (elDesign) elDesign.innerText = `${design} โครงการ`;
         if (elBudget) elBudget.innerText = `${budget} โครงการ`;
@@ -5484,6 +5607,9 @@ window.viewProjectDetails = function (projectId) {
         detailView.classList.add('active');
     }
     document.querySelectorAll('.sidebar-nav li, .top-nav li').forEach(nav => nav.classList.remove('active'));
+    if (typeof window.syncQuickModulesActiveState === 'function') {
+        window.syncQuickModulesActiveState();
+    }
 
     // Critical for mobile & desktop UX: always scroll to top
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -5905,7 +6031,7 @@ window.openPsctmItemProjectDetail = function (rawName, expectedCategory, livePro
         if (typeof window.switchProjectView === 'function') {
             window.switchProjectView('cards');
         }
-        const searchInput = document.getElementById('searchProjectInput');
+        const searchInput = document.getElementById('dashboardSearchInput') || document.getElementById('searchProjectInput');
         if (searchInput) {
             searchInput.value = nameClean;
             searchInput.dispatchEvent(new Event('input'));

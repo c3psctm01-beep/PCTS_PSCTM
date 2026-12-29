@@ -48,6 +48,7 @@
 
         // Update active nav tab
         window.syncMobileNavActiveTab();
+        window.syncQuickModulesActiveState();
     };
 
     // 2. Mobile Nav Tab Switcher
@@ -105,6 +106,7 @@
         }
 
         window.syncMobileNavActiveTab();
+        window.syncQuickModulesActiveState();
     };
 
     // 3. Switch View Section Helper
@@ -112,7 +114,10 @@
         if (targetId === 'employee-work-view') {
             const effRole = String(window.currentRole || window.authenticatedRole || 'viewer').toLowerCase();
             if (effRole !== 'admin' && effRole !== 'editor') {
-                targetId = 'psctm-dashboard-view';
+                if (typeof window.promptLoginForProtectedModule === 'function') {
+                    window.promptLoginForProtectedModule('employee-work-view', 'บันทึกผลงานพนักงาน');
+                }
+                return;
             }
         }
 
@@ -192,6 +197,29 @@
         }
 
         window.syncMobileNavActiveTab();
+        window.syncQuickModulesActiveState();
+    };
+
+    window.quickModuleSwitch = function (targetId) {
+        if (!targetId) return;
+        if (targetId === 'psctm-dashboard-view' && typeof window.handlePsctmParentClick === 'function') {
+            window.handlePsctmParentClick();
+        } else {
+            window.switchToViewSection(targetId);
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.syncQuickModulesActiveState();
+    };
+
+    window.syncQuickModulesActiveState = function () {
+        const bar = document.getElementById('pctsMobileQuickModules');
+        if (!bar) return;
+        const activeSec = document.querySelector('.view-section.active');
+        let secId = activeSec ? activeSec.id : 'psctm-dashboard-view';
+        if (secId === 'project-detail-view') secId = 'dashboard-view';
+        bar.querySelectorAll('.qmod-pill').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-qmod-target') === secId);
+        });
     };
 
     // 4. Synchronize Active Bottom Nav Item with currently active view
@@ -283,11 +311,16 @@
         }, 100);
     };
 
-    // Jump to Employee Work Performance Form (Admin & Editor only)
+    // Jump to Employee Work Performance Form (Admin & Editor only; prompts login if Viewer)
     window.openMobileEmployeeWork = function (openAddModal = false) {
         window.closeMobileUploadSheet();
         const effRole = String(window.currentRole || window.authenticatedRole || 'viewer').toLowerCase();
-        if (effRole !== 'admin' && effRole !== 'editor') return;
+        if (effRole !== 'admin' && effRole !== 'editor') {
+            if (typeof window.promptLoginForProtectedModule === 'function') {
+                window.promptLoginForProtectedModule('employee-work-view', 'บันทึกผลงานพนักงาน');
+            }
+            return;
+        }
         window.switchToViewSection('employee-work-view');
         window.scrollTo({ top: 0, behavior: 'smooth' });
         if (openAddModal) {
@@ -463,6 +496,7 @@
         const mainContent = document.querySelector('.content-area') || document.body;
         const observer = new MutationObserver(() => {
             window.syncMobileNavActiveTab();
+            window.syncQuickModulesActiveState();
         });
         observer.observe(mainContent, { attributes: true, subtree: true, attributeFilter: ['class'] });
 

@@ -250,7 +250,19 @@ window.CLSDClosing = (function () {
       ...(options.headers || {})
     };
     try {
-      return await fetch(url, { ...options, headers });
+      const res = await fetch(url, { ...options, headers });
+      const method = String(options.method || 'GET').toUpperCase();
+      // If a stale/expired JWT caused 401/403 on a public SELECT, retry cleanly with anonKey
+      if (res && (res.status === 401 || res.status === 403) && method === 'GET' && bearer !== CLSD_SUPABASE_CONFIG.anonKey) {
+        return await fetch(url, {
+          ...options,
+          headers: {
+            ...headers,
+            Authorization: `Bearer ${CLSD_SUPABASE_CONFIG.anonKey}`
+          }
+        });
+      }
+      return res;
     } catch (e) {
       return null;
     }
@@ -1414,6 +1426,21 @@ window.CLSDClosing = (function () {
     }
   }
 
+  function isClsdProjectInYear(p, yearVal) {
+    if (!yearVal || yearVal === 'all') return true;
+    const projYr = extractClsdProjectYear(p);
+    if (projYr === String(yearVal)) return true;
+    // Carry unclosed CLSD projects forward into current/next operational year until STATUS_5 (CLSD F4) is completed
+    const curBe = new Date().getFullYear() + 543;
+    const targetNum = parseInt(yearVal, 10);
+    const projNum = parseInt(projYr, 10);
+    const sInfo = getProjectStatusInfo(p);
+    if (!isNaN(targetNum) && !isNaN(projNum) && targetNum > projNum && targetNum >= curBe && sInfo.key !== 'STATUS_5') {
+      return true;
+    }
+    return false;
+  }
+
   // --------------------------------------------------------------------------
   // Render Hub Cards & Directory Table
   // --------------------------------------------------------------------------
@@ -1421,6 +1448,8 @@ window.CLSDClosing = (function () {
     populateClsdYearOptions();
     const sidebarBadge = el('badgeClsdCount');
     if (sidebarBadge) sidebarBadge.textContent = allProjects.length;
+    const quickBadge = el('quickModBadgeClsd');
+    if (quickBadge) quickBadge.textContent = allProjects.length;
 
     const cardsContainer = el('clsdProjectsCardsContainer');
     const tbody = el('clsdProjectsDirectoryBody');
@@ -1428,7 +1457,7 @@ window.CLSDClosing = (function () {
     const filterVal = el('clsdHubStatusFilter')?.value || 'ALL';
 
     const yearScopedProjects = (selectedClsdYear && selectedClsdYear !== 'all')
-      ? allProjects.filter(p => extractClsdProjectYear(p) === selectedClsdYear)
+      ? allProjects.filter(p => isClsdProjectInYear(p, selectedClsdYear))
       : allProjects;
 
     let readyCount = 0, deficitCount = 0, missingCount = 0;
@@ -1488,8 +1517,8 @@ window.CLSDClosing = (function () {
     if (cardsContainer) {
       cardsContainer.innerHTML = '';
       if (filtered.length === 0) {
-        cardsContainer.innerHTML = allProjects.length === 0
-          ? (allowUpload
+        if (allProjects.length === 0) {
+          cardsContainer.innerHTML = allowUpload
             ? `<div class="clsd-project-card project-card-add" onclick="window.CLSDClosing.openUploadModal()" style="grid-column:1/-1;">
                  <div class="add-card-inner">
                    <div class="add-icon"><i class="fa-solid fa-cloud-arrow-up"></i></div>
@@ -1501,11 +1530,26 @@ window.CLSDClosing = (function () {
                  <i class="fa-solid fa-folder-open" style="font-size:2rem;margin-bottom:0.5rem;opacity:0.5;"></i>
                  <h4>ยังไม่มีโครงการในระบบ</h4>
                  <p style="font-size:0.84rem;">เฉพาะผู้ดูแลระบบ (Admin) และผู้ควบคุมงาน (Editor) เท่านั้นที่สามารถอัปโหลดไฟล์ได้</p>
-               </div>`)
-          : `<div style="grid-column:1/-1;text-align:center;padding:2.5rem 1rem;color:var(--clsd-text-muted);">
+               </div>`;
+        } else if (yearScopedProjects.length === 0 && selectedClsdYear !== 'all') {
+          cardsContainer.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:2.2rem 1.25rem;background:rgba(116,44,129,0.05);border:1px dashed rgba(116,44,129,0.28);border-radius:14px;">
+               <i class="fa-solid fa-calendar-check" style="font-size:1.9rem;margin-bottom:0.5rem;color:#742C81;"></i>
+               <h4 style="margin:0 0 6px;color:var(--text-primary);">ไม่มีรายการปิดงานค้างในปี พ.ศ. ${escapeHtml(selectedClsdYear)}</h4>
+               <p style="font-size:0.85rem;color:var(--clsd-text-muted);margin:0 0 12px;">พบข้อมูลการปิดงานก่อสร้างในระบบทั้งหมด <strong>${allProjects.length} โครงการ</strong> ในปีอื่น</p>
+               <div style="display:inline-flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+                 <button type="button" class="clsd-btn clsd-btn-purple clsd-btn-sm" onclick="window.CLSDClosing.setYearFilter('all', false)"><i class="fa-solid fa-layer-group"></i> แสดงข้อมูลปิดงานทุกปี (${allProjects.length} โครงการ)</button>
+                 <button type="button" class="clsd-btn clsd-btn-outline-purple clsd-btn-sm" onclick="window.CLSDClosing.setYearFilter('2569', false)"><i class="fa-solid fa-clock-rotate-left"></i> ดูปี 2569</button>
+               </div>
+             </div>`;
+        } else {
+          cardsContainer.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:2.5rem 1rem;color:var(--clsd-text-muted);">
                <i class="fa-solid fa-magnifying-glass" style="font-size:1.8rem;margin-bottom:0.5rem;opacity:0.5;"></i>
                <h4>ไม่พบโครงการที่ตรงกับเงื่อนไขการค้นหา</h4>
+               <div style="margin-top:10px;">
+                 <button type="button" class="clsd-btn clsd-btn-outline-purple clsd-btn-sm" onclick="window.CLSDClosing.setStatusFilter('ALL'); if(document.getElementById('clsdHubSearchInput')) { document.getElementById('clsdHubSearchInput').value=''; } window.CLSDClosing.setYearFilter('all', false);">ล้างตัวกรองและแสดงทั้งหมด (${allProjects.length})</button>
+               </div>
              </div>`;
+        }
       } else {
         filtered.forEach(p => {
           const sInfo = getProjectStatusInfo(p);
@@ -3101,6 +3145,7 @@ ${lines || '    - ไม่มีรายการโอนงบประม�
       el('clsdSupabaseModal')?.classList.add('show');
     },
     syncAllToCloud,
+    reload: loadProjectsData,
     getSummary: () => window.CLSDClosing.getProjectsSummary(),
     getProjectsSummary: () => {
       const list = Array.isArray(allProjects) ? allProjects : [];

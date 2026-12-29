@@ -3338,15 +3338,22 @@
     document.getElementById('kpiPermitApproved').textContent = `${permitsApproved} / ${permitCount} งาน`;
     document.getElementById('kpiPermitPending').textContent = `อนุมัติแล้ว (รอพิจารณา ${permitsPending}, แก้ไข ${permitsRevising})`;
 
-    // KPI 4: CLSD SAP Closing Status (linked from CLSD module, filtered by selected year)
+    // KPI 4: CLSD SAP Closing Status (linked from CLSD module, filtered by selected year + carries forward unclosed SAP projects)
     const kpiClsdStatus = document.getElementById('kpiClsdStatus');
     const kpiClsdSubtext = document.getElementById('kpiClsdSubtext');
     if (kpiClsdStatus && kpiClsdSubtext) {
       const clsdSummary = getClsdSummarySafe();
       const selYear = appState.selectedYear || 'all';
+      const curYearNum = new Date().getFullYear() + 543;
+      const selYearNum = parseInt(selYear, 10);
+      const allClsdList = clsdSummary.projects || [];
       const clsdProjectsInYear = (selYear && selYear !== 'all')
-        ? (clsdSummary.projects || []).filter(p => String(p.yearBe || '') === String(selYear))
-        : (clsdSummary.projects || []);
+        ? allClsdList.filter(p => {
+          if (String(p.yearBe || '') === String(selYear)) return true;
+          const pYrNum = parseInt(p.yearBe, 10);
+          return !p.isClosed && !isNaN(selYearNum) && !isNaN(pYrNum) && selYearNum > pYrNum && selYearNum >= curYearNum;
+        })
+        : allClsdList;
       const clsdClosedInYear = clsdProjectsInYear.filter(p => p.isClosed).length;
       const clsdPendingInYear = Math.max(0, clsdProjectsInYear.length - clsdClosedInYear);
       const completedAll = [
@@ -3356,6 +3363,9 @@
       if (clsdProjectsInYear.length > 0) {
         kpiClsdStatus.textContent = `${clsdClosedInYear} / ${clsdProjectsInYear.length} โครงการ`;
         kpiClsdSubtext.textContent = `ปิด CLSD แล้ว ${clsdClosedInYear} • รอปิดงาน SAP ${clsdPendingInYear} (${yrText})`;
+      } else if (allClsdList.length > 0) {
+        kpiClsdStatus.textContent = `${clsdSummary.closedCount} / ${allClsdList.length} โครงการ`;
+        kpiClsdSubtext.textContent = `ปิด CLSD สะสม ${clsdSummary.closedCount} จาก ${allClsdList.length} งาน • คลิกดูรายละเอียด`;
       } else {
         kpiClsdStatus.textContent = `0 / ${completedAll.length} โครงการ`;
         kpiClsdSubtext.textContent = completedAll.length > 0

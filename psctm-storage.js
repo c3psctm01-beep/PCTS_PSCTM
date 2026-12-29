@@ -411,6 +411,39 @@ window.DashboardStorage = (function () {
       }
     }
 
+    // 1b. Clean anonymous REST fallback in case browser localStorage held an expired/corrupt JWT
+    const cfg = window.SUPABASE_CONFIG;
+    if (cfg && cfg.url && cfg.anonKey) {
+      try {
+        const restUrl = `${cfg.url.replace(/\/$/, '')}/rest/v1/${getTableName()}?id=eq.latest&select=*`;
+        const restRes = await withTimeout(
+          fetch(restUrl, {
+            cache: 'no-store',
+            headers: {
+              apikey: cfg.anonKey,
+              Authorization: `Bearer ${cfg.anonKey}`
+            }
+          }),
+          7000
+        );
+        if (restRes && restRes.ok) {
+          const rows = await restRes.json();
+          const row = Array.isArray(rows) ? rows[0] : null;
+          if (row && row.data && isDataset(row.data)) {
+            const cloudData = row.data;
+            cloudData._storageSource = 'supabase';
+            cloudData.savedAt = row.saved_at || cloudData.savedAt;
+            cloudData.lastUpdated = row.last_updated || cloudData.lastUpdated;
+            cloudData.fileName = row.file_name || cloudData.fileName;
+            cloudData.isCustomUpload = true;
+
+            saveToLocal(cloudData).catch(() => {});
+            return cloudData;
+          }
+        }
+      } catch (_) {}
+    }
+
     let central = null;
     let local = null;
 

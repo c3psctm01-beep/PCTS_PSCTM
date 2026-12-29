@@ -10,7 +10,7 @@
 
     let deferredPrompt = null;
     let swHadInitialController = Boolean('serviceWorker' in navigator && navigator.serviceWorker.controller);
-    window.PCTS_APP_VERSION = 'v8.49';
+    window.PCTS_APP_VERSION = 'v8.50';
 
     // Global runtime & unhandled Promise rejection shield: prevents transient network/CDN hiccups from breaking UI state
     window.addEventListener('unhandledrejection', (event) => {

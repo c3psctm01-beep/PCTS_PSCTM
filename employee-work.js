@@ -101,6 +101,8 @@
 
     let empwSb = null;
     let empwRealtimeCh = null;
+    let authListenerBound = false;
+    let lastAuthFetchKey = '';
     let initialized = false;
     let loadingPromise = null;
     let customStaff = [];
@@ -810,22 +812,156 @@
         } catch (_) { }
     }
 
+    function getCurrentAuthSignature() {
+        const role = String(window.currentRole || window.authenticatedRole || 'viewer').toLowerCase();
+        const email = String(window.currentUserEmail || window.currentUser?.email || '').toLowerCase();
+        const uid = String(window.currentUser?.id || '');
+        const hasSess = Boolean(window._pctsHasSupabaseSession);
+        return `${role}|${uid}|${email}|${hasSess ? '1' : '0'}`;
+    }
+
+    function makeDeterministicSyncId(str) {
+        let h = 2166136261;
+        const s = String(str || '');
+        for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+        }
+        return 'pcts_auto_drv_' + (h >>> 0).toString(36);
+    }
+
+    // Non-destructively hydrate any field inspection reports from live window.projects gallery not yet present in allReports
+    function hydrateDerivedReportsFromLiveProjects() {
+        const projs = Array.isArray(window.projects) ? window.projects : [];
+        if (!projs.length) return 0;
+        let added = 0;
+
+        for (const p of projs) {
+            const gal = Array.isArray(p?.gallery) ? p.gallery : [];
+            if (!gal.length) continue;
+            const groups = new Map();
+
+            gal.forEach(g => {
+                if (!g || !g.date) return;
+                let empId = g.uploaderEmpId || '';
+                let empName = g.uploaderName || '';
+                let cleanDesc = String(g.desc || '').trim();
+                const m = cleanDesc.match(/\[\s*ผู้ตรวจ:\s*([^|\]]*?)(?:\|\s*รหัส:\s*([^|\]]*?))?(?:\|\s*ตำแหน่ง:\s*([^\]]*?))?\]\s*$/);
+                if (m) {
+                    cleanDesc = cleanDesc.slice(0, m.index).trim();
+                    empName = empName || (m[1] || '').trim();
+                    empId = empId || (m[2] || '').trim();
+                }
+                const emp = resolveEmployee({ empId, name: empName }, String(g.desc || ''));
+                if (!emp) return;
+
+                const gKey = `${emp.id}|${g.date}|${p.id}|${g.taskId || g.taskName || 'general'}`;
+                if (!groups.has(gKey)) {
+                    groups.set(gKey, {
+                        emp,
+                        date: String(g.date).slice(0, 10),
+                        taskName: g.taskName || 'งานก่อสร้าง',
+                        descs: new Set(),
+                        atts: []
+                    });
+                }
+                const bucket = groups.get(gKey);
+                if (cleanDesc) bucket.descs.add(cleanDesc);
+                const rawUrl = String(g.url || '');
+                if (rawUrl && (rawUrl.startsWith('http') || rawUrl.startsWith('data:image/') || rawUrl.startsWith('assets/'))) {
+                    bucket.atts.push({
+                        id: 'att_' + bucket.atts.length,
+                        url: rawUrl,
+                        name: `ภาพหน้างาน_${bucket.date}_${bucket.atts.length + 1}.jpg`,
+                        type: 'image/jpeg',
+                        fileCategory: 'image'
+                    });
+                }
+            });
+
+            for (const [gKey, b] of groups.entries()) {
+                const detId = makeDeterministicSyncId(gKey);
+                if (deletedReportIds.has(detId)) continue;
+                const syncTag = `[PCTS_SYNC:${gKey}]`;
+                if (allReports.some(r => r && (r.id === detId || String(r.notes || '').includes(syncTag)))) continue;
+
+                const normProj = String(p.name || '').replace(/สถานีไฟฟ้า|\(ชั่วคราว\)|\s+/g, '');
+                const alreadyManual = allReports.some(r => {
+                    const rEmp = resolveEmployee(r.employee_id, r.notes);
+                    return rEmp && rEmp.id === b.emp.id && String(r.work_date || '').slice(0, 10) === b.date && normProj && String((r.title || '') + ' ' + (r.location || '')).includes(normProj.slice(0, 6));
+                });
+                if (alreadyManual) continue;
+
+                const isoStamp = `${b.date}T09:00:00.000Z`;
+                allReports.push({
+                    id: detId,
+                    employee_id: b.emp.id,
+                    assignment_id: null,
+                    title: `ควบคุมและรายงานความก้าวหน้า ${p.name} (${b.taskName})`,
+                    description: Array.from(b.descs).join(' / ') || `รายงานความก้าวหน้างาน ${b.taskName}`,
+                    work_date: b.date,
+                    category: inferWorkCategoryFromText(`${p.name} ${b.taskName}`, p.workType || ''),
+                    location: p.name,
+                    notes: `ซิงค์จากรายงานความก้าวหน้าโครงการ PCTS [EMP_CODE:${b.emp.empCode || ''}][EMP_NAME:${b.emp.name}] ${syncTag}`,
+                    status: 'approved',
+                    attachments: b.atts,
+                    approved_by: CORE_EMPLOYEES[0].id,
+                    approved_at: isoStamp,
+                    created_at: isoStamp,
+                    updated_at: isoStamp
+                });
+                added++;
+            }
+        }
+        return added;
+    }
+
+    function bindAuthSessionListener() {
+        if (authListenerBound) return;
+        const sb = initSupabase();
+        if (!sb || !sb.auth || typeof sb.auth.onAuthStateChange !== 'function') return;
+        authListenerBound = true;
+        try {
+            sb.auth.onAuthStateChange((event, session) => {
+                if (session && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
+                    setTimeout(() => {
+                        if (canAccessEmpWork()) {
+                            fetchCloudData(true);
+                        }
+                    }, 180);
+                }
+            });
+        } catch (_) { }
+    }
+
     async function fetchCloudData(force = false) {
+        const curSig = getCurrentAuthSignature();
         if (loadingPromise && !force) return loadingPromise;
-        loadingPromise = (async () => {
+        if (!force && lastAuthFetchKey === curSig && allReports.length > 0) {
+            hydrateDerivedReportsFromLiveProjects();
+            updateSidebarBadge();
+            return Promise.resolve();
+        }
+        const activeRun = (async () => {
             loadFromLocalCache();
+            hydrateDerivedReportsFromLiveProjects();
             const sb = initSupabase();
             if (!sb) {
                 updateSyncBadge(false);
                 updateSidebarBadge();
                 return;
             }
+            bindAuthSessionListener();
             setupRealtimeSubscription();
             try {
                 const { data: rows, error } = await sb
                     .from(getMainTableName())
                     .select('id, data, updated_at')
                     .like('id', 'empw_%');
+
+                if (!error && Array.isArray(rows)) {
+                    lastAuthFetchKey = getCurrentAuthSignature();
+                }
 
                 if (!error && Array.isArray(rows) && rows.length > 0) {
                     const metaRow = rows.find(r => r.id === META_ROW_ID);
@@ -854,22 +990,32 @@
                         });
                     });
 
-                    allReports = loadedReports;
+                    if (loadedReports.length > 0) {
+                        allReports = loadedReports;
+                    }
+                    hydrateDerivedReportsFromLiveProjects();
                     saveToLocalCache();
+                } else {
+                    hydrateDerivedReportsFromLiveProjects();
                 }
 
                 updateSyncBadge(!error);
             } catch (err) {
                 console.warn('[EmployeeWork] Fetch unified cloud error:', err);
+                hydrateDerivedReportsFromLiveProjects();
                 updateSyncBadge(false);
             } finally {
+                if (loadingPromise === activeRun) {
+                    loadingPromise = null;
+                }
                 updateSidebarBadge();
                 if (el('employee-work-view')?.classList.contains('active')) {
                     renderAll();
                 }
             }
         })();
-        return loadingPromise;
+        loadingPromise = activeRun;
+        return activeRun;
     }
 
     function updateSyncBadge(online) {
@@ -896,7 +1042,10 @@
             const count = (yr && yr !== 'all')
                 ? visibleApproved.filter(r => getDateYearBeAndQuarter(r.work_date).yearBe === yr).length
                 : visibleApproved.length;
-            badge.textContent = count;
+            const displayCount = canAccessEmpWork() ? String(count) : '🔒';
+            badge.textContent = displayCount;
+            const quickEmpBadge = el('quickModBadgeEmpWork');
+            if (quickEmpBadge) quickEmpBadge.textContent = displayCount;
         }
 
         // Separate Amber Pending-Approval / Red Rejected Badge on Sidebar & Mobile Nav
@@ -1067,6 +1216,29 @@
 
         if (isAdmin) {
             if (pendingList.length === 0) {
+                const allVisibleApproved = allReports.filter(r => isReportVisibleToCurrentUser(r) && isApprovedWork(r));
+                if (scopedAll.length === 0 && state.selectedYear !== 'all' && allVisibleApproved.length > 0) {
+                    banner.className = 'empw-approval-banner is-editor-info';
+                    banner.style.display = 'flex';
+                    banner.innerHTML = `
+                        <div class="empw-approval-banner-left">
+                            <div class="empw-approval-banner-icon"><i class="fa-solid fa-calendar-check"></i></div>
+                            <div>
+                                <div style="font-weight:700;">ยังไม่มีรายการบันทึกผลงานในปี พ.ศ. ${esc(state.selectedYear)}</div>
+                                <div style="font-size:11.5px;color:var(--text-secondary);">พบข้อมูลผลงานที่อนุมัติแล้วในระบบทั้งหมด <strong>${allVisibleApproved.length} รายการ</strong> ในปี พ.ศ. อื่น</div>
+                            </div>
+                        </div>
+                        <div class="empw-approval-banner-actions">
+                            <button type="button" class="empw-btn empw-btn-purple empw-btn-xs" onclick="window.EmployeeWork.setYear('all', false)">
+                                <i class="fa-solid fa-layer-group"></i> แสดงทุกปี พ.ศ. (${allVisibleApproved.length})
+                            </button>
+                            <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.setYear('2569', false)">
+                                ดูปี 2569
+                            </button>
+                        </div>
+                    `;
+                    return;
+                }
                 banner.style.display = 'none';
                 banner.innerHTML = '';
                 return;
@@ -1092,6 +1264,29 @@
             `;
         } else {
             if (pendingList.length === 0 && rejectedList.length === 0) {
+                const myAllApproved = allReports.filter(r => isReportVisibleToCurrentUser(r) && isApprovedWork(r));
+                if (scopedAll.length === 0 && state.selectedYear !== 'all' && myAllApproved.length > 0) {
+                    banner.className = 'empw-approval-banner is-editor-info';
+                    banner.style.display = 'flex';
+                    banner.innerHTML = `
+                        <div class="empw-approval-banner-left">
+                            <div class="empw-approval-banner-icon"><i class="fa-solid fa-calendar-check"></i></div>
+                            <div>
+                                <div style="font-weight:700;">ยังไม่มีรายการผลงานของคุณในปี พ.ศ. ${esc(state.selectedYear)}</div>
+                                <div style="font-size:11.5px;color:var(--text-secondary);">คุณมีผลงานที่อนุมัติแล้วสะสม <strong>${myAllApproved.length} รายการ</strong> ในปี พ.ศ. อื่น</div>
+                            </div>
+                        </div>
+                        <div class="empw-approval-banner-actions">
+                            <button type="button" class="empw-btn empw-btn-purple empw-btn-xs" onclick="window.EmployeeWork.setYear('all', false)">
+                                <i class="fa-solid fa-layer-group"></i> ดูผลงานทุกปี (${myAllApproved.length})
+                            </button>
+                            <button type="button" class="empw-btn empw-btn-outline empw-btn-xs" onclick="window.EmployeeWork.setYear('2569', false)">
+                                ดูปี 2569
+                            </button>
+                        </div>
+                    `;
+                    return;
+                }
                 banner.style.display = 'none';
                 banner.innerHTML = '';
                 return;
@@ -2723,14 +2918,20 @@
     }
 
     function onRoleChanged() {
+        updateSidebarBadge();
         if (!canAccessEmpWork()) return;
         if (!isAdminRole()) {
             state.filterEmp = getCurrentLoggedEmployee().id;
         } else if (state.filterEmp && !getEmployeesDirectory().some(e => e.id === state.filterEmp)) {
             state.filterEmp = 'all';
         }
-        updateSidebarBadge();
-        updateSyncBadge(true);
+        hydrateDerivedReportsFromLiveProjects();
+        const sigChanged = (lastAuthFetchKey !== getCurrentAuthSignature());
+        if (sigChanged || allReports.length === 0) {
+            fetchCloudData(true);
+        } else {
+            updateSyncBadge(true);
+        }
         if (el('employee-work-view')?.classList.contains('active')) {
             renderAll();
         }
@@ -2797,19 +2998,41 @@
 
     async function onActivate() {
         if (!canAccessEmpWork()) {
-            if (typeof window.switchToViewSection === 'function') {
+            if (typeof window.promptLoginForProtectedModule === 'function') {
+                window.promptLoginForProtectedModule('employee-work-view', 'บันทึกและรายงานผลงานพนักงาน');
+            } else if (typeof window.switchToViewSection === 'function') {
                 window.switchToViewSection('psctm-dashboard-view');
             }
             return;
         }
         bindEvents();
-        await fetchCloudData(false);
+        hydrateDerivedReportsFromLiveProjects();
+        renderAll();
+        const needFresh = (lastAuthFetchKey !== getCurrentAuthSignature()) || allReports.length === 0;
+        await fetchCloudData(needFresh);
         renderAll();
     }
 
     function init() {
         bindEvents();
+        bindAuthSessionListener();
+        loadFromLocalCache();
+        hydrateDerivedReportsFromLiveProjects();
+        if (canAccessEmpWork()) {
+            renderAll();
+        }
+        updateSidebarBadge();
         fetchCloudData(false);
+        window.addEventListener('pcts-projects-loaded', () => {
+            const added = hydrateDerivedReportsFromLiveProjects();
+            if (added > 0) {
+                updateSidebarBadge();
+                updateSyncBadge(true);
+                if (el('employee-work-view')?.classList.contains('active') && canAccessEmpWork()) {
+                    renderAll();
+                }
+            }
+        });
     }
 
     if (document.readyState === 'loading') {
