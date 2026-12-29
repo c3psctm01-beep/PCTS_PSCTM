@@ -180,9 +180,14 @@
       auditEntries = [entry, ...cur.filter(x => x && x.id !== entry.id)].slice(0, MAX_AUDIT_ENTRIES);
       saveLocalAudit(auditEntries);
 
-      // Persist to Supabase dashboard_data row pcts_audit_log_v1 (Admin/Editor authenticated)
+      // Persist to Supabase dashboard_data row pcts_audit_log_v1 (only when active Cloud Auth session exists)
       const sb = getSupabaseClient();
-      if (sb && isEditorOrAdmin()) {
+      let hasCloudSession = true;
+      if (typeof window.ensureCloudAuthSession === 'function') {
+        const authRes = await window.ensureCloudAuthSession();
+        hasCloudSession = Boolean(authRes.hasSession);
+      }
+      if (sb && isEditorOrAdmin() && hasCloudSession) {
         try {
           const { data: existing } = await sb.from('dashboard_data').select('data').eq('id', AUDIT_ROW_ID).maybeSingle();
           const cloudPrev = (existing && existing.data && Array.isArray(existing.data.entries)) ? existing.data.entries : [];

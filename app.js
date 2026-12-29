@@ -407,10 +407,12 @@ window.captureProjectSyncSnapshot = function (p) {
             towers: JSON.stringify(p.towers || []),
             lineRoute: JSON.stringify(p.lineRoute || null),
             disbursement: JSON.stringify(p.disbursement || null),
-            galleryKeys: new Set((p.gallery || []).map(g => `${g?.url || ''}|${g?.date || ''}|${g?.desc || ''}`)),
+            galleryKeys: new Set((p.gallery || []).map(g => g?.clientEntryId ? `cid:${g.clientEntryId}` : `${g?.url || ''}|${g?.date || ''}|${g?.desc || ''}`)),
             punchIds: new Set((p.punchList || []).map(x => String(x?.id ?? ''))),
             baIds: new Set((p.beforeAfter || []).map(x => String(x?.id ?? ''))),
-            eotIds: new Set((p.eot || []).map(x => String(x?.id ?? '')))
+            eotIds: new Set((p.eot || []).map(x => String(x?.id ?? ''))),
+            taskMap: new Map((p.tasks || []).filter(t => t && t.id !== undefined && t.id !== null).map(t => [String(t.id), JSON.stringify(t)])),
+            towerMap: new Map((p.towers || []).filter(tw => tw && (tw.id || tw.towerNo)).map(tw => [String(tw.id || tw.towerNo).trim().toUpperCase(), JSON.stringify(tw)]))
         };
         Object.defineProperty(p, '_syncSnapshot', {
             value: snap,
@@ -421,11 +423,614 @@ window.captureProjectSyncSnapshot = function (p) {
     } catch (_) { }
 };
 
+// ==============================================================================
+// PCTS v8.48 Operational Stability Engine:
+//  1) Query Timeout + Automatic Network Retry Wrapper
+//  2) Offline Outbox Queue (IndexedDB) so unsynced field edits survive reloads
+//  3) Per-Item Three-Way Merge Helper (WBS Tasks & 115 kV Pole Matrix Towers)
+//  4) Background Base64-to-Storage Auto-Migrator (prevents DB JSONB bloat)
+//  5) 1-Click Full System Cloud Backup (.json) for Admin
+// ==============================================================================
+window.withPctsTimeout = function (promise, ms = 12000, label = 'การเชื่อมต่อฐานข้อมูล') {
+    let timer = null;
+    const timeoutPromise = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} ใช้เวลานานเกินกำหนด (${Math.round(ms / 1000)} วินาที)`)), ms);
+    });
+    return Promise.race([Promise.resolve(promise), timeoutPromise]).finally(() => {
+        if (timer) clearTimeout(timer);
+    });
+};
+
+window.isTransientNetworkError = function (err) {
+    const msg = String(err?.message || err?.details || err || '').toLowerCase();
+    return msg.includes('failed to fetch') ||
+        msg.includes('network') ||
+        msg.includes('load failed') ||
+        msg.includes('timeout') ||
+        msg.includes('ใช้เวลานานเกินกำหนด') ||
+        msg.includes('aborted') ||
+        msg.includes('connection');
+};
+
+window.mergeProjectItemsByKey = function (localArr, remoteArr, origItemMap, getKeyFn, getTsFn) {
+    const locList = Array.isArray(localArr) ? localArr : [];
+    const remList = Array.isArray(remoteArr) ? remoteArr : [];
+    const origMap = origItemMap instanceof Map ? origItemMap : new Map();
+
+    const locByKey = new Map();
+    const keyOrder = [];
+    locList.forEach(item => {
+        const k = getKeyFn(item);
+        if (!k) return;
+        if (!locByKey.has(k)) keyOrder.push(k);
+        locByKey.set(k, item);
+    });
+
+    const remByKey = new Map();
+    remList.forEach(item => {
+        const k = getKeyFn(item);
+        if (!k) return;
+        if (!locByKey.has(k) && !remByKey.has(k)) keyOrder.push(k);
+        remByKey.set(k, item);
+    });
+
+    const merged = [];
+    keyOrder.forEach(k => {
+        const locItem = locByKey.get(k);
+        const remItem = remByKey.get(k);
+        const origSer = origMap.get(k);
+
+        if (locItem && remItem) {
+            const locSer = JSON.stringify(locItem);
+            const remSer = JSON.stringify(remItem);
+            if (locSer === remSer) {
+                merged.push(locItem);
+                return;
+            }
+            if (origSer !== undefined) {
+                const locChanged = locSer !== origSer;
+                const remChanged = remSer !== origSer;
+                if (locChanged && !remChanged) {
+                    merged.push(locItem);
+                    return;
+                }
+                if (!locChanged && remChanged) {
+                    merged.push(remItem);
+                    return;
+                }
+            }
+            // Both clients modified the exact same task/pole -> newer timestamp wins (defaulting to local on tie)
+            const locTs = getTsFn(locItem);
+            const remTs = getTsFn(remItem);
+            merged.push(remTs > locTs ? remItem : locItem);
+        } else if (locItem && !remItem) {
+            // Present locally, absent remotely -> keep if newly added locally or modified locally
+            if (origSer === undefined || JSON.stringify(locItem) !== origSer) {
+                merged.push(locItem);
+            }
+        } else if (!locItem && remItem) {
+            // Absent locally, present remotely:
+            // - If brand-new item added by another user (origSer === undefined) -> preserve it!
+            // - If it existed before (origSer !== undefined) and local deleted it, keep deleted UNLESS remote concurrently updated it
+            if (origSer === undefined || JSON.stringify(remItem) !== origSer) {
+                merged.push(remItem);
+            }
+        }
+    });
+
+    return merged;
+};
+
+window.PCTSOfflineOutbox = (function () {
+    const DB_NAME = 'PCTS_Offline_Outbox_DB';
+    const STORE_NAME = 'dirty_projects';
+    const META_KEY = 'pcts_dirty_projects_meta_v1';
+    let idbPromise = null;
+    let isFlushing = false;
+
+    function openOutboxDb() {
+        if (idbPromise) return idbPromise;
+        idbPromise = new Promise((resolve) => {
+            if (!window.indexedDB) return resolve(null);
+            try {
+                const req = window.indexedDB.open(DB_NAME, 1);
+                req.onupgradeneeded = (ev) => {
+                    const d = ev.target.result;
+                    if (!d.objectStoreNames.contains(STORE_NAME)) {
+                        d.createObjectStore(STORE_NAME);
+                    }
+                };
+                req.onsuccess = (ev) => resolve(ev.target.result);
+                req.onerror = () => resolve(null);
+            } catch (_) {
+                resolve(null);
+            }
+        });
+        return idbPromise;
+    }
+
+    function readMetaMap() {
+        try {
+            const raw = localStorage.getItem(META_KEY);
+            const obj = raw ? JSON.parse(raw) : {};
+            return (obj && typeof obj === 'object') ? obj : {};
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function writeMetaMap(mapObj) {
+        try {
+            const keys = Object.keys(mapObj || {});
+            if (keys.length === 0) {
+                localStorage.removeItem(META_KEY);
+            } else {
+                localStorage.setItem(META_KEY, JSON.stringify(mapObj));
+            }
+        } catch (_) { }
+        renderPendingPill(mapObj);
+    }
+
+    function renderPendingPill(metaObj) {
+        const meta = metaObj || readMetaMap();
+        const count = Object.keys(meta).length;
+        let pill = document.getElementById('pctsPendingSyncPill');
+        if (count === 0) {
+            if (pill) pill.style.display = 'none';
+            return;
+        }
+        if (!pill) {
+            pill = document.createElement('button');
+            pill.type = 'button';
+            pill.id = 'pctsPendingSyncPill';
+            pill.className = 'pcts-pending-sync-pill';
+            pill.addEventListener('click', () => flushAll(true));
+            const hdrLeft = document.querySelector('.top-header-left');
+            if (hdrLeft) {
+                hdrLeft.appendChild(pill);
+            } else {
+                document.body.appendChild(pill);
+            }
+        }
+        pill.style.display = 'inline-flex';
+        pill.title = 'มีข้อมูลบันทึกในเครื่องรอซิงค์ขึ้น Cloud — คลิกเพื่อซิงค์ทันที';
+        pill.innerHTML = `<i class="fa-solid fa-cloud-arrow-up"></i> <span>รอซิงค์ ${count} โครงการ</span>`;
+    }
+
+    async function saveDirtyProject(proj, reason = '') {
+        if (!proj || proj.id === undefined || proj.id === null) return;
+        const pid = String(proj.id);
+        const clone = JSON.parse(JSON.stringify(proj));
+        const record = {
+            id: pid,
+            savedAtMs: Date.now(),
+            reason: String(reason || ''),
+            project: clone
+        };
+        const idb = await openOutboxDb();
+        if (idb) {
+            try {
+                await new Promise((res) => {
+                    const tx = idb.transaction([STORE_NAME], 'readwrite');
+                    tx.objectStore(STORE_NAME).put(record, pid);
+                    tx.oncomplete = () => res(true);
+                    tx.onerror = () => res(false);
+                });
+            } catch (_) { }
+        }
+        const meta = readMetaMap();
+        meta[pid] = { id: pid, name: proj.name || `โครงการ #${pid}`, savedAtMs: record.savedAtMs, reason: record.reason };
+        writeMetaMap(meta);
+    }
+
+    async function clearDirtyProject(projectId) {
+        if (projectId === undefined || projectId === null) return;
+        const pid = String(projectId);
+        const idb = await openOutboxDb();
+        if (idb) {
+            try {
+                await new Promise((res) => {
+                    const tx = idb.transaction([STORE_NAME], 'readwrite');
+                    tx.objectStore(STORE_NAME).delete(pid);
+                    tx.oncomplete = () => res(true);
+                    tx.onerror = () => res(false);
+                });
+            } catch (_) { }
+        }
+        const meta = readMetaMap();
+        if (meta[pid]) {
+            delete meta[pid];
+            writeMetaMap(meta);
+        } else {
+            renderPendingPill(meta);
+        }
+    }
+
+    async function getAllDirtyRecords() {
+        const meta = readMetaMap();
+        const ids = Object.keys(meta);
+        if (ids.length === 0) return [];
+        const idb = await openOutboxDb();
+        if (!idb) return [];
+        const records = [];
+        for (const pid of ids) {
+            try {
+                const rec = await new Promise((res) => {
+                    const tx = idb.transaction([STORE_NAME], 'readonly');
+                    const r = tx.objectStore(STORE_NAME).get(pid);
+                    r.onsuccess = (e) => res(e.target.result || null);
+                    r.onerror = () => res(null);
+                });
+                if (rec && rec.project) records.push(rec);
+            } catch (_) { }
+        }
+        return records;
+    }
+
+    async function reconcileWithLoadedProjects(cloudList) {
+        renderPendingPill();
+        if (!Array.isArray(cloudList)) return cloudList;
+        const dirtyRecords = await getAllDirtyRecords();
+        if (!dirtyRecords.length) return cloudList;
+
+        const getGalleryKey = (g) => g?.clientEntryId ? `cid:${g.clientEntryId}` : `${g?.url || ''}|${g?.date || ''}|${g?.desc || ''}`;
+        dirtyRecords.forEach(({ project: dirtyProj }) => {
+            if (!dirtyProj || dirtyProj.id === undefined) return;
+            const idx = cloudList.findIndex(cp => String(cp.id) === String(dirtyProj.id));
+            if (idx === -1) {
+                cloudList.push(dirtyProj);
+                return;
+            }
+            const cp = cloudList[idx];
+            // Merge tasks by task ID + updatedAt timestamp so newer offline task progress is preserved
+            cp.tasks = window.mergeProjectItemsByKey(
+                dirtyProj.tasks,
+                cp.tasks,
+                new Map(),
+                (t) => (t && t.id !== undefined && t.id !== null) ? String(t.id) : '',
+                (t) => Date.parse(t?.updatedAt || '') || 0
+            );
+            // Union gallery items without duplicating
+            const seenGal = new Set();
+            const mergedGal = [];
+            [...(dirtyProj.gallery || []), ...(cp.gallery || [])].forEach(g => {
+                if (!g) return;
+                const gk = getGalleryKey(g);
+                if (!seenGal.has(gk)) {
+                    seenGal.add(gk);
+                    mergedGal.push(g);
+                }
+            });
+            mergedGal.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+            cp.gallery = mergedGal;
+
+            // Union punchList & beforeAfter by ID (dirty offline copy takes precedence)
+            const mergeById = (dirtyArr, cloudArr) => {
+                const map = new Map();
+                (cloudArr || []).forEach(x => { if (x && x.id !== undefined) map.set(String(x.id), x); });
+                (dirtyArr || []).forEach(x => { if (x && x.id !== undefined) map.set(String(x.id), x); });
+                return Array.from(map.values());
+            };
+            cp.punchList = mergeById(dirtyProj.punchList, cp.punchList);
+            cp.beforeAfter = mergeById(dirtyProj.beforeAfter, cp.beforeAfter);
+            cp.towers = window.mergeProjectItemsByKey(
+                dirtyProj.towers,
+                cp.towers,
+                new Map(),
+                (tw) => String(tw?.id || tw?.towerNo || '').trim().toUpperCase(),
+                (tw) => Number(tw?.updatedAtMs || Date.parse(tw?.updatedAt || '') || 0)
+            );
+            if (typeof window.sortTowersAsc === 'function') window.sortTowersAsc(cp.towers);
+            if (typeof window.syncProjectStatusFromTasks === 'function') {
+                window.syncProjectStatusFromTasks(cp, { promoteToActive: false });
+            } else if (dirtyProj.status) {
+                cp.status = dirtyProj.status;
+            }
+        });
+        return cloudList;
+    }
+
+    async function flushAll(manual = false) {
+        if (isFlushing) return;
+        const meta = readMetaMap();
+        const ids = Object.keys(meta);
+        if (!ids.length) {
+            renderPendingPill(meta);
+            return;
+        }
+        if (navigator.onLine === false) {
+            if (manual && typeof Toastify === 'function') {
+                Toastify({
+                    text: '⚠️ อุปกรณ์ยังออฟไลน์อยู่ ระบบจะซิงค์ข้อมูลขึ้น Cloud อัตโนมัติทันทีที่เชื่อมต่ออินเทอร์เน็ต',
+                    duration: 4200,
+                    close: true,
+                    gravity: 'top',
+                    position: 'right',
+                    style: { background: 'linear-gradient(135deg, #f59e0b, #d97706)', borderRadius: '10px', fontSize: '13px' }
+                }).showToast();
+            }
+            return;
+        }
+        const authCheck = (typeof window.ensureCloudAuthSession === 'function')
+            ? await window.ensureCloudAuthSession()
+            : { hasSession: false };
+        if (!authCheck.hasSession) {
+            if (manual) {
+                if (typeof Toastify === 'function') {
+                    Toastify({
+                        text: '🔐 กรุณาเข้าสู่ระบบเพื่อซิงค์ข้อมูลที่ค้างไว้ขึ้น Cloud (ข้อมูลในเครื่องยังอยู่ครบถ้วน)',
+                        duration: 4800,
+                        close: true,
+                        gravity: 'top',
+                        position: 'right',
+                        style: { background: 'linear-gradient(135deg, #742C81, #581c87)', borderRadius: '10px', fontSize: '13px' }
+                    }).showToast();
+                }
+                const loginModal = document.getElementById('loginModal');
+                if (loginModal) loginModal.style.display = 'flex';
+            }
+            return;
+        }
+
+        isFlushing = true;
+        const pill = document.getElementById('pctsPendingSyncPill');
+        if (pill) pill.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>กำลังซิงค์ ${ids.length} โครงการ...</span>`;
+
+        let syncedCount = 0;
+        try {
+            for (const pid of ids) {
+                const ok = await window.saveProjects(pid);
+                if (ok) {
+                    syncedCount++;
+                    const p = Array.isArray(window.projects) ? window.projects.find(x => String(x.id) === String(pid)) : null;
+                    if (p && window.PCTSConstructionManager && typeof window.PCTSConstructionManager.syncProjectToDashboard === 'function') {
+                        try { await window.PCTSConstructionManager.syncProjectToDashboard(p, { isNew: false }); } catch (_) { }
+                    }
+                }
+            }
+            if (syncedCount > 0) {
+                if (typeof window.refreshActivePctsViews === 'function') window.refreshActivePctsViews();
+                if (typeof Toastify === 'function') {
+                    Toastify({
+                        text: `✅ ซิงค์ข้อมูลที่ค้างไว้ขึ้น Supabase Cloud เรียบร้อยแล้ว (${syncedCount} โครงการ)`,
+                        duration: 4000,
+                        close: true,
+                        gravity: 'top',
+                        position: 'right',
+                        style: { background: 'linear-gradient(135deg, #10b981, #059669)', borderRadius: '10px', fontSize: '13px' }
+                    }).showToast();
+                }
+            }
+        } finally {
+            isFlushing = false;
+            renderPendingPill();
+        }
+    }
+
+    window.addEventListener('online', () => {
+        setTimeout(() => flushAll(false), 1200);
+    });
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => renderPendingPill());
+    } else {
+        setTimeout(() => renderPendingPill(), 120);
+    }
+
+    return {
+        saveDirtyProject,
+        clearDirtyProject,
+        reconcileWithLoadedProjects,
+        flushAll,
+        getPendingCount: () => Object.keys(readMetaMap()).length
+    };
+})();
+
+window.migrateProjectBase64ImagesToStorage = async function (projectList) {
+    if (!Array.isArray(projectList) || !window.db || !window.db.storage || navigator.onLine === false) return 0;
+    let uploadedCount = 0;
+    const MAX_PER_PASS = 6;
+    const folderDate = new Date().toISOString().split('T')[0];
+
+    const uploadDataUrl = async (dataUrl, prefix) => {
+        if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/') || dataUrl.length < 512) return null;
+        try {
+            const res = await fetch(dataUrl);
+            const blob = await res.blob();
+            if (!blob || blob.size === 0) return null;
+            const filePath = `offline-sync/${folderDate}/${prefix}_${Date.now()}_${Math.floor(Math.random() * 10000)}.jpg`;
+            const { error } = await window.withPctsTimeout(
+                window.db.storage.from('project-images').upload(filePath, blob, {
+                    contentType: blob.type || 'image/jpeg',
+                    upsert: false
+                }),
+                10000,
+                'อัปโหลดรูปภาพค้างซิงค์'
+            );
+            if (error) return null;
+            const { data: pub } = window.db.storage.from('project-images').getPublicUrl(filePath);
+            return pub?.publicUrl || null;
+        } catch (_) {
+            return null;
+        }
+    };
+
+    for (const p of projectList) {
+        if (!p || uploadedCount >= MAX_PER_PASS) break;
+        if (Array.isArray(p.gallery)) {
+            for (const g of p.gallery) {
+                if (uploadedCount >= MAX_PER_PASS) break;
+                if (g && typeof g.url === 'string' && g.url.startsWith('data:image/')) {
+                    const pubUrl = await uploadDataUrl(g.url, `gal_p${p.id}`);
+                    if (pubUrl) { g.url = pubUrl; uploadedCount++; }
+                }
+            }
+        }
+        if (Array.isArray(p.punchList)) {
+            for (const pl of p.punchList) {
+                if (uploadedCount >= MAX_PER_PASS) break;
+                if (pl && typeof pl.beforePhoto === 'string' && pl.beforePhoto.startsWith('data:image/')) {
+                    const pubUrl = await uploadDataUrl(pl.beforePhoto, `plb_p${p.id}`);
+                    if (pubUrl) { pl.beforePhoto = pubUrl; uploadedCount++; }
+                }
+                if (uploadedCount < MAX_PER_PASS && pl && typeof pl.afterPhoto === 'string' && pl.afterPhoto.startsWith('data:image/')) {
+                    const pubUrl = await uploadDataUrl(pl.afterPhoto, `pla_p${p.id}`);
+                    if (pubUrl) { pl.afterPhoto = pubUrl; uploadedCount++; }
+                }
+            }
+        }
+        if (Array.isArray(p.beforeAfter)) {
+            for (const ba of p.beforeAfter) {
+                if (uploadedCount >= MAX_PER_PASS) break;
+                if (ba && typeof ba.beforeUrl === 'string' && ba.beforeUrl.startsWith('data:image/')) {
+                    const pubUrl = await uploadDataUrl(ba.beforeUrl, `bab_p${p.id}`);
+                    if (pubUrl) { ba.beforeUrl = pubUrl; uploadedCount++; }
+                }
+                if (uploadedCount < MAX_PER_PASS && ba && typeof ba.afterUrl === 'string' && ba.afterUrl.startsWith('data:image/')) {
+                    const pubUrl = await uploadDataUrl(ba.afterUrl, `baa_p${p.id}`);
+                    if (pubUrl) { ba.afterUrl = pubUrl; uploadedCount++; }
+                }
+            }
+        }
+    }
+    return uploadedCount;
+};
+
+window.exportFullSystemBackupJson = async function () {
+    const role = String(window.currentRole || window.authenticatedRole || 'viewer').toLowerCase();
+    if (role !== 'admin') {
+        alert('เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถสำรองข้อมูลทั้งระบบได้');
+        return;
+    }
+    const btn = document.getElementById('btnAdminFullBackup');
+    const origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> กำลังรวบรวมข้อมูลสำรอง...';
+    }
+    try {
+        let projectsSnap = Array.isArray(window.projects) ? window.projects : [];
+        let dashboardRows = [];
+        let historyRows = [];
+        let clsdRows = [];
+
+        if (window.db && navigator.onLine !== false) {
+            try {
+                const pRes = await window.withPctsTimeout(window.db.from('projects').select('*').order('id', { ascending: true }), 10000);
+                if (!pRes.error && Array.isArray(pRes.data) && pRes.data.length > 0) projectsSnap = pRes.data;
+            } catch (_) { }
+            try {
+                const dRes = await window.withPctsTimeout(window.db.from('dashboard_data').select('*'), 10000);
+                if (!dRes.error && Array.isArray(dRes.data)) dashboardRows = dRes.data;
+            } catch (_) { }
+            try {
+                const hRes = await window.withPctsTimeout(window.db.from('dashboard_history').select('*').order('saved_at', { ascending: false }).limit(50), 8000);
+                if (!hRes.error && Array.isArray(hRes.data)) historyRows = hRes.data;
+            } catch (_) { }
+            try {
+                const cRes = await window.withPctsTimeout(window.db.from('clsd_projects').select('*'), 10000);
+                if (!cRes.error && Array.isArray(cRes.data)) clsdRows = cRes.data;
+            } catch (_) { }
+        }
+
+        if (!dashboardRows.length && window.appState?.data) {
+            dashboardRows = [{ id: 'latest_local_cache', data: window.appState.data }];
+        }
+        if (!clsdRows.length) {
+            try {
+                const cachedClsd = JSON.parse(localStorage.getItem('pcts_clsd_sap_projects_cache_v2') || '[]');
+                if (Array.isArray(cachedClsd)) clsdRows = cachedClsd;
+            } catch (_) { }
+        }
+
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+        const backupPayload = {
+            system: 'PEA Construction Tracking System (PCTS / PSCTM)',
+            department: 'ผจส.กรย.(ก3) กฟก.3',
+            version: window.PCTS_APP_VERSION || 'v8.48',
+            exportedAtIso: now.toISOString(),
+            exportedAtThai: typeof window.formatDateTimeBE === 'function' ? window.formatDateTimeBE(now) : now.toLocaleString('th-TH'),
+            exportedBy: window.currentUserName || window.currentUserEmail || 'Admin',
+            counts: {
+                projects: projectsSnap.length,
+                dashboardDataRows: dashboardRows.length,
+                dashboardHistoryRows: historyRows.length,
+                clsdProjects: clsdRows.length
+            },
+            tables: {
+                projects: projectsSnap,
+                dashboard_data: dashboardRows,
+                dashboard_history: historyRows,
+                clsd_projects: clsdRows
+            }
+        };
+
+        const jsonStr = JSON.stringify(backupPayload, null, 2);
+        const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `PCTS_Full_Backup_${stamp}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+        if (window.PCTSAuditLog && typeof window.PCTSAuditLog.record === 'function') {
+            window.PCTSAuditLog.record({
+                module: 'project',
+                action: 'export',
+                targetName: `PCTS_Full_Backup_${stamp}.json`,
+                summary: `สำรองข้อมูลทั้งระบบ (${projectsSnap.length} โครงการ, แดชบอร์ด/ผลงาน ${dashboardRows.length} ชุด, CLSD ${clsdRows.length} โครงการ)`
+            });
+        }
+        if (typeof Toastify === 'function') {
+            Toastify({
+                text: `✅ ดาวน์โหลดไฟล์สำรองข้อมูลทั้งระบบ (PCTS_Full_Backup_${stamp}.json) เรียบร้อยแล้ว`,
+                duration: 4200,
+                close: true,
+                gravity: 'top',
+                position: 'right',
+                style: { background: 'linear-gradient(135deg, #10b981, #059669)', borderRadius: '10px', fontSize: '13px' }
+            }).showToast();
+        }
+    } catch (err) {
+        console.error('Full system backup error:', err);
+        alert('สำรองข้อมูลไม่สำเร็จ: ' + (err?.message || err));
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml || '<i class="fa-solid fa-database"></i> สำรองข้อมูลระบบ (.json)';
+        }
+    }
+};
+
 let projects = [];
 
 window.loadProjects = async function () {
     try {
-        const { data, error } = await db.from('projects').select('*').order('id', { ascending: true });
+        const fetchProjectsOnce = () => window.withPctsTimeout(
+            db.from('projects').select('*').order('id', { ascending: true }),
+            10000,
+            'โหลดข้อมูลโครงการ'
+        );
+        let queryRes = null;
+        try {
+            queryRes = await fetchProjectsOnce();
+            if (queryRes?.error && window.isTransientNetworkError(queryRes.error)) {
+                await new Promise(r => setTimeout(r, 800));
+                queryRes = await fetchProjectsOnce();
+            }
+        } catch (firstErr) {
+            if (window.isTransientNetworkError(firstErr)) {
+                await new Promise(r => setTimeout(r, 800));
+                queryRes = await fetchProjectsOnce();
+            } else {
+                throw firstErr;
+            }
+        }
+        const { data, error } = queryRes || {};
         if (error) throw error;
 
         if (data && data.length > 0) {
@@ -848,11 +1453,17 @@ window.loadProjects = async function () {
                 console.log('ไม่พบข้อมูลโครงการในฐานข้อมูล และยังไม่ได้เข้าสู่ระบบ ระบบจะใช้ข้อมูลจำลองแสดงผลชั่วคราว');
             }
         }
+        if (window.PCTSOfflineOutbox && typeof window.PCTSOfflineOutbox.reconcileWithLoadedProjects === 'function') {
+            await window.PCTSOfflineOutbox.reconcileWithLoadedProjects(projects);
+        }
         projects.forEach(p => window.captureProjectSyncSnapshot(p));
         window.projects = projects;
         window._pctsProjectsLoaded = true;
         if (typeof window.saveProjectsLocalCache === 'function') {
             window.saveProjectsLocalCache(projects);
+        }
+        if (window.PCTSOfflineOutbox && window.PCTSOfflineOutbox.getPendingCount() > 0) {
+            setTimeout(() => window.PCTSOfflineOutbox.flushAll(false), 1500);
         }
         if (window.currentProjectViewData && window.currentProjectViewData.id !== undefined) {
             const refreshedView = projects.find(p => String(p.id) === String(window.currentProjectViewData.id));
@@ -876,9 +1487,23 @@ window.loadProjects = async function () {
         if (!projects || projects.length === 0) {
             projects = defaultProjects;
         }
+        if (window.PCTSOfflineOutbox && typeof window.PCTSOfflineOutbox.reconcileWithLoadedProjects === 'function') {
+            try { await window.PCTSOfflineOutbox.reconcileWithLoadedProjects(projects); } catch (_) { }
+        }
+        projects.forEach(p => window.captureProjectSyncSnapshot(p));
         window.projects = projects;
-        console.error('Supabase Load Error:', e);
-        alert('โหลดข้อมูลจาก Supabase ไม่สำเร็จ: ' + (e.message || ''));
+        window._pctsProjectsLoaded = true;
+        console.warn('Supabase Load Warning (using local cache):', e?.message || e);
+        if (typeof Toastify === 'function') {
+            Toastify({
+                text: '⚠️ เชื่อมต่อ Cloud ช้าหรือออฟไลน์ชั่วคราว — กำลังแสดงข้อมูลล่าสุดที่บันทึกในเครื่อง',
+                duration: 4500,
+                close: true,
+                gravity: 'top',
+                position: 'right',
+                style: { background: 'linear-gradient(135deg, #f59e0b, #d97706)', borderRadius: '10px', fontSize: '13px' }
+            }).showToast();
+        }
         renderAdminProjects();
     }
 };
@@ -996,22 +1621,56 @@ window.saveProjects = async function (projectId = null) {
                 try {
                     const remoteRes = await Promise.race([
                         db.from('projects').select('*').eq('id', projectId).maybeSingle(),
-                        new Promise(resolve => setTimeout(() => resolve({ data: null }), 2500))
+                        new Promise(resolve => setTimeout(() => resolve({ data: null }), 3500))
                     ]);
                     const remote = remoteRes && remoteRes.data ? remoteRes.data : null;
                     if (remote && (!snap.updatedAt || !remote.updated_at || remote.updated_at !== snap.updatedAt)) {
                         const fieldMappings = [
-                            { localKey: 'tasks', dbKey: 'tasks', defVal: [], idSet: null },
-                            { localKey: 'gallery', dbKey: 'gallery', defVal: [], idSet: snap.galleryKeys, getKey: g => `${g?.url || ''}|${g?.date || ''}|${g?.desc || ''}` },
+                            {
+                                localKey: 'tasks',
+                                dbKey: 'tasks',
+                                defVal: [],
+                                itemMerge: {
+                                    origMap: snap.taskMap,
+                                    getKey: (t) => (t && t.id !== undefined && t.id !== null) ? String(t.id) : '',
+                                    getTs: (t) => Date.parse(t?.updatedAt || '') || 0,
+                                    afterMerge: () => {
+                                        if (typeof window.syncProjectStatusFromTasks === 'function') {
+                                            window.syncProjectStatusFromTasks(localProj, { promoteToActive: false });
+                                        }
+                                    }
+                                }
+                            },
+                            {
+                                localKey: 'gallery',
+                                dbKey: 'gallery',
+                                defVal: [],
+                                idSet: snap.galleryKeys,
+                                getKey: g => g?.clientEntryId ? `cid:${g.clientEntryId}` : `${g?.url || ''}|${g?.date || ''}|${g?.desc || ''}`
+                            },
                             { localKey: 'eot', dbKey: 'eot', defVal: [], idSet: snap.eotIds, getKey: x => String(x?.id ?? '') },
                             { localKey: 'punchList', dbKey: 'punch_list', defVal: [], idSet: snap.punchIds, getKey: x => String(x?.id ?? '') },
                             { localKey: 'beforeAfter', dbKey: 'before_after', defVal: [], idSet: snap.baIds, getKey: x => String(x?.id ?? '') },
-                            { localKey: 'towers', dbKey: 'towers', defVal: [], idSet: null },
+                            {
+                                localKey: 'towers',
+                                dbKey: 'towers',
+                                defVal: [],
+                                itemMerge: {
+                                    origMap: snap.towerMap,
+                                    getKey: (tw) => String(tw?.id || tw?.towerNo || '').trim().toUpperCase(),
+                                    getTs: (tw) => Number(tw?.updatedAtMs || Date.parse(tw?.updatedAt || '') || 0),
+                                    afterMerge: () => {
+                                        if (typeof window.sortTowersAsc === 'function') {
+                                            window.sortTowersAsc(localProj.towers);
+                                        }
+                                    }
+                                }
+                            },
                             { localKey: 'lineRoute', dbKey: 'line_route', defVal: null, idSet: null },
                             { localKey: 'disbursement', dbKey: 'disbursement', defVal: null, idSet: null }
                         ];
 
-                        fieldMappings.forEach(({ localKey, dbKey, defVal, idSet, getKey }) => {
+                        fieldMappings.forEach(({ localKey, dbKey, defVal, idSet, getKey, itemMerge }) => {
                             if (remote[dbKey] === undefined || remote[dbKey] === null) return;
                             const currentSerialized = JSON.stringify(localProj[localKey] ?? defVal);
                             const localModified = currentSerialized !== snap[localKey];
@@ -1019,6 +1678,16 @@ window.saveProjects = async function (projectId = null) {
                             if (!localModified) {
                                 // This client did NOT touch this field -> adopt latest remote value so we never overwrite another user's update
                                 localProj[localKey] = remote[dbKey];
+                            } else if (itemMerge && Array.isArray(localProj[localKey]) && Array.isArray(remote[dbKey])) {
+                                // Three-way per-item merge (WBS tasks & Pole Matrix towers) so 2 engineers editing different tasks/poles never overwrite each other
+                                localProj[localKey] = window.mergeProjectItemsByKey(
+                                    localProj[localKey],
+                                    remote[dbKey],
+                                    itemMerge.origMap,
+                                    itemMerge.getKey,
+                                    itemMerge.getTs
+                                );
+                                if (typeof itemMerge.afterMerge === 'function') itemMerge.afterMerge();
                             } else if (idSet && getKey && Array.isArray(localProj[localKey]) && Array.isArray(remote[dbKey])) {
                                 // Both local and remote modified this array -> preserve any brand-new items added by another user
                                 const currentKeys = new Set(localProj[localKey].map(getKey));
@@ -1033,6 +1702,9 @@ window.saveProjects = async function (projectId = null) {
 
                             if (window.currentProjectViewData && String(window.currentProjectViewData.id) === String(projectId)) {
                                 window.currentProjectViewData[localKey] = localProj[localKey];
+                                if (localKey === 'tasks') {
+                                    window.currentProjectViewData.status = localProj.status;
+                                }
                             }
                         });
                     }
@@ -1101,6 +1773,22 @@ window.saveProjects = async function (projectId = null) {
             }
             return `${scalarTagPrefix}${routeTag}${eotTag}${punchTag}${baTag}${towerTag}${cleanDetails}`;
         };
+
+        // Ensure active Supabase JWT before attempting cloud write (prevents cryptic RLS 401 errors on mobile)
+        const authCheck = (typeof window.ensureCloudAuthSession === 'function')
+            ? await window.ensureCloudAuthSession()
+            : { hasSession: true };
+        if (!authCheck.hasSession) {
+            throw new Error('เซสชันเข้าสู่ระบบ Cloud หมดอายุหรือยังไม่ได้เข้าสู่ระบบ กรุณากดเข้าสู่ระบบใหม่อีกครั้ง');
+        }
+
+        // Auto-migrate any offline-captured Base64 images to project-images Storage before writing JSONB rows
+        if (typeof window.migrateProjectBase64ImagesToStorage === 'function') {
+            const migratedImgs = await window.migrateProjectBase64ImagesToStorage(targetProjects);
+            if (migratedImgs > 0) {
+                window.saveProjectsLocalCache(allProjects);
+            }
+        }
 
         const dbProjects = targetProjects.map(p => {
             // Strip any existing tag prefixes from details to avoid tag duplicates
@@ -1188,19 +1876,36 @@ window.saveProjects = async function (projectId = null) {
                 return copy;
             });
         };
+        const execDbOpWithRetry = async (opFn) => {
+            try {
+                const first = await window.withPctsTimeout(opFn(), 12000, 'บันทึกข้อมูลขึ้น Cloud');
+                if (first?.error && window.isTransientNetworkError(first.error)) {
+                    await new Promise(r => setTimeout(r, 750));
+                    return await window.withPctsTimeout(opFn(), 12000, 'บันทึกข้อมูลขึ้น Cloud');
+                }
+                return first;
+            } catch (opErr) {
+                if (window.isTransientNetworkError(opErr)) {
+                    await new Promise(r => setTimeout(r, 750));
+                    return await window.withPctsTimeout(opFn(), 12000, 'บันทึกข้อมูลขึ้น Cloud');
+                }
+                return { data: null, error: opErr };
+            }
+        };
+
         const runSchemaSafeWrite = async (rows, singleProjectId) => {
             let res = null;
             for (let attempt = 0; attempt < 16; attempt++) {
                 const payload = buildPayloadForSchema(rows);
                 if (singleProjectId !== null && singleProjectId !== undefined && payload.length === 1) {
                     // 1. Try UPDATE first so both Editor and Admin pass UPDATE RLS without triggering INSERT RLS
-                    res = await db.from('projects').update(payload[0]).eq('id', singleProjectId).select('id');
+                    res = await execDbOpWithRetry(() => db.from('projects').update(payload[0]).eq('id', singleProjectId).select('id'));
                     if (!res.error && Array.isArray(res.data) && res.data.length > 0) {
                         return res;
                     }
                     // 2. If 0 rows matched (brand-new project not yet in DB, or RLS filtered), fall back to UPSERT
                     if (!res.error && (!res.data || res.data.length === 0)) {
-                        res = await db.from('projects').upsert(payload, { onConflict: 'id' }).select('id');
+                        res = await execDbOpWithRetry(() => db.from('projects').upsert(payload, { onConflict: 'id' }).select('id'));
                         if (!res.error && (!res.data || res.data.length === 0)) {
                             return {
                                 data: null,
@@ -1210,7 +1915,7 @@ window.saveProjects = async function (projectId = null) {
                         if (!res.error) return res;
                     }
                 } else {
-                    res = await db.from('projects').upsert(payload, { onConflict: 'id' }).select('id');
+                    res = await execDbOpWithRetry(() => db.from('projects').upsert(payload, { onConflict: 'id' }).select('id'));
                     if (!res.error) return res;
                 }
 
@@ -1246,14 +1951,6 @@ window.saveProjects = async function (projectId = null) {
             return res;
         };
 
-        // Ensure active Supabase JWT before attempting cloud write (prevents cryptic RLS 401 errors on mobile)
-        const authCheck = (typeof window.ensureCloudAuthSession === 'function')
-            ? await window.ensureCloudAuthSession()
-            : { hasSession: true };
-        if (!authCheck.hasSession) {
-            throw new Error('เซสชันเข้าสู่ระบบ Cloud หมดอายุหรือยังไม่ได้เข้าสู่ระบบ กรุณากดเข้าสู่ระบบใหม่อีกครั้ง');
-        }
-
         // Suppress self-echo Realtime notification for every save caller (editorForm, projectForm, adminForm, etc.)
         window._pctsLastLocalSave = { projectId: projectId ?? null, timestamp: Date.now() };
 
@@ -1268,6 +1965,11 @@ window.saveProjects = async function (projectId = null) {
 
         if (err) throw err;
         window._pctsLastSaveError = '';
+        if (window.PCTSOfflineOutbox) {
+            for (const p of targetProjects) {
+                await window.PCTSOfflineOutbox.clearDirtyProject(p.id);
+            }
+        }
         const savedNowIso = new Date().toISOString();
         if (!window._pctsAuditPrevState) window._pctsAuditPrevState = {};
         targetProjects.forEach(p => {
@@ -1310,7 +2012,18 @@ window.saveProjects = async function (projectId = null) {
         window._pctsLastSaveError = (typeof window.formatCloudSaveErrorThai === 'function')
             ? window.formatCloudSaveErrorThai(e)
             : (errDetail || 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้');
-        // Note: coordinates remain cached in localStorage even if network/RLS issues occur
+        // Persist unsynced target projects into IndexedDB Offline Outbox so page reloads never lose field updates
+        try {
+            const allList = (window.projects && window.projects.length) ? window.projects : projects;
+            const failedTargets = (projectId !== null && projectId !== undefined)
+                ? allList.filter(p => String(p.id) === String(projectId))
+                : allList;
+            if (window.PCTSOfflineOutbox && failedTargets.length > 0) {
+                for (const fp of failedTargets) {
+                    await window.PCTSOfflineOutbox.saveDirtyProject(fp, window._pctsLastSaveError);
+                }
+            }
+        } catch (_) { }
         return false;
     }
 };
@@ -3352,6 +4065,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
                 if (userRole === 'admin') {
                     window.loadAdminUsers();
+                }
+                if (window.PCTSOfflineOutbox && window.PCTSOfflineOutbox.getPendingCount() > 0) {
+                    setTimeout(() => window.PCTSOfflineOutbox.flushAll(false), 900);
                 }
             } catch (err) {
                 console.warn('Role fetch note:', err);
@@ -6857,13 +7573,21 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
     }
 
     try {
-        const prevTaskActual = parseFloat(t.actual) || 0;
+        const editorFormEl = this;
+        const batchId = editorFormEl.dataset.pendingBatchId || (`edbatch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+        const prevTaskActual = editorFormEl.dataset.pendingPrevActual !== undefined && editorFormEl.dataset.pendingPrevActual !== ''
+            ? (parseFloat(editorFormEl.dataset.pendingPrevActual) || 0)
+            : (parseFloat(t.actual) || 0);
         if (actualVal !== "") {
             t.actual = parseFloat(actualVal);
         }
         t.updatedAt = new Date().toISOString();
 
         if (!p.gallery) p.gallery = [];
+        // If retrying a previously unsynced form batch, strip its prior pending gallery entries to prevent duplicates
+        if (editorFormEl.dataset.pendingBatchId) {
+            p.gallery = p.gallery.filter(g => !(g && typeof g.clientEntryId === 'string' && g.clientEntryId.startsWith(batchId)));
+        }
 
         const processUpdate = async () => {
             p.gallery.sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -7008,6 +7732,16 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                     });
                 }
             }
+
+            if (!cloudSavedOk) {
+                // Keep typed text, % progress, and queued photos intact on screen so the engineer can retry or log in without losing anything!
+                editorFormEl.dataset.pendingBatchId = batchId;
+                editorFormEl.dataset.pendingPrevActual = String(prevTaskActual);
+                return;
+            }
+
+            editorFormEl.dataset.pendingBatchId = '';
+            editorFormEl.dataset.pendingPrevActual = '';
 
             if (typeof window.clearPhotoQueue === 'function') {
                 window.clearPhotoQueue();
@@ -7182,6 +7916,7 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                     const fullDesc = baseDesc.includes('รหัส:') ? baseDesc : (baseDesc + uploaderTag);
 
                     p.gallery.push({
+                        clientEntryId: `${batchId}_ph_${photoIdx}`,
                         url: finalPhotoUrl,
                         date: reportDate,
                         desc: fullDesc,
@@ -7210,6 +7945,7 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                 const fullDesc = baseDesc.includes('รหัส:') ? baseDesc : (baseDesc + uploaderTag);
 
                 p.gallery.push({
+                    clientEntryId: `${batchId}_note`,
                     url: null,
                     date: reportDate,
                     desc: fullDesc,

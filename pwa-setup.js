@@ -1,7 +1,7 @@
 /**
  * ==============================================================================
  * PCTS (PEA Construction Tracking System)
- * Module: pwa-setup.js - Progressive Web App Registration, Install & WebView Helper
+ * Module: pwa-setup.js - PWA Registration, Update Guard, Global Error Shield & WebView Helper
  * ==============================================================================
  */
 
@@ -9,7 +9,25 @@
     'use strict';
 
     let deferredPrompt = null;
-    window.PCTS_APP_VERSION = 'v8.47';
+    let swHadInitialController = Boolean('serviceWorker' in navigator && navigator.serviceWorker.controller);
+    window.PCTS_APP_VERSION = 'v8.48';
+
+    // Global runtime & unhandled Promise rejection shield: prevents transient network/CDN hiccups from breaking UI state
+    window.addEventListener('unhandledrejection', (event) => {
+        const reason = event?.reason;
+        const msg = String(reason?.message || reason || '');
+        if (/AbortError|NetworkError|Failed to fetch|Load failed|ResizeObserver/i.test(msg)) {
+            console.warn('[PCTS Stability Shield] Transient async warning suppressed:', msg);
+            event.preventDefault();
+        }
+    });
+
+    window.addEventListener('error', (event) => {
+        const msg = String(event?.message || '');
+        if (/ResizeObserver loop/i.test(msg)) {
+            event.preventDefault();
+        }
+    });
 
     function applyAppVersionToUI(verTag) {
         if (!verTag) return;
@@ -25,6 +43,28 @@
         }
     }
 
+    // Show non-intrusive floating pill when a new Service Worker version takes over (never force-reloads mid-typing)
+    function showNewVersionReadyPill(newVer) {
+        if (document.getElementById('pctsSwUpdatePill')) return;
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.id = 'pctsSwUpdatePill';
+        pill.className = 'pcts-sw-update-pill';
+        pill.innerHTML = `
+            <i class="fa-solid fa-sparkles"></i>
+            <span>มีอัปเดตระบบใหม่${newVer ? ' (' + newVer + ')' : ''} — แตะเพื่อรีเฟรช</span>
+        `;
+        pill.addEventListener('click', () => {
+            if (window.PCTSDraftManager) {
+                try { window.PCTSDraftManager.saveEditorDraftNow?.(); } catch (_) { }
+                try { window.PCTSDraftManager.saveEmpwDraftNow?.(); } catch (_) { }
+            }
+            window.location.reload();
+        });
+        document.body.appendChild(pill);
+    }
+    window.showNewVersionReadyPill = showNewVersionReadyPill;
+
     async function syncVersionFromServiceWorkerCache() {
         try {
             const res = await fetch('./service-worker.js', { cache: 'no-cache' });
@@ -33,7 +73,7 @@
                 const m = swText.match(/pcts-pea-(v[\d.]+)-cache/i);
                 if (m && m[1]) {
                     applyAppVersionToUI(m[1]);
-                    return;
+                    return m[1];
                 }
             }
         } catch (_) { }
@@ -44,9 +84,13 @@
                     .map((k) => (k.match(/pcts-pea-(v[\d.]+)-cache/i) || [])[1])
                     .filter(Boolean)
                     .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
-                if (versions[0]) applyAppVersionToUI(versions[0]);
+                if (versions[0]) {
+                    applyAppVersionToUI(versions[0]);
+                    return versions[0];
+                }
             }
         } catch (_) { }
+        return window.PCTS_APP_VERSION;
     }
 
     // ตรวจจับการเปิดลิงก์ภายในแอป LINE / Messenger WebView ซึ่งไม่แชร์เซสชัน Login และบล็อกการดาวน์โหลดไฟล์ PDF/Excel
@@ -117,13 +161,27 @@
         detectInAppBrowserAndPrompt();
     }
 
-    // ลงทะเบียน Service Worker เมื่อโหลดหน้าเว็บเสร็จ (บังคับตรวจอัปเดตสดโดยไม่ติด HTTP Cache)
+    // ลงทะเบียน Service Worker เมื่อโหลดหน้าเว็บเสร็จ พร้อมตรวจอัปเดตเมื่อปลุกหน้าจอ
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+        navigator.serviceWorker.addEventListener('controllerchange', async () => {
+            if (!swHadInitialController) {
+                swHadInitialController = true;
+                return;
+            }
+            const ver = await syncVersionFromServiceWorkerCache();
+            showNewVersionReadyPill(ver);
+        });
+
         window.addEventListener('load', () => {
             navigator.serviceWorker.register('./service-worker.js', { updateViaCache: 'none' })
                 .then((reg) => {
                     console.log('[PWA] Service Worker ลงทะเบียนสำเร็จ: Scope คือ', reg.scope);
                     reg.update().catch(() => {});
+                    document.addEventListener('visibilitychange', () => {
+                        if (document.visibilityState === 'visible') {
+                            reg.update().catch(() => {});
+                        }
+                    });
                 })
                 .catch((err) => {
                     console.warn('[PWA] ลงทะเบียน Service Worker ไม่สำเร็จ:', err);
@@ -136,7 +194,6 @@
         e.preventDefault();
         deferredPrompt = e;
 
-        // แสดงปุ่มหรือแบนเนอร์ติดตั้งแอป (ถ้ามี)
         const pwaBtn = document.getElementById('btnPwaInstall');
         if (pwaBtn) {
             pwaBtn.style.display = 'inline-flex';

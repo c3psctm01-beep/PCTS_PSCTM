@@ -598,6 +598,7 @@
 
         tower[phase] = nextStatus;
         tower.updatedAt = new Date().toISOString().split('T')[0];
+        tower.updatedAtMs = Date.now();
 
         // Sort Pxx ascending before syncing & saving
         sortTowersAsc(p.towers);
@@ -737,6 +738,7 @@
                 target.testing = testing;
                 target.obstacle = obstacle;
                 target.updatedAt = new Date().toISOString().split('T')[0];
+                target.updatedAtMs = Date.now();
             }
         } else {
             // Add new
@@ -754,7 +756,8 @@
                 stringing: stringing,
                 testing: testing,
                 obstacle: obstacle,
-                updatedAt: new Date().toISOString().split('T')[0]
+                updatedAt: new Date().toISOString().split('T')[0],
+                updatedAtMs: Date.now()
             });
         }
 

@@ -783,19 +783,29 @@
                         };
                         const safetyTimer = setTimeout(() => {
                             safeResolve(fallbackDataUrl);
-                        }, 3500);
+                        }, 12000);
 
                         try {
                             canvas.toBlob(async (blob) => {
                                 if (!blob) return safeResolve(fallbackDataUrl);
                                 try {
+                                    if (typeof window.ensureCloudAuthSession === 'function') {
+                                        const authRes = await window.ensureCloudAuthSession();
+                                        if (!authRes.hasSession) {
+                                            clearTimeout(safetyTimer);
+                                            return safeResolve(fallbackDataUrl);
+                                        }
+                                    }
                                     const fileName = `${filePrefix}_${Date.now()}_${Math.floor(Math.random() * 1000)}.jpg`;
                                     const folderDate = new Date().toISOString().split('T')[0];
                                     const filePath = `${folderName}/${folderDate}/${fileName}`;
 
-                                    const { data, error } = await window.db.storage.from('project-images').upload(filePath, blob, { contentType: 'image/jpeg' });
+                                    const { error } = await window.db.storage
+                                        .from('project-images')
+                                        .upload(filePath, blob, { contentType: 'image/jpeg', upsert: false });
                                     if (error) {
                                         console.warn('[PunchList] Storage upload failed, falling back to dataURL:', error.message);
+                                        clearTimeout(safetyTimer);
                                         return safeResolve(fallbackDataUrl);
                                     }
 
@@ -803,6 +813,7 @@
                                     clearTimeout(safetyTimer);
                                     safeResolve(publicUrl || fallbackDataUrl);
                                 } catch (uploadErr) {
+                                    clearTimeout(safetyTimer);
                                     console.warn('[PunchList] Storage upload exception, falling back to dataURL:', uploadErr);
                                     safeResolve(fallbackDataUrl);
                                 }

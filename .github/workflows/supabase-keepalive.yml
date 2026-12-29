@@ -1,0 +1,32 @@
+name: Supabase Cloud Keep-Alive
+
+# Prevents Supabase database from auto-pausing during long holidays (> 7 days idle on Free Tier)
+# Runs automatically every 3 days at 09:15 ICT (02:15 UTC) and can also be triggered manually.
+on:
+  schedule:
+    - cron: '15 2 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping PCTS Supabase REST Health Endpoints
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || 'https://maefwoecoortrvgbpmyp.supabase.co' }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1hZWZ3b2Vjb29ydHJ2Z2JwbXlwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY2MjAwMTUsImV4cCI6MjEwMjE5NjAxNX0.oPDRRSfAo93CE4vHBErcxbBItJuN2OzWQrT3Yj6zmJo' }}
+        run: |
+          set -euo pipefail
+          for endpoint in "projects?select=id&limit=1" "dashboard_data?select=id&limit=1"; do
+            status=$(curl -sS -o /dev/null -w "%{http_code}" \
+              -H "apikey: ${SUPABASE_ANON_KEY}" \
+              -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+              "${SUPABASE_URL}/rest/v1/${endpoint}")
+            echo "Checked ${endpoint} -> HTTP ${status}"
+            if [ "${status}" -lt 200 ] || [ "${status}" -ge 300 ]; then
+              echo "Unexpected HTTP status ${status} for ${endpoint}"
+              exit 1
+            fi
+          done
+          echo "PCTS Supabase Cloud is active and healthy."

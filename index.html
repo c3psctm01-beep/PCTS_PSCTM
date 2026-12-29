@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="PCTS PEA">
-    <title>PEA Construction Tracking System (PCTS v8.47)</title>
+    <title>PEA Construction Tracking System (PCTS v8.48)</title>
     <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
     <link rel="apple-touch-icon" sizes="180x180" href="assets/icon-180.png">
     <script>
@@ -49,7 +49,7 @@
     <!-- Employee Work Performance CSS (Admin & Editor Only) -->
     <link rel="stylesheet" href="employee-work.css?v=6">
     <!-- PEA Smart Grid Spatial Command Center UI (v8.6) -->
-    <link rel="stylesheet" href="ui-futuristic.css?v=7">
+    <link rel="stylesheet" href="ui-futuristic.css?v=9">
     <!-- PCTS Pro Operational & Executive Features CSS (v8.37) -->
     <link rel="stylesheet" href="pcts-pro-features.css?v=3">
 </head>
@@ -199,7 +199,7 @@
                     </button>
                 </div>
                 <div class="sidebar-version-tag">
-                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.47</span>
+                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.48</span>
                 </div>
             </div>
         </aside>
@@ -215,7 +215,7 @@
                     <div class="top-header-title">
                         <span class="header-bolt-pill"><i class="fa-solid fa-bolt"></i></span>
                         <span>PEA Construction Tracking System</span>
-                        <span class="top-header-badge">v8.47</span>
+                        <span class="top-header-badge">v8.48</span>
                         <span class="header-live-pill" title="เชื่อมต่อฐานข้อมูลเรียลไทม์"><span class="live-dot"></span> Online</span>
                         <span class="pcts-telemetry-pill" title="สัญญาณเวลาซิงค์ระบบสด (Live Telemetry)"><i class="fa-solid fa-satellite-dish"></i> <span id="pctsTelemetryClock">--:--:-- น.</span></span>
                     </div>
@@ -1500,6 +1500,7 @@
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 10px;">
                         <h1 class="page-title" style="margin-bottom: 0;" id="adminPageTitle">จัดการโครงการ (Admin)</h1>
                         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                            <button type="button" class="btn role-admin" id="btnAdminFullBackup" style="background: linear-gradient(135deg, #059669 0%, #047857 100%); color: white;" onclick="exportFullSystemBackupJson()" title="ดาวน์โหลดข้อมูลสำรองทั้งระบบ (โครงการ, แดชบอร์ด, ผลงานพนักงาน, CLSD) เป็นไฟล์ .json"><i class="fa-solid fa-database"></i> สำรองข้อมูลระบบ (.json)</button>
                             <button class="btn role-admin" style="background: linear-gradient(135deg, #742C81 0%, #5a1e66 100%); color: white;" onclick="openWorkReportModal()"><i class="fa-solid fa-print"></i> พิมพ์รายงานผลการปฏิบัติงาน</button>
                             <button class="btn" style="background-color: #f39c12; color: white;" onclick="document.getElementById('importExcelInput').click()"><i class="fa-solid fa-upload"></i> นำเข้าข้อมูล (Excel)</button>
                             <input type="file" id="importExcelInput" style="display:none;" accept=".xlsx, .xls">
@@ -5669,13 +5670,13 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=7"></script>
     <script src="realtime-sync.js?v=10"></script>
-    <script src="pwa-setup.js?v=45"></script>
+    <script src="pwa-setup.js?v=46"></script>
     <script src="contract-eot.js?v=9"></script>
     <script src="photo-zip-downloader.js?v=5"></script>
-    <script src="tower-matrix.js?v=13"></script>
+    <script src="tower-matrix.js?v=14"></script>
     <script src="drawing-parser.js?v=7"></script>
     <script src="scurve-export.js?v=4"></script>
-    <script src="punch-list.js?v=7"></script>
+    <script src="punch-list.js?v=8"></script>
     <script src="before-after.js?v=4"></script>
     <script src="weather-widget.js?v=1"></script>
     <script src="calendar-manager.js?v=4"></script>
@@ -5691,12 +5692,12 @@
     <!-- psctm-default-data.js (~197 KB) is now lazy-loaded only as a fallback via window.ensurePsctmDefaultData() -->
     <script src="psctm-dashboard.js?v=42"></script>
     <!-- PCTS Pro Operational & Executive Features Engine (v8.37) -->
-    <script src="pcts-pro-features.js?v=3"></script>
+    <script src="pcts-pro-features.js?v=4"></script>
     <!-- PCTS Direct Web Construction Manager: Transmission, Substations & Smart Merge (v8.38) -->
     <script src="pcts-construction-manager.js?v=4"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=63"></script>
+    <script src="app.js?v=64"></script>
     <script src="pdf-report.js?v=10"></script>
     <script src="admin-users.js?v=4"></script>
     <script src="disbursement.js?v=4"></script>
