@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="PCTS PEA">
-    <title>PEA Construction Tracking System (PCTS v8.59)</title>
+    <title>PEA Construction Tracking System (PCTS v8.60)</title>
     <link rel="icon" type="image/svg+xml" href="assets/icon.svg?v=3">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png?v=3">
     <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=3">
@@ -61,7 +61,7 @@
     <!-- Employee Work Performance CSS (Admin & Editor Only) -->
     <link rel="stylesheet" href="employee-work.css?v=6">
     <!-- PEA Smart Grid Spatial Command Center UI (v8.6) -->
-    <link rel="stylesheet" href="ui-futuristic.css?v=11">
+    <link rel="stylesheet" href="ui-futuristic.css?v=12">
     <!-- PCTS Pro Operational & Executive Features CSS (v8.49) -->
     <link rel="stylesheet" href="pcts-pro-features.css?v=4">
     <!-- Performance Boost (v8.52): load LAST to override GPU-heavy effects -->
@@ -214,7 +214,7 @@
                     </button>
                 </div>
                 <div class="sidebar-version-tag">
-                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.59</span>
+                    <span>การไฟฟ้าส่วนภูมิภาค &bull; PCTS v8.60</span>
                 </div>
             </div>
         </aside>
@@ -230,7 +230,7 @@
                     <div class="top-header-title">
                         <span class="header-bolt-pill"><i class="fa-solid fa-bolt"></i></span>
                         <span>PEA Construction Tracking System</span>
-                        <span class="top-header-badge">v8.59</span>
+                        <span class="top-header-badge">v8.60</span>
                         <span class="header-live-pill" title="เชื่อมต่อฐานข้อมูลเรียลไทม์"><span class="live-dot"></span> Online</span>
                         <span class="pcts-telemetry-pill" title="สัญญาณเวลาซิงค์ระบบสด (Live Telemetry)"><i class="fa-solid fa-satellite-dish"></i> <span id="pctsTelemetryClock">--:--:-- น.</span></span>
                     </div>
@@ -5270,6 +5270,12 @@
                         <div class="profile-setting-label">บันทึกผลงานพนักงาน (ผจส.กรย.(ก3))</div>
                         <i class="fa-solid fa-chevron-right" style="color: var(--text-secondary); font-size: 11px;"></i>
                     </div>
+
+                    <div class="profile-setting-item" onclick="window.closeMobileProfileModal(); if(window.openPctsChangelogModal) window.openPctsChangelogModal();">
+                        <div class="profile-setting-icon" style="color: #9333ea;"><i class="fa-solid fa-sparkles"></i></div>
+                        <div class="profile-setting-label">รายการอัปเดตใหม่ &amp; เช็กเวอร์ชัน</div>
+                        <div class="profile-setting-value" id="mobileProfileVersionValue">v8.60</div>
+                    </div>
                 </div>
 
                 <!-- Logout Button -->
@@ -5727,8 +5733,8 @@
     <!-- Supabase JS (Pinned) + Shared Singleton Client Config -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
     <script src="psctm-supabase-config.js?v=5"></script>
-    <!-- Non-Blocking On-Demand Loader for Heavy Libraries -->
-    <script src="lazy-libs.js?v=6"></script>
+    <!-- Non-Blocking On-Demand Loader for Heavy Libraries & On-Demand Feature Modules -->
+    <script src="lazy-libs.js?v=7"></script>
 
     <!-- Global Thai B.E. Date Formatter & Date Picker Enhancer (วัน/เดือน/ปี พ.ศ.) -->
     <script src="thai-date.js?v=2"></script>
@@ -5742,11 +5748,10 @@
     <script src="signature-pad.js?v=1"></script>
     <script src="gis-map.js?v=7"></script>
     <script src="realtime-sync.js?v=10"></script>
-    <script src="pwa-setup.js?v=53"></script>
+    <script src="pwa-setup.js?v=54"></script>
     <script src="contract-eot.js?v=9"></script>
-    <script src="photo-zip-downloader.js?v=5"></script>
+    <!-- photo-zip-downloader.js & drawing-parser.js load on-demand via lazy-libs.js -->
     <script src="tower-matrix.js?v=14"></script>
-    <script src="drawing-parser.js?v=7"></script>
     <script src="scurve-export.js?v=4"></script>
     <script src="punch-list.js?v=8"></script>
     <script src="before-after.js?v=4"></script>
@@ -5764,18 +5769,15 @@
     <script src="psctm-dashboard.js?v=47"></script>
     <!-- PCTS Pro Operational & Executive Features Engine (v8.37) -->
     <script src="pcts-pro-features.js?v=4"></script>
-    <!-- PCTS Executive PowerPoint (.pptx) Presentation Builder (v8.49) -->
-    <script src="executive-pptx.js?v=2"></script>
+    <!-- executive-pptx.js (~177 KB), pdf-report.js (~106 KB) & work-report.js (~76 KB) load on-demand via lazy-libs.js -->
     <!-- PCTS Direct Web Construction Manager: Transmission, Substations & Smart Merge (v8.38) -->
     <script src="pcts-construction-manager.js?v=4"></script>
 
     <!-- Main Application Core & Modular Subsystems -->
-    <script src="app.js?v=70"></script>
-    <script src="pdf-report.js?v=11"></script>
+    <script src="app.js?v=71"></script>
     <script src="admin-users.js?v=5"></script>
     <script src="disbursement.js?v=5"></script>
     <script src="ai-chat.js?v=4"></script>
-    <script src="work-report.js?v=9"></script>
     <script src="clsd-closing.js?v=17"></script>
     <script src="employee-work.js?v=14"></script>
     <script src="mobile-nav.js?v=8"></script>

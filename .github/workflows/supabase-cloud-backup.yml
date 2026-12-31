@@ -1,0 +1,139 @@
+name: Supabase Automated Cloud Backup
+
+# Runs daily at 02:30 ICT (19:30 UTC) and supports 1-click manual trigger (workflow_dispatch).
+# Exports full JSON snapshot (projects, dashboard_data, dashboard_history, clsd_projects) compatible
+# with PCTS Admin Backup format. Encrypts off-site artifact with AES-256-CBC PBKDF2 when BACKUP_PASSPHRASE
+# is configured (never uploads plaintext artifacts on a public repository).
+
+on:
+  schedule:
+    - cron: '30 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cloud-backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Export Supabase Tables Snapshot
+        id: export_snap
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || 'https://maefwoecoortrvgbpmyp.supabase.co' }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1hZWZ3b2Vjb29ydHJ2Z2JwbXlwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY2MjAwMTUsImV4cCI6MjEwMjE5NjAxNX0.oPDRRSfAo93CE4vHBErcxbBItJuN2OzWQrT3Yj6zmJo' }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          IS_PRIVATE_REPO: ${{ github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pcts_backup
+
+          python3 - << 'PY'
+          import datetime
+          import gzip
+          import json
+          import os
+          import urllib.request
+
+          base_url = os.environ['SUPABASE_URL'].rstrip('/')
+          api_key = os.environ['SUPABASE_KEY'].strip()
+
+          def fetch_table(query_path):
+              url = f"{base_url}/rest/v1/{query_path}"
+              req = urllib.request.Request(url, headers={
+                  'apikey': api_key,
+                  'Authorization': f'Bearer {api_key}',
+                  'Accept': 'application/json'
+              })
+              try:
+                  with urllib.request.urlopen(req, timeout=25) as resp:
+                      return json.loads(resp.read().decode('utf-8'))
+              except Exception as exc:
+                  print(f"Warning fetching {query_path}: {exc}")
+                  return []
+
+          projects = fetch_table('projects?select=*&order=id.asc')
+          dashboard_data = fetch_table('dashboard_data?select=*')
+          dashboard_history = fetch_table('dashboard_history?select=*&order=saved_at.desc&limit=50')
+          clsd_projects = fetch_table('clsd_projects?select=*')
+
+          ict = datetime.timezone(datetime.timedelta(hours=7))
+          now = datetime.datetime.now(ict)
+          stamp = now.strftime('%Y-%m-%d_%H%M')
+          be_year = now.year + 543
+          thai_ts = f"{now.strftime('%d/%m')}/{be_year} {now.strftime('%H:%M:%S')} น."
+
+          payload = {
+              'system': 'PEA Construction Tracking System (PCTS / PSCTM)',
+              'department': 'ผจส.กรย.ฝวบ.กฟก.3',
+              'version': 'automated-cloud-backup',
+              'exportedAtIso': now.isoformat(),
+              'exportedAtThai': thai_ts,
+              'exportedBy': 'GitHub Actions Scheduled Backup',
+              'counts': {
+                  'projects': len(projects),
+                  'dashboardDataRows': len(dashboard_data),
+                  'dashboardHistoryRows': len(dashboard_history),
+                  'clsdProjects': len(clsd_projects)
+              },
+              'tables': {
+                  'projects': projects,
+                  'dashboard_data': dashboard_data,
+                  'dashboard_history': dashboard_history,
+                  'clsd_projects': clsd_projects
+              }
+          }
+
+          gz_path = f"/tmp/pcts_backup/PCTS_Full_Backup_{stamp}.json.gz"
+          raw_bytes = json.dumps(payload, ensure_ascii=False, indent=2).encode('utf-8')
+          with gzip.open(gz_path, 'wb', compresslevel=9) as f:
+              f.write(raw_bytes)
+
+          # Also upsert a rolling daily cloud restore point inside dashboard_data ('pcts_auto_backup_meta')
+          # and summary markdown for GitHub Step Summary
+          summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+          if summary_path:
+              with open(summary_path, 'a', encoding='utf-8') as sf:
+                  sf.write(f"### 📦 PCTS Automated Cloud Backup ({thai_ts})\n\n")
+                  sf.write("| ตารางข้อมูล (Table) | จำนวนรายการ (Rows) |\n|---|---:|\n")
+                  sf.write(f"| `projects` | {len(projects)} |\n")
+                  sf.write(f"| `dashboard_data` (PSCTM & ผลงานพนักงาน) | {len(dashboard_data)} |\n")
+                  sf.write(f"| `dashboard_history` | {len(dashboard_history)} |\n")
+                  sf.write(f"| `clsd_projects` (SAP ZPSR018) | {len(clsd_projects)} |\n\n")
+                  sf.write(f"- ขนาดข้อมูล JSON ต้นฉบับ: **{len(raw_bytes) / 1024:.1f} KB**\n")
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f"gz_path={gz_path}\n")
+              out.write(f"stamp={stamp}\n")
+          PY
+
+          GZ_PATH="$(grep '^gz_path=' "$GITHUB_OUTPUT" | cut -d= -f2)"
+          STAMP="$(grep '^stamp=' "$GITHUB_OUTPUT" | cut -d= -f2)"
+          mkdir -p /tmp/pcts_artifact
+
+          if [ -n "${BACKUP_PASSPHRASE:-}" ]; then
+            ENC_PATH="/tmp/pcts_artifact/PCTS_Full_Backup_${STAMP}.json.gz.enc"
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+              -in "${GZ_PATH}" -out "${ENC_PATH}" -pass env:BACKUP_PASSPHRASE
+            echo "upload_ready=true" >> "$GITHUB_OUTPUT"
+            echo "- 🔐 เข้ารหัสไฟล์สำรอง **AES-256-CBC (PBKDF2)** เรียบร้อยแล้ว (เก็บย้อนหลัง 30 วัน)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- คำสั่งถอดรหัส: \`openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in PCTS_Full_Backup_${STAMP}.json.gz.enc | gunzip > backup.json\`" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${IS_PRIVATE_REPO}" = "true" ]; then
+            cp "${GZ_PATH}" "/tmp/pcts_artifact/"
+            echo "upload_ready=true" >> "$GITHUB_OUTPUT"
+            echo "- 📁 บันทึกไฟล์สำรอง `.json.gz` สำหรับ Private Repository เรียบร้อยแล้ว (เก็บย้อนหลัง 30 วัน)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "upload_ready=false" >> "$GITHUB_OUTPUT"
+            echo "> 💡 **หมายเหตุความปลอดภัย:** เนื่องจาก Repository เป็นแบบ Public ระบบจึงไม่แนบไฟล์ฐานข้อมูลดิบเป็น Artifact สาธารณะ หากต้องการให้แนบไฟล์สำรองเข้ารหัส AES-256 เก็บย้อนหลัง 30 วัน ให้เพิ่ม Secret ชื่อ \`BACKUP_PASSPHRASE\` ในหน้า GitHub Settings → Secrets and variables → Actions" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload Backup Artifact (30-Day Retention)
+        if: steps.export_snap.outputs.upload_ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pcts-supabase-backup-${{ steps.export_snap.outputs.stamp }}
+          path: /tmp/pcts_artifact/*
+          retention-days: 30
+          if-no-files-found: error

@@ -525,8 +525,12 @@ window.mergeProjectItemsByKey = function (localArr, remoteArr, origItemMap, getK
 
 window.PCTSOfflineOutbox = (function () {
     const DB_NAME = 'PCTS_Offline_Outbox_DB';
+    const DB_VERSION = 2;
     const STORE_NAME = 'dirty_projects';
+    const PHOTO_STORE_NAME = 'pending_photos';
     const META_KEY = 'pcts_dirty_projects_meta_v1';
+    const PHOTO_META_KEY = 'pcts_pending_photos_meta_v1';
+    const liveBlobUrls = new Map();
     let idbPromise = null;
     let isFlushing = false;
 
@@ -535,11 +539,14 @@ window.PCTSOfflineOutbox = (function () {
         idbPromise = new Promise((resolve) => {
             if (!window.indexedDB) return resolve(null);
             try {
-                const req = window.indexedDB.open(DB_NAME, 1);
+                const req = window.indexedDB.open(DB_NAME, DB_VERSION);
                 req.onupgradeneeded = (ev) => {
                     const d = ev.target.result;
                     if (!d.objectStoreNames.contains(STORE_NAME)) {
                         d.createObjectStore(STORE_NAME);
+                    }
+                    if (!d.objectStoreNames.contains(PHOTO_STORE_NAME)) {
+                        d.createObjectStore(PHOTO_STORE_NAME);
                     }
                 };
                 req.onsuccess = (ev) => resolve(ev.target.result);
@@ -561,6 +568,16 @@ window.PCTSOfflineOutbox = (function () {
         }
     }
 
+    function readPhotoMetaMap() {
+        try {
+            const raw = localStorage.getItem(PHOTO_META_KEY);
+            const obj = raw ? JSON.parse(raw) : {};
+            return (obj && typeof obj === 'object') ? obj : {};
+        } catch (_) {
+            return {};
+        }
+    }
+
     function writeMetaMap(mapObj) {
         try {
             const keys = Object.keys(mapObj || {});
@@ -570,14 +587,28 @@ window.PCTSOfflineOutbox = (function () {
                 localStorage.setItem(META_KEY, JSON.stringify(mapObj));
             }
         } catch (_) { }
-        renderPendingPill(mapObj);
+        renderPendingPill(mapObj, readPhotoMetaMap());
     }
 
-    function renderPendingPill(metaObj) {
+    function writePhotoMetaMap(photoMapObj) {
+        try {
+            const keys = Object.keys(photoMapObj || {});
+            if (keys.length === 0) {
+                localStorage.removeItem(PHOTO_META_KEY);
+            } else {
+                localStorage.setItem(PHOTO_META_KEY, JSON.stringify(photoMapObj));
+            }
+        } catch (_) { }
+        renderPendingPill(readMetaMap(), photoMapObj);
+    }
+
+    function renderPendingPill(metaObj, photoMetaObj) {
         const meta = metaObj || readMetaMap();
-        const count = Object.keys(meta).length;
+        const photoMeta = photoMetaObj || readPhotoMetaMap();
+        const projCount = Object.keys(meta).length;
+        const photoCount = Object.keys(photoMeta).length;
         let pill = document.getElementById('pctsPendingSyncPill');
-        if (count === 0) {
+        if (projCount === 0 && photoCount === 0) {
             if (pill) pill.style.display = 'none';
             return;
         }
@@ -595,8 +626,102 @@ window.PCTSOfflineOutbox = (function () {
             }
         }
         pill.style.display = 'inline-flex';
-        pill.title = 'มีข้อมูลบันทึกในเครื่องรอซิงค์ขึ้น Cloud — คลิกเพื่อซิงค์ทันที';
-        pill.innerHTML = `<i class="fa-solid fa-cloud-arrow-up"></i> <span>รอซิงค์ ${count} โครงการ</span>`;
+        pill.title = 'มีข้อมูลและ/หรือรูปถ่ายภาคสนามบันทึกในเครื่องรอซิงค์ขึ้น Cloud — คลิกเพื่อซิงค์ทันที';
+        if (projCount > 0 && photoCount > 0) {
+            pill.innerHTML = `<i class="fa-solid fa-cloud-arrow-up"></i> <span>รอซิงค์ ${projCount} โครงการ • ${photoCount} รูป</span>`;
+        } else if (photoCount > 0) {
+            pill.innerHTML = `<i class="fa-solid fa-images"></i> <span>รออัปโหลดรูป ${photoCount} ภาพ</span>`;
+        } else {
+            pill.innerHTML = `<i class="fa-solid fa-cloud-arrow-up"></i> <span>รอซิงค์ ${projCount} โครงการ</span>`;
+        }
+    }
+
+    async function enqueueOfflinePhoto(photoPayload) {
+        if (!photoPayload || !photoPayload.id || !photoPayload.blob) return false;
+        const pid = String(photoPayload.id);
+        const record = {
+            id: pid,
+            projectId: String(photoPayload.projectId ?? ''),
+            clientEntryId: String(photoPayload.clientEntryId || ''),
+            filePath: String(photoPayload.filePath || `${new Date().toISOString().split('T')[0]}/${Date.now()}.jpg`),
+            blob: photoPayload.blob,
+            projectName: String(photoPayload.projectName || ''),
+            taskId: photoPayload.taskId ?? '',
+            taskName: String(photoPayload.taskName || ''),
+            reportDate: String(photoPayload.reportDate || ''),
+            createdAtMs: Date.now()
+        };
+        const idb = await openOutboxDb();
+        if (!idb || !idb.objectStoreNames.contains(PHOTO_STORE_NAME)) return false;
+        const savedOk = await new Promise((res) => {
+            try {
+                const tx = idb.transaction([PHOTO_STORE_NAME], 'readwrite');
+                tx.objectStore(PHOTO_STORE_NAME).put(record, pid);
+                tx.oncomplete = () => res(true);
+                tx.onerror = () => res(false);
+            } catch (_) {
+                res(false);
+            }
+        });
+        if (!savedOk) return false;
+        const pMeta = readPhotoMetaMap();
+        pMeta[pid] = {
+            id: pid,
+            projectId: record.projectId,
+            clientEntryId: record.clientEntryId,
+            filePath: record.filePath,
+            createdAtMs: record.createdAtMs
+        };
+        writePhotoMetaMap(pMeta);
+        return true;
+    }
+
+    async function deletePendingPhoto(photoId) {
+        if (!photoId) return;
+        const pid = String(photoId);
+        if (liveBlobUrls.has(pid)) {
+            try { URL.revokeObjectURL(liveBlobUrls.get(pid)); } catch (_) { }
+            liveBlobUrls.delete(pid);
+        }
+        const idb = await openOutboxDb();
+        if (idb && idb.objectStoreNames.contains(PHOTO_STORE_NAME)) {
+            try {
+                await new Promise((res) => {
+                    const tx = idb.transaction([PHOTO_STORE_NAME], 'readwrite');
+                    tx.objectStore(PHOTO_STORE_NAME).delete(pid);
+                    tx.oncomplete = () => res(true);
+                    tx.onerror = () => res(false);
+                });
+            } catch (_) { }
+        }
+        const pMeta = readPhotoMetaMap();
+        if (pMeta[pid]) {
+            delete pMeta[pid];
+            writePhotoMetaMap(pMeta);
+        } else {
+            renderPendingPill();
+        }
+    }
+
+    async function getAllPendingPhotoRecords() {
+        const pMeta = readPhotoMetaMap();
+        const ids = Object.keys(pMeta);
+        if (!ids.length) return [];
+        const idb = await openOutboxDb();
+        if (!idb || !idb.objectStoreNames.contains(PHOTO_STORE_NAME)) return [];
+        const out = [];
+        for (const id of ids) {
+            try {
+                const rec = await new Promise((res) => {
+                    const tx = idb.transaction([PHOTO_STORE_NAME], 'readonly');
+                    const r = tx.objectStore(PHOTO_STORE_NAME).get(id);
+                    r.onsuccess = (e) => res(e.target.result || null);
+                    r.onerror = () => res(null);
+                });
+                if (rec && rec.blob) out.push(rec);
+            } catch (_) { }
+        }
+        return out;
     }
 
     async function saveDirtyProject(proj, reason = '') {
@@ -729,21 +854,44 @@ window.PCTSOfflineOutbox = (function () {
                 cp.status = dirtyProj.status;
             }
         });
+
+        // Re-hydrate live preview URLs from IndexedDB Blobs for any pending offline photos
+        const pendingPhotos = await getAllPendingPhotoRecords();
+        if (pendingPhotos.length > 0) {
+            pendingPhotos.forEach((ph) => {
+                const proj = cloudList.find(cp => String(cp.id) === String(ph.projectId));
+                if (!proj || !Array.isArray(proj.gallery)) return;
+                const gItem = proj.gallery.find(g => g && (g.offlinePhotoId === ph.id || (ph.clientEntryId && g.clientEntryId === ph.clientEntryId)));
+                if (gItem && (!gItem.url || !String(gItem.url).startsWith('http'))) {
+                    let objUrl = liveBlobUrls.get(ph.id);
+                    if (!objUrl) {
+                        try {
+                            objUrl = URL.createObjectURL(ph.blob);
+                            liveBlobUrls.set(ph.id, objUrl);
+                        } catch (_) { }
+                    }
+                    if (objUrl) gItem.url = objUrl;
+                }
+            });
+        }
+
         return cloudList;
     }
 
     async function flushAll(manual = false) {
         if (isFlushing) return;
         const meta = readMetaMap();
+        const photoMeta = readPhotoMetaMap();
         const ids = Object.keys(meta);
-        if (!ids.length) {
-            renderPendingPill(meta);
+        const photoIds = Object.keys(photoMeta);
+        if (!ids.length && !photoIds.length) {
+            renderPendingPill(meta, photoMeta);
             return;
         }
         if (navigator.onLine === false) {
             if (manual && typeof Toastify === 'function') {
                 Toastify({
-                    text: '⚠️ อุปกรณ์ยังออฟไลน์อยู่ ระบบจะซิงค์ข้อมูลขึ้น Cloud อัตโนมัติทันทีที่เชื่อมต่ออินเทอร์เน็ต',
+                    text: '⚠️ อุปกรณ์ยังออฟไลน์อยู่ ระบบจะอัปโหลดรูปและซิงค์ข้อมูลขึ้น Cloud อัตโนมัติทันทีที่เชื่อมต่ออินเทอร์เน็ต',
                     duration: 4200,
                     close: true,
                     gravity: 'top',
@@ -760,7 +908,7 @@ window.PCTSOfflineOutbox = (function () {
             if (manual) {
                 if (typeof Toastify === 'function') {
                     Toastify({
-                        text: '🔐 กรุณาเข้าสู่ระบบเพื่อซิงค์ข้อมูลที่ค้างไว้ขึ้น Cloud (ข้อมูลในเครื่องยังอยู่ครบถ้วน)',
+                        text: '🔐 กรุณาเข้าสู่ระบบเพื่อซิงค์ข้อมูลและรูปถ่ายที่ค้างไว้ขึ้น Cloud (ข้อมูลในเครื่องยังอยู่ครบถ้วน)',
                         duration: 4800,
                         close: true,
                         gravity: 'top',
@@ -776,11 +924,61 @@ window.PCTSOfflineOutbox = (function () {
 
         isFlushing = true;
         const pill = document.getElementById('pctsPendingSyncPill');
-        if (pill) pill.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>กำลังซิงค์ ${ids.length} โครงการ...</span>`;
+        if (pill) {
+            pill.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>กำลังซิงค์${photoIds.length ? ` รูปถ่าย ${photoIds.length} ภาพ` : ` ${ids.length} โครงการ`}...</span>`;
+        }
 
         let syncedCount = 0;
+        let uploadedPhotoCount = 0;
+        const projectsToSave = new Set(ids.map(String));
+
         try {
-            for (const pid of ids) {
+            // 1. Upload queued offline JPEG blobs to Supabase Storage first and swap temporary URLs for permanent public URLs
+            if (photoIds.length > 0 && window.db && window.db.storage) {
+                const pendingPhotoRecs = await getAllPendingPhotoRecords();
+                for (let i = 0; i < pendingPhotoRecs.length; i++) {
+                    const ph = pendingPhotoRecs[i];
+                    if (pill) {
+                        pill.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>อัปโหลดรูปออฟไลน์ ${i + 1}/${pendingPhotoRecs.length}...</span>`;
+                    }
+                    try {
+                        const { error: upErr } = await window.db.storage
+                            .from('project-images')
+                            .upload(ph.filePath, ph.blob, { contentType: 'image/jpeg', upsert: true });
+                        if (upErr) {
+                            console.warn('[OfflinePhotoOutbox] Upload retry pending:', upErr.message || upErr);
+                            continue;
+                        }
+                        const { data: pub } = window.db.storage.from('project-images').getPublicUrl(ph.filePath);
+                        const publicUrl = pub?.publicUrl;
+                        if (!publicUrl) continue;
+
+                        // Update live window.projects gallery item
+                        const liveProj = Array.isArray(window.projects)
+                            ? window.projects.find(x => String(x.id) === String(ph.projectId))
+                            : null;
+                        if (liveProj && Array.isArray(liveProj.gallery)) {
+                            liveProj.gallery.forEach((g) => {
+                                if (g && (g.offlinePhotoId === ph.id || (ph.clientEntryId && g.clientEntryId === ph.clientEntryId))) {
+                                    g.url = publicUrl;
+                                    delete g.offlinePhotoId;
+                                }
+                            });
+                            await saveDirtyProject(liveProj, 'ซิงค์รูปถ่ายออฟไลน์');
+                        }
+
+                        projectsToSave.add(String(ph.projectId));
+                        await deletePendingPhoto(ph.id);
+                        uploadedPhotoCount++;
+                    } catch (phErr) {
+                        console.warn('[OfflinePhotoOutbox] Photo upload exception:', phErr);
+                    }
+                }
+            }
+
+            // 2. Sync all dirty and photo-updated projects to Supabase Cloud & PSCTM Dashboard
+            for (const pid of projectsToSave) {
+                if (!pid) continue;
                 const ok = await window.saveProjects(pid);
                 if (ok) {
                     syncedCount++;
@@ -790,12 +988,19 @@ window.PCTSOfflineOutbox = (function () {
                     }
                 }
             }
-            if (syncedCount > 0) {
+            if (syncedCount > 0 || uploadedPhotoCount > 0) {
+                if (typeof window.saveProjectsLocalCache === 'function' && Array.isArray(window.projects)) {
+                    try { window.saveProjectsLocalCache(window.projects); } catch (_) { }
+                }
                 if (typeof window.refreshActivePctsViews === 'function') window.refreshActivePctsViews();
                 if (typeof Toastify === 'function') {
+                    const detailTxt = [
+                        syncedCount > 0 ? `${syncedCount} โครงการ` : '',
+                        uploadedPhotoCount > 0 ? `รูปถ่าย ${uploadedPhotoCount} ภาพ` : ''
+                    ].filter(Boolean).join(' • ');
                     Toastify({
-                        text: `✅ ซิงค์ข้อมูลที่ค้างไว้ขึ้น Supabase Cloud เรียบร้อยแล้ว (${syncedCount} โครงการ)`,
-                        duration: 4000,
+                        text: `✅ ซิงค์ข้อมูลออฟไลน์ขึ้น Supabase Cloud เรียบร้อยแล้ว (${detailTxt})`,
+                        duration: 4200,
                         close: true,
                         gravity: 'top',
                         position: 'right',
@@ -821,9 +1026,14 @@ window.PCTSOfflineOutbox = (function () {
     return {
         saveDirtyProject,
         clearDirtyProject,
+        enqueueOfflinePhoto,
+        deletePendingPhoto,
+        getAllPendingPhotoRecords,
         reconcileWithLoadedProjects,
         flushAll,
-        getPendingCount: () => Object.keys(readMetaMap()).length
+        getPendingCount: () => Object.keys(readMetaMap()).length + Object.keys(readPhotoMetaMap()).length,
+        getPendingProjectCount: () => Object.keys(readMetaMap()).length,
+        getPendingPhotoCount: () => Object.keys(readPhotoMetaMap()).length
     };
 })();
 
@@ -7776,6 +7986,8 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
             p.gallery = p.gallery.filter(g => !(g && typeof g.clientEntryId === 'string' && g.clientEntryId.startsWith(batchId)));
         }
 
+        let queuedOfflinePhotoCount = 0;
+
         const processUpdate = async () => {
             p.gallery.sort((a, b) => new Date(b.date) - new Date(a.date));
 
@@ -7822,11 +8034,18 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
 
             window.refreshActivePctsViews(p.id);
 
-            // แจ้งเตือนความสำเร็จด้วย Toastify สวยงาม ไม่ขัดจังหวะหน้าจอ (พร้อมแสดงสาเหตุจริงเมื่อซิงค์ Cloud ไม่สำเร็จ)
+            // แจ้งเตือนความสำเร็จด้วย Toastify สวยงาม ไม่ขัดจังหวะหน้าจอ (พร้อมรองรับโหมดคิวออฟไลน์ภาคสนามเต็มรูปแบบ)
             const cloudReason = window._pctsLastSaveError || 'กรุณาตรวจสอบการเข้าสู่ระบบหรืออินเทอร์เน็ต';
+            const isOfflineQueued = !cloudSavedOk && (
+                navigator.onLine === false ||
+                queuedOfflinePhotoCount > 0 ||
+                /ออฟไลน์|เครือข่าย|เชื่อมต่อ|timeout|fetch|network|load failed/i.test(String(cloudReason))
+            );
             const toastMsg = cloudSavedOk
                 ? `✅ บันทึกรายงาน "${t.name}" (${(parseFloat(t.actual) || 0).toFixed(2)}%) เรียบร้อยแล้ว!`
-                : `⚠️ บันทึกในเครื่องแล้ว แต่ซิงค์ Cloud ไม่สำเร็จ: ${cloudReason}`;
+                : (isOfflineQueued
+                    ? `📦 บันทึกออฟไลน์เรียบร้อย${queuedOfflinePhotoCount > 0 ? ` (คิวรูปถ่าย ${queuedOfflinePhotoCount} ภาพ)` : ''} — จะอัปโหลดขึ้น Cloud อัตโนมัติเมื่อมีสัญญาณ`
+                    : `⚠️ บันทึกในเครื่องแล้ว แต่ซิงค์ Cloud ไม่สำเร็จ: ${cloudReason}`);
             if (typeof Toastify === 'function') {
                 Toastify({
                     text: toastMsg,
@@ -7920,11 +8139,14 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                 }
             }
 
-            if (!cloudSavedOk) {
-                // Keep typed text, % progress, and queued photos intact on screen so the engineer can retry or log in without losing anything!
+            if (!cloudSavedOk && !isOfflineQueued) {
+                // Keep typed text, % progress, and queued photos intact on screen when rejected due to auth/permission so engineer can log in & retry
                 editorFormEl.dataset.pendingBatchId = batchId;
                 editorFormEl.dataset.pendingPrevActual = String(prevTaskActual);
                 return;
+            }
+            if (!cloudSavedOk && isOfflineQueued && window.PCTSOfflineOutbox) {
+                try { await window.PCTSOfflineOutbox.saveDirtyProject(p, 'บันทึกรายงานภาคสนามขณะออฟไลน์'); } catch (_) { }
             }
 
             editorFormEl.dataset.pendingBatchId = '';
@@ -8058,15 +8280,18 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
 
                     const fallbackDataUrl = canvas.toDataURL('image/jpeg', 0.65);
                     let finalPhotoUrl = fallbackDataUrl;
+                    let queuedOfflinePhotoId = null;
+                    const clientEntryId = `${batchId}_ph_${photoIdx}`;
+                    const fileName = `${Date.now()}_${Math.floor(Math.random() * 1000)}.jpg`;
+                    const folderDate = new Date().toISOString().split('T')[0];
+                    const filePath = `${folderDate}/${fileName}`;
 
-                    // อัปโหลดเข้า Supabase Storage (upsert: false ใช้ INSERT policy โดยตรง) พร้อม Timeout 12 วินาที
+                    // อัปโหลดเข้า Supabase Storage (upsert: false ใช้ INSERT policy โดยตรง) พร้อม Timeout 12 วินาที หรือเก็บลงคิว IndexedDB เมื่อออฟไลน์
                     try {
                         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.65));
-                        if (blob && canUploadStorage) {
-                            const fileName = `${Date.now()}_${Math.floor(Math.random() * 1000)}.jpg`;
-                            const folderDate = new Date().toISOString().split('T')[0];
-                            const filePath = `${folderDate}/${fileName}`;
+                        let uploadedPublicUrl = null;
 
+                        if (blob && canUploadStorage && navigator.onLine !== false) {
                             const uploadPromise = (async () => {
                                 try {
                                     const { error: uploadError } = await window.db.storage
@@ -8089,9 +8314,27 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                             })();
 
                             const timeoutPromise = new Promise(resolve => setTimeout(() => resolve(null), 12000));
-                            const storageUrl = await Promise.race([uploadPromise, timeoutPromise]);
-                            if (storageUrl) {
-                                finalPhotoUrl = storageUrl;
+                            uploadedPublicUrl = await Promise.race([uploadPromise, timeoutPromise]);
+                        }
+
+                        if (uploadedPublicUrl) {
+                            finalPhotoUrl = uploadedPublicUrl;
+                        } else if (blob && window.PCTSOfflineOutbox && typeof window.PCTSOfflineOutbox.enqueueOfflinePhoto === 'function') {
+                            const outboxId = `offph_${Date.now()}_${photoIdx}_${Math.random().toString(36).slice(2, 6)}`;
+                            const enqueued = await window.PCTSOfflineOutbox.enqueueOfflinePhoto({
+                                id: outboxId,
+                                projectId: p.id,
+                                clientEntryId,
+                                blob,
+                                filePath,
+                                projectName: p.name,
+                                taskId: t.id,
+                                taskName: t.name,
+                                reportDate
+                            });
+                            if (enqueued) {
+                                queuedOfflinePhotoId = outboxId;
+                                queuedOfflinePhotoCount++;
                             }
                         }
                     } catch (stErr) {
@@ -8102,8 +8345,8 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                     const baseDesc = desc || `อัปเดตงาน: ${t.name}`;
                     const fullDesc = baseDesc.includes('รหัส:') ? baseDesc : (baseDesc + uploaderTag);
 
-                    p.gallery.push({
-                        clientEntryId: `${batchId}_ph_${photoIdx}`,
+                    const galleryEntry = {
+                        clientEntryId,
                         url: finalPhotoUrl,
                         date: reportDate,
                         desc: fullDesc,
@@ -8113,7 +8356,11 @@ document.getElementById('editorForm')?.addEventListener('submit', async function
                         uploaderName: uploaderName,
                         uploaderPosition: uploaderPosition,
                         uploaderRole: window.currentRole || 'editor'
-                    });
+                    };
+                    if (queuedOfflinePhotoId) {
+                        galleryEntry.offlinePhotoId = queuedOfflinePhotoId;
+                    }
+                    p.gallery.push(galleryEntry);
                 } catch (itemErr) {
                     console.error('Error processing photo item:', itemErr);
                 }

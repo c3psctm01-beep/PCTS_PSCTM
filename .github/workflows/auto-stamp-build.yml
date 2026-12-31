@@ -1,0 +1,114 @@
+name: Auto-Stamp Build & Service Worker Cache
+
+# Automatically stamps short Git commit SHA into service-worker.js (BUILD_HASH & CACHE_NAME)
+# and updates ?v=<sha> cache-busting query params in index.html for any modified JS/CSS files.
+# Guarantees every git push triggers Zero-Click Auto-Update on user devices even if version wasn't manually bumped.
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pcts-auto-stamp-build
+  cancel-in-progress: true
+
+jobs:
+  stamp-build:
+    if: >-
+      github.actor != 'github-actions[bot]' &&
+      !contains(github.event.head_commit.message, '[skip ci]') &&
+      !startsWith(github.event.head_commit.message, 'chore(build):')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Stamp BUILD_HASH in service-worker.js and cache-bust changed assets in index.html
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          python3 - << 'PY'
+          import os
+          import pathlib
+          import re
+          import subprocess
+
+          short_sha = os.environ.get('COMMIT_SHA', '')[:7] or 'auto'
+
+          # 1. Find JS/CSS files modified in HEAD commit
+          try:
+              diff_out = subprocess.check_output(
+                  ['git', 'diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD'],
+                  text=True
+              )
+              changed_files = [
+                  line.strip() for line in diff_out.splitlines()
+                  if line.strip().endswith(('.js', '.css')) and '/' not in line.strip()
+              ]
+          except Exception:
+              changed_files = []
+
+          # 2. Update BUILD_HASH and CACHE_NAME suffix in service-worker.js
+          sw_path = pathlib.Path('service-worker.js')
+          if sw_path.exists():
+              sw_text = sw_path.read_text(encoding='utf-8')
+              new_sw = sw_text
+              if re.search(r"const\s+BUILD_HASH\s*=\s*'[^']*';", new_sw):
+                  new_sw = re.sub(
+                      r"const\s+BUILD_HASH\s*=\s*'[^']*';",
+                      f"const BUILD_HASH = '{short_sha}';",
+                      new_sw,
+                      count=1
+                  )
+              new_sw = re.sub(
+                  r"const\s+CACHE_NAME\s*=\s*'pcts-pea-(v[\d.]+)-cache(?:-[a-zA-Z0-9]+)?';",
+                  rf"const CACHE_NAME = 'pcts-pea-\1-cache-{short_sha}';",
+                  new_sw,
+                  count=1
+              )
+              if new_sw != sw_text:
+                  sw_path.write_text(new_sw, encoding='utf-8')
+                  print(f"Stamped service-worker.js with build {short_sha}")
+
+          # 3. Update ?v=<short_sha> in index.html & lazy-libs.js for changed root JS/CSS files
+          for target_doc in ('index.html', 'lazy-libs.js'):
+              doc_path = pathlib.Path(target_doc)
+              if not doc_path.exists() or not changed_files:
+                  continue
+              doc_text = doc_path.read_text(encoding='utf-8')
+              new_doc = doc_text
+              for fname in changed_files:
+                  if fname == 'service-worker.js':
+                      continue
+                  esc_name = re.escape(fname)
+                  new_doc = re.sub(
+                      rf'(["\']){esc_name}(?:\?v=[^"\']*)?(["\'])',
+                      rf'\g<1>{fname}?v={short_sha}\g<2>',
+                      new_doc
+                  )
+              if new_doc != doc_text:
+                  doc_path.write_text(new_doc, encoding='utf-8')
+                  print(f"Updated asset cache-busting params in {target_doc} for: {changed_files}")
+          PY
+
+      - name: Commit & push stamped build metadata if changed
+        run: |
+          if git diff --quiet; then
+            echo "Build stamp already up to date."
+            exit 0
+          fi
+          SHORT_SHA="${GITHUB_SHA::7}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add service-worker.js index.html lazy-libs.js
+          git commit -m "chore(build): auto-stamp build ${SHORT_SHA} [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main

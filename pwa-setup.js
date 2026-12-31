@@ -25,7 +25,50 @@
     const SAVED_VIEW_STATE_KEY = 'pcts_auto_reload_view';
     const BACKGROUND_CHECK_INTERVAL_MS = 3 * 60 * 1000; // ตรวจอัปเดตอัตโนมัติทุก 3 นาทีเมื่อเปิดหน้าจอค้างไว้
 
-    window.PCTS_APP_VERSION = 'v8.59';
+    window.PCTS_APP_VERSION = 'v8.60';
+
+    const PCTS_CHANGELOG_HISTORY = [
+        {
+            version: 'v8.60',
+            date: '31 ธ.ค. 2569',
+            tag: 'ล่าสุด',
+            highlights: [
+                'ระบบรันเลข Build & Service Worker Cache อัตโนมัติบน GitHub Actions ทุกครั้งที่มีการอัปเดตโค้ด',
+                'แยกโหลดโมดูลเฉพาะทางแบบ Lazy-Load (PowerPoint, PDF, อ่านแบบ AI, ZIP รูปภาพ) ลดขนาดโหลดแรก ~470 KB เปิดแอปไวขึ้นชัดเจน',
+                'คิวเก็บรูปถ่ายภาคสนามออฟไลน์ (Offline Photo Outbox) บันทึกหน้างานอับสัญญาณได้ทันที และซิงค์รูปขึ้น Cloud อัตโนมัติเมื่อมีสัญญาณ',
+                'ระบบสำรองฐานข้อมูล Supabase อัตโนมัติรายวัน (Automated Encrypted Cloud Backup) และหน้าต่างสรุปรายการอัปเดตใหม่ (What\'s New)'
+            ]
+        },
+        {
+            version: 'v8.59',
+            date: '31 ธ.ค. 2569',
+            highlights: [
+                'ระบบอัปเดตแอปอัตโนมัติ (Zero-Click Auto-Update) ไม่ต้องกดปุ่มรีเฟรชเองทุกครั้ง',
+                'Smart Busy Guard ชะลอการรีเฟรชขณะกำลังพิมพ์ฟอร์มหรือเปิดหน้าต่างแก้ไขงาน พร้อมจำหน้าจอเดิมหลังอัปเดต'
+            ]
+        },
+        {
+            version: 'v8.58',
+            date: '29 ธ.ค. 2569',
+            highlights: [
+                'แยกสไลด์กราฟ S-Curve ใน PowerPoint (.pptx) รายโครงการตามปีที่เลือก แยกหมวดสายส่ง 115 kV และสถานีไฟฟ้าชัดเจน'
+            ]
+        },
+        {
+            version: 'v8.57',
+            date: '29 ธ.ค. 2569',
+            highlights: [
+                'ชุดไอคอนแอปมาตรฐาน กฟภ. เสาคอนกรีตสายส่ง 115 kV (SVG, iOS, Maskable PWA) และมาตรฐานชื่อหน่วยงาน ผจส.กรย.ฝวบ.กฟก.3'
+            ]
+        },
+        {
+            version: 'v8.55',
+            date: '29 ธ.ค. 2569',
+            highlights: [
+                'ยกระดับประสิทธิภาพความลื่นไหล 60fps ลดภาระ DOM/CPU ลง 49% ครอบคลุมแดชบอร์ด รายโครงการ CLSD และผลงานพนักงาน'
+            ]
+        }
+    ];
 
     // Global runtime & unhandled Promise rejection shield: prevents transient network/CDN hiccups from breaking UI state
     window.addEventListener('unhandledrejection', (event) => {
@@ -92,14 +135,150 @@
         window.PCTS_APP_VERSION = verTag;
         document.querySelectorAll('.top-header-badge').forEach((b) => {
             b.textContent = verTag;
+            b.title = `PCTS ${verTag} — คลิกเพื่อดูรายการอัปเดตใหม่และตรวจสอบเวอร์ชันล่าสุด`;
+            if (!b._pctsChangelogBound) {
+                b._pctsChangelogBound = true;
+                b.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    window.openPctsChangelogModal();
+                });
+            }
+        });
+        document.querySelectorAll('.sidebar-version-tag').forEach((wrap) => {
+            wrap.title = `PCTS ${verTag} — คลิกเพื่อดูรายการอัปเดตใหม่และตรวจสอบเวอร์ชันล่าสุด`;
+            if (!wrap._pctsChangelogBound) {
+                wrap._pctsChangelogBound = true;
+                wrap.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    if (typeof window.toggleSidebar === 'function' && window.innerWidth <= 992) {
+                        window.toggleSidebar(false);
+                    }
+                    window.openPctsChangelogModal();
+                });
+            }
         });
         document.querySelectorAll('.sidebar-version-tag span').forEach((s) => {
             s.innerHTML = `การไฟฟ้าส่วนภูมิภาค &bull; PCTS ${verTag}`;
         });
+        const mobVerEl = document.getElementById('mobileProfileVersionValue');
+        if (mobVerEl) mobVerEl.textContent = verTag;
         if (document.title && /PCTS/i.test(document.title)) {
             document.title = `PEA Construction Tracking System (PCTS ${verTag})`;
         }
     }
+
+    function openPctsChangelogModal() {
+        let backdrop = document.getElementById('pctsChangelogModal');
+        if (!backdrop) {
+            backdrop = document.createElement('div');
+            backdrop.id = 'pctsChangelogModal';
+            backdrop.className = 'pcts-changelog-backdrop';
+            backdrop.addEventListener('click', (e) => {
+                if (e.target === backdrop) closePctsChangelogModal();
+            });
+            document.body.appendChild(backdrop);
+        }
+
+        const curVer = window.PCTS_APP_VERSION || 'v8.60';
+        const isOnline = navigator.onLine !== false;
+        const pendingProj = window.PCTSOfflineOutbox?.getPendingProjectCount?.() || 0;
+        const pendingPhotos = window.PCTSOfflineOutbox?.getPendingPhotoCount?.() || 0;
+        const outboxSummary = (pendingProj > 0 || pendingPhotos > 0)
+            ? `รอซิงค์ออฟไลน์: ${pendingProj} โครงการ • ${pendingPhotos} รูปถ่าย`
+            : 'ข้อมูลและรูปถ่ายซิงค์เป็นปัจจุบันครบถ้วน';
+
+        const itemsHtml = PCTS_CHANGELOG_HISTORY.map((entry) => {
+            const badgeHtml = entry.tag
+                ? `<span class="pcts-cl-tag">${entry.tag}</span>`
+                : '';
+            const bullets = entry.highlights.map((h) => `<li>${h}</li>`).join('');
+            return `
+                <div class="pcts-cl-item ${entry.tag ? 'is-latest' : ''}">
+                    <div class="pcts-cl-item-hdr">
+                        <div class="pcts-cl-ver-group">
+                            <span class="pcts-cl-ver">${entry.version}</span>
+                            ${badgeHtml}
+                        </div>
+                        <span class="pcts-cl-date">${entry.date}</span>
+                    </div>
+                    <ul class="pcts-cl-list">${bullets}</ul>
+                </div>
+            `;
+        }).join('');
+
+        backdrop.innerHTML = `
+            <div class="pcts-changelog-dialog" role="dialog" aria-modal="true" aria-label="รายการอัปเดตระบบ PCTS">
+                <div class="pcts-cl-header">
+                    <div class="pcts-cl-title-wrap">
+                        <div class="pcts-cl-icon"><i class="fa-solid fa-sparkles"></i></div>
+                        <div>
+                            <h3>มีอะไรใหม่ในระบบ PCTS (${curVer})</h3>
+                            <p>ระบบอัปเดตอัตโนมัติ (Zero-Click Auto-Update) • ผจส.กรย.ฝวบ.กฟก.3</p>
+                        </div>
+                    </div>
+                    <button type="button" class="pcts-cl-close" id="btnClosePctsChangelog" title="ปิดหน้าต่าง">&times;</button>
+                </div>
+                <div class="pcts-cl-status-bar">
+                    <div class="pcts-cl-status-info">
+                        <span><i class="fa-solid fa-circle-check" style="color:#10b981;"></i> สถานะ: <strong>${isOnline ? 'ออนไลน์ (อัปเดตอัตโนมัติทำงานอยู่)' : 'ออฟไลน์ (พร้อมทำงานผ่านแคชในเครื่อง)'}</strong></span>
+                        <span class="pcts-cl-substatus"><i class="fa-solid fa-cloud-arrow-up"></i> ${outboxSummary}</span>
+                    </div>
+                    <button type="button" class="pcts-cl-check-btn" id="btnPctsManualCheckUpdate">
+                        <i class="fa-solid fa-arrows-rotate"></i>
+                        <span>เช็กอัปเดตเดี๋ยวนี้</span>
+                    </button>
+                </div>
+                <div class="pcts-cl-feedback" id="pctsChangelogCheckFeedback" style="display:none;"></div>
+                <div class="pcts-cl-body">${itemsHtml}</div>
+            </div>
+        `;
+
+        backdrop.classList.add('show');
+
+        document.getElementById('btnClosePctsChangelog')?.addEventListener('click', closePctsChangelogModal);
+        document.getElementById('btnPctsManualCheckUpdate')?.addEventListener('click', async (ev) => {
+            const btn = ev.currentTarget;
+            const fb = document.getElementById('pctsChangelogCheckFeedback');
+            if (!btn) return;
+            if (navigator.onLine === false) {
+                if (fb) {
+                    fb.style.display = 'block';
+                    fb.className = 'pcts-cl-feedback is-warn';
+                    fb.textContent = '⚠️ ขณะนี้อุปกรณ์ออฟไลน์อยู่ กรุณาเชื่อมต่ออินเทอร์เน็ตเพื่อตรวจสอบเวอร์ชันล่าสุด';
+                }
+                return;
+            }
+            btn.disabled = true;
+            btn.innerHTML = `<i class="fa-solid fa-arrows-rotate fa-spin"></i> <span>กำลังตรวจสอบ...</span>`;
+            const prevSig = initialSwSignature;
+            await checkForAppUpdates(true);
+            const latest = await fetchRemoteSwMetadata();
+            setTimeout(() => {
+                if (isReloadingNow) return;
+                btn.disabled = false;
+                btn.innerHTML = `<i class="fa-solid fa-arrows-rotate"></i> <span>เช็กอัปเดตเดี๋ยวนี้</span>`;
+                if (fb) {
+                    fb.style.display = 'block';
+                    if (latest.sig && prevSig && latest.sig !== prevSig) {
+                        fb.className = 'pcts-cl-feedback is-ok';
+                        fb.textContent = `✨ พบเวอร์ชันใหม่ (${latest.ver || 'ล่าสุด'}) กำลังอัปเดตแอปให้อัตโนมัติ...`;
+                    } else {
+                        fb.className = 'pcts-cl-feedback is-ok';
+                        fb.textContent = `✅ คุณกำลังใช้งานระบบเวอร์ชันล่าสุดแล้ว (${latest.ver || window.PCTS_APP_VERSION})`;
+                    }
+                }
+            }, 600);
+        });
+    }
+
+    function closePctsChangelogModal() {
+        const backdrop = document.getElementById('pctsChangelogModal');
+        if (backdrop) backdrop.classList.remove('show');
+    }
+
+    window.openPctsChangelogModal = openPctsChangelogModal;
+    window.closePctsChangelogModal = closePctsChangelogModal;
 
     // ตรวจสอบว่าผู้ใช้กำลังพิมพ์ฟอร์ม เปิดหน้าต่าง Modal แก้ไขข้อมูล หรือแนบไฟล์ค้างไว้หรือไม่
     function isUserBusyEditingOrSaving() {
@@ -128,6 +307,7 @@
             const modals = document.querySelectorAll('.modal, .modal-overlay, [class*="modal-backdrop"], [id$="Modal"]');
             for (let i = 0; i < modals.length; i++) {
                 const m = modals[i];
+                if (m.id === 'pctsChangelogModal') continue;
                 const tag = (m.tagName || '').toUpperCase();
                 if (tag === 'BUTTON' || tag === 'A' || tag === 'SPAN' || tag === 'I') continue;
                 const st = window.getComputedStyle(m);

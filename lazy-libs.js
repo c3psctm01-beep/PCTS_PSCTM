@@ -1,11 +1,13 @@
 /**
  * ==============================================================================
  * PCTS (PEA Construction Tracking System)
- * Module: lazy-libs.js - Non-Blocking On-Demand Loader for Heavy Libraries
+ * Module: lazy-libs.js - Non-Blocking On-Demand Loader for Heavy Libraries & Feature Modules
  * ==============================================================================
- * Removes ~2.4 MB of synchronous blocking scripts/stylesheets (SheetJS, html2pdf,
- * JSZip, PDF.js, FullCalendar, Frappe Gantt, Leaflet) from initial cold-start
- * render on mobile 4G/5G while guaranteeing on-demand loading + idle warmup.
+ * Removes ~2.9 MB of synchronous blocking scripts/stylesheets:
+ *  - External CDN libs: SheetJS, html2pdf, JSZip, PDF.js, FullCalendar, Frappe Gantt, Leaflet, PptxGenJS
+ *  - Heavy on-demand feature modules (~470 KB): executive-pptx.js, pdf-report.js, drawing-parser.js,
+ *    work-report.js, photo-zip-downloader.js
+ * Transparent proxy stubs ensure every button/handler works seamlessly on first click + offline PWA warmup.
  */
 
 (function () {
@@ -25,7 +27,12 @@
         fullCalendarJs: 'https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.js',
         pptxGenJs: 'https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js',
         pptxGenJsFallback: 'https://unpkg.com/pptxgenjs@3.12.0/dist/pptxgen.bundle.js',
-        PSCTM_DEFAULT_DATA: 'psctm-default-data.js?v=3'
+        PSCTM_DEFAULT_DATA: 'psctm-default-data.js?v=3',
+        EXEC_PPTX_MODULE: 'executive-pptx.js?v=2',
+        PDF_REPORT_MODULE: 'pdf-report.js?v=11',
+        DRAWING_PARSER_MODULE: 'drawing-parser.js?v=7',
+        WORK_REPORT_MODULE: 'work-report.js?v=9',
+        PHOTO_ZIP_MODULE: 'photo-zip-downloader.js?v=5'
     };
 
     const pendingPromises = {};
@@ -72,7 +79,7 @@
                 existing.addEventListener('load', () => resolve(true), { once: true });
                 existing.addEventListener('error', () => {
                     delete pendingPromises[key];
-                    reject(new Error(`ไม่สามารถโหลดไลบรารี ${key} ได้ กรุณาตรวจสอบอินเทอร์เน็ต`));
+                    reject(new Error(`ไม่สามารถโหลดโมดูล ${key} ได้ กรุณาตรวจสอบอินเทอร์เน็ต`));
                 }, { once: true });
                 return;
             }
@@ -85,7 +92,7 @@
             script.onerror = () => {
                 script.remove();
                 delete pendingPromises[key];
-                reject(new Error(`ไม่สามารถโหลดไลบรารี ${key} ได้ กรุณาตรวจสอบอินเทอร์เน็ต`));
+                reject(new Error(`ไม่สามารถโหลดโมดูล ${key} ได้ กรุณาตรวจสอบอินเทอร์เน็ต`));
             };
             document.head.appendChild(script);
         });
@@ -165,8 +172,119 @@
         );
     };
 
+    /* =========================================================================
+     * Heavy Local Feature Module Lazy Loaders & Transparent Proxy Stubs
+     * ========================================================================= */
+    function markLazyStub(fn) {
+        fn._pctsLazyStub = true;
+        return fn;
+    }
+
+    function createLazyGlobalProxy(fnName, ensureModuleFn) {
+        if (typeof window[fnName] === 'function' && !window[fnName]._pctsLazyStub) return;
+        window[fnName] = markLazyStub(async function (...args) {
+            await ensureModuleFn();
+            if (typeof window[fnName] === 'function' && !window[fnName]._pctsLazyStub) {
+                return window[fnName].apply(window, args);
+            }
+        });
+    }
+
+    // 1. Executive PowerPoint (.pptx) Studio (~177 KB)
+    window.ensureExecutivePptxModule = function () {
+        return loadExternalScript(
+            'EXEC_PPTX_MODULE',
+            () => Boolean(window.PCTSExecutivePPTX && !window.PCTSExecutivePPTX._pctsLazyStub),
+            LIB_URLS.EXEC_PPTX_MODULE
+        );
+    };
+    if (!window.PCTSExecutivePPTX) {
+        window.PCTSExecutivePPTX = {
+            _pctsLazyStub: true,
+            openModal: async function (...args) {
+                await window.ensureExecutivePptxModule();
+                if (window.PCTSExecutivePPTX && !window.PCTSExecutivePPTX._pctsLazyStub) {
+                    return window.PCTSExecutivePPTX.openModal(...args);
+                }
+            },
+            closeModal: function () { },
+            generate: async function (...args) {
+                await window.ensureExecutivePptxModule();
+                if (window.PCTSExecutivePPTX && !window.PCTSExecutivePPTX._pctsLazyStub) {
+                    return window.PCTSExecutivePPTX.generate(...args);
+                }
+            }
+        };
+    }
+
+    // 2. Project PDF / Print Report Engine (~106 KB)
+    window.ensurePdfReportModule = function () {
+        return loadExternalScript(
+            'PDF_REPORT_MODULE',
+            () => typeof window.openPrintModal === 'function' && !window.openPrintModal._pctsLazyStub,
+            LIB_URLS.PDF_REPORT_MODULE
+        );
+    };
+    ['openPrintModal', 'closePrintModal', 'toggleAllPrintSections', 'printSelectedSections', 'downloadSelectedReportPDF'].forEach((fn) => {
+        createLazyGlobalProxy(fn, window.ensurePdfReportModule);
+    });
+    // Preserve synchronous window.open() user gesture so Safari/Chrome popup blockers never block print windows
+    if (typeof window.openPctsPrintDocument !== 'function') {
+        window.openPctsPrintDocument = markLazyStub(async function (fullDocHtml, titleText, preOpenedWin = null) {
+            let winRef = preOpenedWin;
+            if (!winRef) {
+                try { winRef = window.open('', '_blank'); } catch (_) { winRef = null; }
+            }
+            await window.ensurePdfReportModule();
+            if (typeof window.openPctsPrintDocument === 'function' && !window.openPctsPrintDocument._pctsLazyStub) {
+                return window.openPctsPrintDocument(fullDocHtml, titleText, winRef);
+            }
+        });
+    }
+
+    // 3. AI Transmission Line Drawing Parser (~96 KB)
+    window.ensureDrawingParserModule = function () {
+        return loadExternalScript(
+            'DRAWING_PARSER_MODULE',
+            () => typeof window.openDrawingUploadModal === 'function' && !window.openDrawingUploadModal._pctsLazyStub,
+            LIB_URLS.DRAWING_PARSER_MODULE
+        );
+    };
+    ['openDrawingUploadModal', 'closeDrawingUploadModal', 'handleDrawingFileSelect', 'startDrawingAiAnalysis', 'cancelDrawingAnalysis'].forEach((fn) => {
+        createLazyGlobalProxy(fn, window.ensureDrawingParserModule);
+    });
+
+    // 4. Work Operations Report Generator (~76 KB; depends on pdf-report.js helpers)
+    window.ensureWorkReportModule = async function () {
+        await window.ensurePdfReportModule();
+        return loadExternalScript(
+            'WORK_REPORT_MODULE',
+            () => typeof window.openWorkReportModal === 'function' && !window.openWorkReportModal._pctsLazyStub,
+            LIB_URLS.WORK_REPORT_MODULE
+        );
+    };
+    [
+        'openWorkReportModal', 'closeWorkReportModal', 'onWorkReportProjectChange',
+        'setWorkReportDatePreset', 'generateWorkReportPreview', 'toggleWorkReportSelectAll',
+        'printWorkReport', 'downloadWorkReportPDF'
+    ].forEach((fn) => {
+        createLazyGlobalProxy(fn, window.ensureWorkReportModule);
+    });
+
+    // 5. Batch Site Photos ZIP Downloader (~16 KB)
+    window.ensurePhotoZipModule = function () {
+        return loadExternalScript(
+            'PHOTO_ZIP_MODULE',
+            () => typeof window.openPhotoZipModal === 'function' && !window.openPhotoZipModal._pctsLazyStub,
+            LIB_URLS.PHOTO_ZIP_MODULE
+        );
+    };
+    ['openPhotoZipModal', 'closePhotoZipModal', 'onZipScopeChange', 'executePhotoZipDownload', 'downloadPunchListZip'].forEach((fn) => {
+        createLazyGlobalProxy(fn, window.ensurePhotoZipModule);
+    });
+
     // Warm up secondary libraries quietly during idle time after initial render is complete
-    // so field engineers going offline later still have them ready in cache.
+    // so field engineers going offline later still have them ready in cache without hurting startup speed.
     window.addEventListener('load', () => {
         const warmup = () => {
             const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
@@ -174,6 +292,7 @@
             setTimeout(() => window.ensureLeaflet().catch(() => { }), 1800);
             setTimeout(() => window.ensureGantt().catch(() => { }), 3200);
             setTimeout(() => window.ensureXLSX().catch(() => { }), 4800);
+            setTimeout(() => window.ensurePdfReportModule().catch(() => { }), 6500);
         };
         if (typeof window.requestIdleCallback === 'function') {
             setTimeout(() => window.requestIdleCallback(warmup, { timeout: 5000 }), 3500);
