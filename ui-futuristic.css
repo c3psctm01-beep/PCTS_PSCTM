@@ -1587,6 +1587,16 @@
         cursor: pointer;
         white-space: nowrap;
         box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.38);
+        transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+    .pcts-sw-update-pill.is-done {
+        background: linear-gradient(135deg, #059669 0%, #10b981 100%);
+        pointer-events: none;
+    }
+    .pcts-sw-update-pill.is-hiding {
+        opacity: 0;
+        transform: translateY(-8px);
+        pointer-events: none;
     }
     @media (max-width: 640px) {
         .pcts-sw-update-pill {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pcts-pea-v8.58-cache';
+const CACHE_NAME = 'pcts-pea-v8.59-cache';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -63,26 +63,35 @@ const STATIC_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return Promise.allSettled(STATIC_ASSETS.map((asset) => cache.add(new Request(asset, { cache: 'reload' }))));
-    })
+    caches.open(CACHE_NAME)
+      .then((cache) => {
+        return Promise.allSettled(STATIC_ASSETS.map((asset) => cache.add(new Request(asset, { cache: 'reload' }))));
+      })
+      .then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keyList) => {
-      return Promise.all(
-        keyList.map((key) => {
-          if (key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
-        })
-      );
-    })
+    caches.keys()
+      .then((keyList) => {
+        return Promise.all(
+          keyList.map((key) => {
+            if (key !== CACHE_NAME) {
+              return caches.delete(key);
+            }
+            return Promise.resolve();
+          })
+        );
+      })
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -101,7 +110,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  const networkReq = (event.request.mode === 'navigate')
+  // Always revalidate HTML, JS, CSS, and JSON against ETag/Last-Modified so deployments update immediately without stale CDN/disk cache
+  const shouldRevalidate = (event.request.mode === 'navigate') || /\.(?:html|js|css|json)$/i.test(reqUrl.pathname);
+  const networkReq = shouldRevalidate
     ? new Request(event.request.url, { cache: 'no-cache' })
     : event.request;
 
